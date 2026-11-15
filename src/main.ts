@@ -23,7 +23,7 @@ function shell(embedded: Embedded | null): HTMLElement {
   const app = h("div", { class: "sb-app" });
   app.innerHTML = `
   <header class="sb-topbar">
-    <div class="sb-brand"><img src="${embedded?.options?.title ? "data:," : ICON_URL}" alt="" data-logo><b data-title>${esc(title)}</b><span class="sb-sep">/</span><span data-subtitle>${esc(embedded?.options?.subtitle ?? t("Simulator"))}</span></div>
+    <div class="sb-brand"><img src="" alt="" width="28" height="28" data-logo><b data-title>${esc(title)}</b><span class="sb-sep">/</span><span data-subtitle>${esc(embedded?.options?.subtitle ?? t("Simulator"))}</span></div>
     <nav class="sb-tabs" role="tablist" data-abas>
       <button role="tab" data-tab="board" aria-selected="true">${icon("board")}<span>${t("Simulator")}</span></button>
       <button role="tab" data-tab="components" aria-selected="false">${icon("list")}<span>${t("Components")}</span></button>
@@ -56,7 +56,8 @@ function shell(embedded: Embedded | null): HTMLElement {
   new ResizeObserver(fit).observe(bar);
   new MutationObserver(fit).observe(bar, { subtree: true, childList: true, characterData: true });
   const logo = $<HTMLImageElement>(app, "[data-logo]");
-  if (embedded?.options?.title) logo.src = (document.querySelector<HTMLLinkElement>('link[rel="icon"]')?.href) ?? ICON_URL;
+  const favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"][type="image/svg+xml"]')?.href ?? "";
+  logo.src = favicon.startsWith("data:") ? favicon : ICON_URL;
   const show = (tab: string) => {
     app.querySelectorAll<HTMLElement>("[data-tab]").forEach((b) => { const on = b.dataset.tab === tab; b.setAttribute("aria-selected", String(on)); b.classList.toggle("ativo", on); });
     app.querySelectorAll<HTMLElement>("[data-page]").forEach((p) => { const on = p.dataset.page === tab; p.classList.toggle("sb-visible", on); p.classList.toggle("visivel", on); });
@@ -113,9 +114,9 @@ async function start() {
       await Promise.race([bench.ready, new Promise((_, fail) => bench!.host.onReply((r) => { if (r.type === "error") fail(new Error(r.message)); }))]);
       welcome.hidden = true;
       $(app, "[data-subtitle]").textContent = embedded?.options?.subtitle ?? `${project.name} · ${board.def.name}`;
+      (window as unknown as { siliconbench: Workbench }).siliconbench = bench;
       if (embedded?.options?.legacyApi) installLegacyApi(bench, app);
       runExtension();
-      (window as unknown as { siliconbench: Workbench }).siliconbench = bench;
       document.dispatchEvent(new CustomEvent("siliconbench:ready", { detail: bench }));
     } catch (e) {
       error(`${t("Could not load the project:")}\n${e instanceof Error ? e.message : String(e)}`);

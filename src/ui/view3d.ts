@@ -48,7 +48,7 @@ export class View3D {
 
     renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1));
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.canvas = renderer.domElement;
     host.appendChild(this.canvas);
@@ -140,6 +140,8 @@ export class View3D {
     scene.add(ground);
 
     const C = def.model3d?.cover;
+    const matSteel = new THREE.MeshStandardMaterial({ color: 0xd9dde2, metalness: 0.9, roughness: 0.22, emissive: 0x2a2d31 });
+    const matSlot = new THREE.MeshStandardMaterial({ color: 0x2b2e33, metalness: 0.6, roughness: 0.5 });
     if (C) {
       const group = new THREE.Group();
       const th = (C.thicknessMm / MM) * E, alt = (C.heightMm / MM) * E;
@@ -162,9 +164,17 @@ export class View3D {
         post.position.set((x - W / 2) * E, thickness / 2 + alt / 2, (y - H / 2) * E);
         post.castShadow = true;
         group.add(post);
-        const screw = new THREE.Mesh(new THREE.CylinderGeometry(13 * E, 13 * E, (2 / MM) * E, 24), matMetal);
-        screw.position.set((x - W / 2) * E, thickness / 2 + alt + th + (1 / MM) * E, (y - H / 2) * E);
-        group.add(screw);
+        const top = thickness / 2 + alt + th, head = (1.6 / MM) * E, rad = 14 * E;
+        const washer = new THREE.Mesh(new THREE.CylinderGeometry(rad * 1.25, rad * 1.25, (0.4 / MM) * E, 32), matSteel);
+        washer.position.set((x - W / 2) * E, top + (0.2 / MM) * E, (y - H / 2) * E);
+        const dome = new THREE.Mesh(new THREE.SphereGeometry(rad, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2), matSteel);
+        dome.scale.y = head / rad;
+        dome.position.set(washer.position.x, top + (0.4 / MM) * E, washer.position.z);
+        const slotA = new THREE.Mesh(new THREE.BoxGeometry(rad * 1.3, head * 0.5, rad * 0.22), matSlot);
+        slotA.position.set(dome.position.x, dome.position.y + head * 0.85, dome.position.z);
+        const slotB = slotA.clone();
+        slotB.rotation.y = Math.PI / 2;
+        for (const m of [washer, dome, slotA, slotB]) { m.castShadow = true; m.renderOrder = 3; group.add(m); }
       }
       scene.add(group);
       this.cover = group;
