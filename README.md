@@ -99,7 +99,7 @@ npm run build:single
 - **Simulation.** The synthesised Verilog netlist of the design runs cycle by cycle. Each top-level port is tied to a switch, button, LED or 7-segment display of the board through the pin constraints, exactly as the vendor tools tie them.
 - **Workbench.** Panes dock side by side or stacked (1, 2, 3 or 4) and open at equal sizes. A double-click on a divider makes the split equal again. There are eight views: top, bottom, 3D, wiring, components, electronics, logic analyser and layers. On phones it switches to one pane with a view bar and a bottom toolbar.
 - **Inspection.** The magnifier identifies each part. Its card shows a small 3D model, the connections to the FPGA, the pins used by the project and the official datasheet link. Nets can show their live logic level on the board.
-- **3D.** The board is textured from its own artwork, with component blocks, standoffs, an optional acrylic cover with screws, and cables that are plugged in only while the board is powered.
+- **3D.** The board is textured from its own artwork, with component blocks, standoffs, an optional acrylic cover with screws over the LEDs and displays, and cables that are plugged in only while the board is powered.
 - **Interface.** It is English-first, with Portuguese available. It has light and dark themes, keyboard and touch input, and export to PNG, SVG, CSV and JSON. Capture mode records video of a view.
 
 ## Architecture

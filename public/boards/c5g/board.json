@@ -4830,19 +4830,11 @@
     ],
     [
      914,
-     640
-    ],
-    [
-     96,
-     640
-    ],
-    [
-     96,
-     690
+     682
     ],
     [
      24,
-     690
+     682
     ],
     [
      24,
@@ -4866,7 +4858,7 @@
     ]
    ],
    "holeRadius": 6,
-   "note": "Clear acrylic cover on four standoffs. Its outline leaves the GPIO and HSMC headers, the power switch, the LEDs, switches and buttons uncovered; traced from the Terasic product photo, so dimensions are estimates."
+   "note": "Clear acrylic cover on four standoffs. It covers the LED row and the displays, and leaves the GPIO and HSMC headers, the power switch, the switches and the buttons uncovered; traced from the Terasic product photo, so dimensions are estimates."
   },
   "cables": [
    {
