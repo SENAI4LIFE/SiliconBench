@@ -141,7 +141,7 @@ export class Workbench {
       <div class="sb-view sb-scroll" data-v="electronics"><div class="sb-cards">
         <section class="sb-panel"><h3>${icon("info")}${t("Project")}</h3><dl data-field="project"></dl></section>
         <section class="sb-panel"><h3>${icon("pin")}${t("Top-level ports")}</h3><div data-field="ports"></div></section>
-        ${back.map((i) => `<section class="sb-panel"><h3>${icon("switch")}${esc(i.title ?? i.label)}</h3><div class="sb-dips">${Array.from({ length: inputCount(i) }, (_, k) => `<button class="sb-btn" data-toggle="${esc(i.id)}" data-index="${k}" aria-pressed="${i.initial ? "true" : "false"}">${esc(i.labels?.[k] ?? `${i.label}${k}`)}</button>`).join("")}</div></section>`).join("")}
+        ${back.map((i) => `<section class="sb-panel"><h3>${icon("switch")}${esc(i.title ?? i.label)}</h3><div class="sb-dips">${Array.from({ length: inputCount(i) }, (_, k) => `<button class="sb-btn" data-toggle="${esc(i.id)}" data-index="${k}" aria-pressed="${i.initial ? "true" : "false"}">${esc(i.labels?.[k] ?? `${i.label}${k}`)}<b>${i.initial ? "ON" : "OFF"}</b></button>`).join("")}</div></section>`).join("")}
         <section class="sb-panel" data-field="warnings-card" hidden><h3>${icon("warning")}${t("Warnings")}</h3><ul class="sb-warnings" data-field="warnings"></ul></section>
       </div></div>
       <div class="sb-view sb-analyzer" data-v="analyser">
@@ -188,7 +188,7 @@ export class Workbench {
     for (const id in f.inputs) f.inputs[id].forEach((v, i) => {
       const key = `${id}:${i}:0`;
       (this.back?.hasIo(key) ? this.back : this.front).setIo(key, !!v);
-      this.root.querySelectorAll<HTMLElement>(`[data-toggle="${id}"][data-index="${i}"]`).forEach((b) => b.setAttribute("aria-pressed", String(!!v)));
+      this.root.querySelectorAll<HTMLElement>(`[data-toggle="${id}"][data-index="${i}"]`).forEach((b) => { b.setAttribute("aria-pressed", String(!!v)); const s = b.querySelector("b"); if (s) s.textContent = v ? "ON" : "OFF"; });
     });
     if (this.frame && f.cycles < this.frame.cycles && !this.frozen) for (const x of this.ports()) this.history[x.name] = [[f.cycles, f.ports[x.name] ?? "0"]];
     if (f.trace && !this.frozen) for (const n in f.trace) { const h = this.history[n]; if (!h) continue; for (const e of f.trace[n]) if (h[h.length - 1][1] !== e[1]) h.push(e); }

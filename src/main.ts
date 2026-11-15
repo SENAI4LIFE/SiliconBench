@@ -5,7 +5,7 @@ import { normalizeProject, PROJECT_FORMAT, PROJECT_FORMAT_VERSION, type ProjectP
 import { geometryToBoard } from "./importers/kicad-pcb.ts";
 import { importerFor, importers, type ImportResult } from "./importers/index.ts";
 import { $, download, esc, h, storage } from "./ui/dom.ts";
-import { getLang, setLang, t } from "./ui/i18n.ts";
+import { addTranslations, getLang, setLang, t, type Lang } from "./ui/i18n.ts";
 import { icon } from "./ui/icons.ts";
 import { installLegacyApi } from "./ui/legacy.ts";
 import { loadThree } from "./ui/view3d.ts";
@@ -51,6 +51,10 @@ function shell(embedded: Embedded | null): HTMLElement {
     <section class="sb-page" data-page="sobre"><div data-help></div></section>
   </main>`;
   document.body.appendChild(app);
+  const bar = $(app, ".sb-topbar");
+  const fit = () => { bar.classList.remove("sb-compact"); if (bar.scrollWidth > bar.clientWidth + 1) bar.classList.add("sb-compact"); };
+  new ResizeObserver(fit).observe(bar);
+  new MutationObserver(fit).observe(bar, { subtree: true, childList: true, characterData: true });
   const logo = $<HTMLImageElement>(app, "[data-logo]");
   if (embedded?.options?.title) logo.src = (document.querySelector<HTMLLinkElement>('link[rel="icon"]')?.href) ?? ICON_URL;
   const show = (tab: string) => {
@@ -160,6 +164,7 @@ async function start() {
 }
 
 function runExtension() {
+  (window as unknown as Record<string, unknown>).SiliconBenchI18n = { lang: getLang(), t, add: (lang: Lang, entries: Record<string, string>) => addTranslations(lang, entries) };
   const tpl = document.getElementById("siliconbench-extension") as HTMLTemplateElement | null;
   if (!tpl || tpl.dataset.done) return;
   tpl.dataset.done = "1";

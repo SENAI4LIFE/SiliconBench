@@ -47,8 +47,14 @@ let lang: Lang = storage.get("lang") === "pt" ? "pt" : "en";
 if (typeof document !== "undefined") document.documentElement.lang = lang === "pt" ? "pt-BR" : "en";
 const listeners: (() => void)[] = [];
 
+const dictionaries: Record<Lang, Record<string, string>> = { en: {}, pt: PT };
+
+export function addTranslations(target: Lang, entries: Record<string, string>) {
+  Object.assign(dictionaries[target] ??= {}, entries);
+}
+
 export const t = (s: string, vars?: Record<string, string | number>) => {
-  let r = lang === "pt" ? PT[s] ?? s : s;
+  let r = dictionaries[lang]?.[s] ?? s;
   for (const k in vars ?? {}) r = r.replace(`{${k}}`, String(vars![k]));
   return r;
 };
