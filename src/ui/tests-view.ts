@@ -1,0 +1,108 @@
+import { validateTests, type TestScenario, type TestSuite } from "../core/tests.ts";
+import { $, download, esc } from "./dom.ts";
+import { t } from "./i18n.ts";
+import { icon } from "./icons.ts";
+import { Cancelled, runnerBusy, TestRunner } from "./test-runner.ts";
+import type { Workbench } from "./workbench.ts";
+
+export class TestsView {
+  private suites: TestSuite[];
+  private runner: TestRunner | null = null;
+  private realTime = true;
+
+  private readonly root: HTMLElement;
+  private readonly bench: Workbench;
+
+  constructor(root: HTMLElement, bench: Workbench) {
+    this.root = root;
+    this.bench = bench;
+    this.suites = bench.project.tests ?? [];
+    bench.onInteract(() => { if (this.runner) this.runner.cancel(); });
+    this.render();
+  }
+
+  private render() {
+    const r = this.root;
+    r.innerHTML = `<div class="sb-tests">
+      <div class="sb-nb-bar"><h3 class="sb-tests-title">${icon("check")}${t("Tests")}</h3>
+        <div class="sb-nb-tools">
+          <div class="sb-seg"><button class="sb-btn" data-mode="real" aria-pressed="${this.realTime}">${t("Real time")}</button><button class="sb-btn" data-mode="fast" aria-pressed="${!this.realTime}">${t("Fast")}</button></div>
+          <button class="sb-btn sb-primary" data-all${this.suites.length ? "" : " disabled"}>${icon("play")}<span>${t("Run all")}</span></button>
+          <button class="sb-btn" data-stop disabled>${icon("pause")}<span>${t("Stop")}</span></button>
+          <button class="sb-btn sb-ghost sb-icon-only" data-export title="${t("Export tests (JSON)")}">${icon("download")}</button>
+          <label class="sb-btn sb-ghost sb-icon-only" title="${t("Import tests (JSON)")}">${icon("upload")}<input type="file" accept=".json,application/json" class="sb-visually-hidden" data-import></label>
+        </div></div>
+      <p class="sb-note" data-summary>${this.suites.length ? t("Each scenario powers the board off and on, then replays its inputs and checks the outputs.") : t("This project has no tests. Import a tests.json or add tests to the project package.")}</p>
+      <div class="sb-error" data-err hidden></div>
+      ${this.suites.map((s, si) => `<section class="sb-panel sb-suite"><h3>${esc(s.name)}</h3>${s.description ? `<p class="sb-note">${esc(s.description)}</p>` : ""}
+        ${s.scenarios.map((sc, ci) => `<div class="sb-scn" data-scn="${si}:${ci}"><div class="sb-nb-scn-head"><b>${esc(sc.name)}</b><span class="sb-scn-res" data-res></span><button class="sb-btn" data-run="${si}:${ci}">${icon("play")}<span>${t("Run")}</span></button></div>
+          ${sc.description ? `<p class="sb-note">${esc(sc.description)}</p>` : ""}
+          <ol class="sb-nb-steps">${this.items(sc).map((label, k) => `<li data-item="${k}"><span>${esc(label)}</span><code data-got></code><b data-mark></b></li>`).join("")}</ol></div>`).join("")}</section>`).join("")}
+    </div>`;
+    r.querySelectorAll<HTMLElement>("[data-mode]").forEach((b) => { b.onclick = () => { this.realTime = b.dataset.mode === "real"; r.querySelectorAll("[data-mode]").forEach((o) => o.setAttribute("aria-pressed", String(o === b))); }; });
+    r.querySelectorAll<HTMLElement>("[data-run]").forEach((b) => { b.onclick = () => { const [si, ci] = b.dataset.run!.split(":").map(Number); void this.run([[si, ci]]); }; });
+    $(r, "[data-all]").onclick = () => void this.run(this.suites.flatMap((s, si) => s.scenarios.map((_, ci) => [si, ci] as [number, number])));
+    $(r, "[data-stop]").onclick = () => this.runner?.cancel();
+    $(r, "[data-export]").onclick = () => download("tests.json", JSON.stringify(this.suites, null, 2), "application/json");
+    $<HTMLInputElement>(r, "[data-import]").onchange = async (e) => {
+      const f = (e.target as HTMLInputElement).files?.[0];
+      if (!f) return;
+      if (this.runner) { this.runner.cancel(); return; }
+      try { this.suites = validateTests(JSON.parse(await f.text()), this.bench.board.def); this.render(); }
+      catch (err) { const el = $(r, "[data-err]"); el.hidden = false; el.textContent = err instanceof Error ? err.message : String(err); }
+    };
+  }
+
+  private items(sc: TestScenario): string[] {
+    return sc.checks ? sc.checks.map((c) => `${(c.at - sc.from!) / 1000 >= 0 ? ((c.at - sc.from!) / 1000).toFixed(3) : "0.000"} s · ${c.label}`) : (sc.steps ?? []).map((s) => s.label);
+  }
+
+  private async run(list: [number, number][]) {
+    if (runnerBusy()) return;
+    const r = this.root;
+    const buttons = [...r.querySelectorAll<HTMLButtonElement>("[data-run], [data-all]")];
+    buttons.forEach((b) => { b.disabled = true; });
+    $<HTMLButtonElement>(r, "[data-stop]").disabled = false;
+    let passed = 0, total = 0;
+    const wasRunning = this.bench.frame?.running ?? true;
+    try {
+      for (const [si, ci] of list) {
+        const suite = this.suites[si], sc = suite.scenarios[ci], box = $(r, `[data-scn="${si}:${ci}"]`);
+        box.querySelectorAll<HTMLElement>("[data-item]").forEach((li) => { li.className = ""; li.querySelector("[data-got]")!.textContent = ""; li.querySelector("[data-mark]")!.textContent = ""; });
+        const res = $(box, "[data-res]");
+        res.textContent = t("Running");
+        let ok = 0, n = 0;
+        const mark = (k: number, results: { pass: boolean; text: string }[] | null) => {
+          const li = box.querySelector<HTMLElement>(`[data-item="${k}"]`);
+          if (!li || !results) return;
+          const pass = results.every((x) => x.pass);
+          n++; if (pass) ok++;
+          li.querySelector("[data-got]")!.textContent = results.map((x) => x.text).join("  ");
+          li.querySelector("[data-mark]")!.textContent = pass ? "✓" : "✗";
+          li.classList.add(pass ? "sb-pass" : "sb-fail");
+          box.querySelectorAll(".sb-active").forEach((x) => x.classList.remove("sb-active"));
+          li.classList.add("sb-active");
+          li.scrollIntoView({ block: "nearest" });
+        };
+        this.runner = new TestRunner(this.bench);
+        try {
+          if (sc.checks) await this.runner.runReplay(suite, sc, this.realTime, mark);
+          else await this.runner.runSteps(sc.steps ?? [], mark, true);
+          res.textContent = t("{ok} of {n} checks passed", { ok, n });
+          res.className = `sb-scn-res ${ok === n ? "sb-pass" : "sb-fail"}`;
+          passed += ok; total += n;
+        } catch (e) {
+          res.textContent = e instanceof Cancelled ? t("Stopped") : e instanceof Error ? e.message : String(e);
+          res.className = "sb-scn-res sb-fail";
+          if (e instanceof Cancelled) break;
+        }
+      }
+      if (list.length > 1) $(r, "[data-summary]").textContent = t("{ok} of {n} checks passed", { ok: passed, n: total });
+    } finally {
+      this.runner = null;
+      buttons.forEach((b) => { b.disabled = false; });
+      $<HTMLButtonElement>(r, "[data-stop]").disabled = true;
+      this.bench.host.send({ type: "running", value: wasRunning });
+    }
+  }
+}

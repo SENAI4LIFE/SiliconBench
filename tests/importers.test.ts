@@ -101,6 +101,7 @@ test("glTF: GLB header and transformed bounding box", () => {
   assert.equal(text.format, "gltf");
   assert.equal(text.bbox, null);
   assert.throws(() => summariseGltf(new TextEncoder().encode('{"asset":{"version":"1.0"}}').buffer as ArrayBuffer), /glTF 2.0/);
+  assert.throws(() => summariseGltf(new TextEncoder().encode("not gltf").buffer as ArrayBuffer), /glTF 2.0/);
 });
 
 test("importer registry picks by extension and stubs say so", async () => {

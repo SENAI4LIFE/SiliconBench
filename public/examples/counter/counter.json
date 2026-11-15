@@ -213,5 +213,214 @@
     }
    ]
   }
+ ],
+ "tests": [
+  {
+   "name": "Counter behaviour",
+   "description": "Step checks driven from the test runner.",
+   "scenarios": [
+    {
+     "name": "Step of 1 and reset",
+     "steps": [
+      {
+       "label": "Clear switches and reset",
+       "set": [
+        [
+         "sw",
+         0,
+         0
+        ],
+        [
+         "sw",
+         1,
+         0
+        ],
+        [
+         "sw",
+         2,
+         0
+        ],
+        [
+         "sw",
+         3,
+         0
+        ],
+        [
+         "sw",
+         4,
+         0
+        ],
+        [
+         "sw",
+         5,
+         0
+        ],
+        [
+         "sw",
+         6,
+         0
+        ],
+        [
+         "sw",
+         7,
+         0
+        ],
+        [
+         "sw",
+         8,
+         0
+        ],
+        [
+         "sw",
+         9,
+         0
+        ]
+       ],
+       "press": [
+        "key",
+        0
+       ],
+       "run": 1,
+       "expect": [
+        {
+         "port": "ledg",
+         "value": 0
+        },
+        {
+         "display": "hex",
+         "value": "0000"
+        }
+       ]
+      },
+      {
+       "label": "One second later",
+       "run": 1000,
+       "expect": [
+        {
+         "display": "hex",
+         "value": "0001"
+        },
+        {
+         "leds": "ledg",
+         "indices": [
+          3,
+          2,
+          1,
+          0
+         ],
+         "value": "0001"
+        }
+       ]
+      },
+      {
+       "label": "Sixteen seconds later",
+       "run": 15000,
+       "expect": [
+        {
+         "display": "hex",
+         "value": "0010"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Waveform replay",
+   "description": "Switch levels replayed on a timeline, as a testbench would drive them.",
+   "stimulus": [
+    [
+     0,
+     "sw",
+     "0000000000"
+    ],
+    [
+     0,
+     "key",
+     "1111"
+    ],
+    [
+     1500,
+     "sw",
+     "0000000011"
+    ],
+    [
+     4200,
+     "key",
+     "1110"
+    ],
+    [
+     4260,
+     "key",
+     "1111"
+    ]
+   ],
+   "scenarios": [
+    {
+     "name": "Steps of 1 then 4, then reset",
+     "from": 0,
+     "to": 5000,
+     "checks": [
+      {
+       "at": 1000,
+       "label": "Step of 1",
+       "expect": [
+        {
+         "display": "hex",
+         "value": "0001"
+        },
+        {
+         "leds": "ledr",
+         "indices": [
+          1,
+          0
+         ],
+         "value": "00"
+        }
+       ]
+      },
+      {
+       "at": 2050,
+       "label": "SW1 and SW0 up: step of 4",
+       "expect": [
+        {
+         "display": "hex",
+         "value": "0005"
+        },
+        {
+         "leds": "ledr",
+         "indices": [
+          1,
+          0
+         ],
+         "value": "11"
+        }
+       ]
+      },
+      {
+       "at": 4100,
+       "label": "Two more steps",
+       "expect": [
+        {
+         "display": "hex",
+         "value": "000D"
+        }
+       ]
+      },
+      {
+       "at": 4300,
+       "label": "KEY0 pressed: reset",
+       "expect": [
+        {
+         "display": "hex",
+         "value": "0000"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
  ]
 }

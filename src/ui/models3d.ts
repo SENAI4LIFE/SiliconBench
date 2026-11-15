@@ -4,7 +4,7 @@ import { animateOrbit, viewCube, type Orbit } from "./viewcube.ts";
 
 type Three = typeof THREE_NS;
 
-export function componentModel(THREE: Three, c: ComponentDef): THREE_NS.Group {
+export function componentModel(THREE: Three, c: ComponentDef, color?: number): THREE_NS.Group {
   const g = new THREE.Group();
   const mat = (color: number, metal = false) => new THREE.MeshStandardMaterial({ color, metalness: metal ? 0.7 : 0.1, roughness: metal ? 0.3 : 0.6 });
   const box = (w: number, h: number, d: number, color: number, metal = false, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(color, metal)); m.position.set(x, y, z); g.add(m); return m; };
@@ -28,6 +28,7 @@ export function componentModel(THREE: Three, c: ComponentDef): THREE_NS.Group {
     case "usb-b": box(1.2, 1, 1.6, 0xc3c8cd, true); box(0.7, 0.4, 0.05, 0x2a2a2a, false, 0, 0, 0.8); break;
     case "hdmi": box(1.4, 0.5, 1.1, 0xc3c8cd, true); box(1, 0.25, 0.05, 0x1d1d1d, false, 0, 0, 0.56); break;
     case "audio-jacks": [0xf2c6d8, 0xacd9f0, 0xe8f0a6].forEach((col, i) => { box(0.6, 0.6, 1.4, col, false, (i - 1) * 0.75); cyl(0.16, 0.1, 0x222222, false, (i - 1) * 0.75, 0, 0.72, true); }); break;
+    case "audio-jack": box(0.6, 0.6, 1.4, color ?? 0x222222); cyl(0.16, 0.1, 0x222222, false, 0, 0, 0.72, true); break;
     case "header-2x20": header(20, 0.55); break;
     case "header-hsmc": header(30, 0.3); break;
     case "header-1x10": header(10, 0.3); break;

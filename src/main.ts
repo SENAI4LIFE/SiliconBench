@@ -10,7 +10,6 @@ import { icon } from "./ui/icons.ts";
 import { installLegacyApi } from "./ui/legacy.ts";
 import { loadThree } from "./ui/view3d.ts";
 import { Workbench } from "./ui/workbench.ts";
-import { Notebook } from "./ui/notebook.ts";
 
 const BOARDS = `${import.meta.env.BASE_URL}boards`;
 const ICON_URL = `${import.meta.env.BASE_URL}icon.svg`;
@@ -27,9 +26,7 @@ function shell(embedded: Embedded | null): HTMLElement {
     <div class="sb-brand"><img src="" alt="" width="28" height="28" data-logo><b data-title>${esc(title)}</b><span class="sb-sep">/</span><span data-subtitle>${esc(embedded?.options?.subtitle ?? t("Simulator"))}</span></div>
     <nav class="sb-tabs" role="tablist" data-abas>
       <button role="tab" data-tab="board" aria-selected="true">${icon("board")}<span>${t("Simulator")}</span></button>
-      <button role="tab" data-tab="components" aria-selected="false">${icon("list")}<span>${t("Components")}</span></button>
       <button role="tab" data-tab="import" aria-selected="false">${icon("import")}<span>${t("Import")}</span></button>
-      <button role="tab" data-tab="docs" aria-selected="false">${icon("doc")}<span>${t("Docs")}</span></button>
       <button role="tab" data-tab="sobre" aria-selected="false">${icon("help")}<span>${t("Help")}</span></button>
     </nav>
     <div class="sb-tools">
@@ -48,9 +45,7 @@ function shell(embedded: Embedded | null): HTMLElement {
   </header>
   <main class="sb-main">
     <section class="sb-page sb-visible" data-page="board"><div data-welcome></div><div data-app></div></section>
-    <section class="sb-page" data-page="components"><div data-components><div class="sb-doc"><p class="sb-note">${t("Open a project")}…</p></div></div></section>
     <section class="sb-page" data-page="import"><div data-import></div></section>
-    <section class="sb-page" data-page="docs"><div class="sb-doc sb-doc-wide" data-docs><p class="sb-note">${t("Open a project")}…</p></div></section>
     <section class="sb-page" data-page="sobre"><div data-help></div></section>
   </main>`;
   document.body.appendChild(app);
@@ -105,7 +100,7 @@ async function start() {
   const boardFor = async (id: string): Promise<BoardPackage> => {
     if (boards.has(id)) return boards.get(id)!;
     const entry = index.find((b) => b.id === id);
-    if (!entry) throw new Error(`Board "${id}" is not available. Boards: ${[...boards.keys(), ...index.map((b) => b.id)].join(", ") || "none"}`);
+    if (!entry) throw new Error(`Board "${id}" is not available. Boards: ${[...new Set([...boards.keys(), ...index.map((b) => b.id)])].join(", ") || "none"}`);
     const b = await fetchBoard(BOARDS, entry);
     boards.set(id, b);
     return b;
@@ -126,12 +121,6 @@ async function start() {
       mount.hidden = false;
       $(app, "[data-subtitle]").textContent = embedded?.options?.subtitle ?? `${project.name} · ${board.def.name}`;
       (window as unknown as { siliconbench: Workbench }).siliconbench = bench;
-      const docsEl = $(app, "[data-docs]");
-      docsEl.innerHTML = "";
-      const current = bench;
-      const notebook = new Notebook(docsEl, project.name, project.docs, () => current);
-      current.externalTicks.push(() => notebook.tick());
-      document.addEventListener("siliconbench:tab", (e) => { if ((e as CustomEvent).detail === "docs" && bench === current) notebook.refresh(); });
       if (embedded?.options?.legacyApi) installLegacyApi(bench, app);
       runExtension();
       document.dispatchEvent(new CustomEvent("siliconbench:ready", { detail: bench }));
@@ -230,13 +219,15 @@ function buildImport(el: HTMLElement, addBoard: (b: BoardPackage) => void) {
         tmp.setAttribute("class", "sb-board");
         frame.appendChild(document.importNode(tmp, true));
         $(out, "[data-dl]").onclick = () => download(`${b.def.id}.board.json`, JSON.stringify(b), "application/json");
-        addBoard(b);
+        if (!validateBoard(b.def).filter((x) => x !== "clock.pin is not set").length && b.def.components.length) addBoard(b);
       } else if (r.kind === "model3d") {
         const m = r.model, size = m.bbox ? m.bbox.max.map((v, i) => (v - m.bbox!.min[i]).toFixed(2)).join(" × ") : "—";
         out.innerHTML = `<div class="sb-panel"><h3>${icon("cube")}${t("Model loaded")} · ${esc(f.name)}</h3><p>${m.meshes} ${t("meshes")} · ${m.nodes} ${t("nodes")} · ${t("size")} ${size}</p><div class="sb-mini3d" style="height:320px"></div></div>`;
         const box = $(out, ".sb-mini3d");
         const [THREE, { GLTFLoader }] = await Promise.all([loadThree(), import("three/examples/jsm/loaders/GLTFLoader.js")]);
-        new GLTFLoader().parse(m.data, "", (gltf) => {
+        const manager = new THREE.LoadingManager();
+        manager.setURLModifier((url) => (/^(data|blob):/.test(url) ? url : "data:,"));
+        new GLTFLoader(manager).parse(m.data, "", (gltf) => {
           const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
           renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1));
           renderer.outputColorSpace = THREE.SRGBColorSpace;

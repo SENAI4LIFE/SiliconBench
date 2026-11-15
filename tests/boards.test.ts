@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { outputPins, validateBoard, type BoardDef } from "../src/core/board.ts";
+import { overlaps, passiveLabels, type Box } from "./silk.ts";
 
 const root = join(import.meta.dirname, "..", "public", "boards");
 const index = JSON.parse(readFileSync(join(root, "index.json"), "utf8")) as { id: string; path: string }[];
@@ -48,6 +49,18 @@ for (const entry of index) {
     const inside = ([x, y]: [number, number]) => { let a = false; const o = c.outline!; for (let i = 0, j = o.length - 1; i < o.length; j = i++) if ((o[i][1] > y) !== (o[j][1] > y) && x < ((o[j][0] - o[i][0]) * (y - o[i][1])) / (o[j][1] - o[i][1]) + o[i][0]) a = !a; return a; };
     for (const s of c.standoffs) assert.ok(inside(s), `standoff ${s}`);
   });
+  test(`${entry.id}: designator labels do not overlap parts or each other`, () => {
+    const labels = passiveLabels(readFileSync(join(dir, def.art.front), "utf8"));
+    const owns = [...new Set(labels.map((l) => l.own).filter(Boolean))] as Box[];
+    const bodies = (def.model3d?.blocks ?? []).map((b) => b.rect as Box);
+    const clashes: string[] = [];
+    for (const l of labels) {
+      const own = l.own;
+      if (own && l.box[0] >= own[0] - 0.5 && l.box[1] >= own[1] - 0.5 && l.box[0] + l.box[2] <= own[0] + own[2] + 0.5 && l.box[1] + l.box[3] <= own[1] + own[3] + 0.5) continue;
+      if (owns.some((p) => p !== own && overlaps(l.box, p, 0.3)) || bodies.some((p) => overlaps(l.box, p, 0.3)) || labels.some((o) => o !== l && overlaps(l.box, o.box, 0.2))) clashes.push(l.text);
+    }
+    assert.deepEqual(clashes, []);
+  });
   test(`${entry.id}: pads sit inside the board`, () => {
     for (const [pin, [x, y]] of Object.entries(def.pads ?? {})) assert.ok(x >= 0 && y >= 0 && x <= def.units.width && y <= def.units.height, pin);
   });
@@ -66,5 +79,8 @@ test("validator reports structural mistakes", () => {
   assert.match(errors, /pin A used by clock and sw/);
   assert.match(errors, /outside the board/);
   assert.match(errors, /unknown category/);
+  const wired = { ...JSON.parse(readFileSync(join(root, "c5g", "board.json"), "utf8")) } as BoardDef;
+  wired.wiring = { ...wired.wiring!, blocks: [[wired.wiring!.blocks[0][0], '0"/><image onerror="x"' as unknown as number, 1, "s"]] };
+  assert.match(validateBoard(wired).join(), /numeric x and y/);
   assert.match(validateBoard({ ...bad, inputs: [{ id: "k", mode: "momentary", count: -1, label: "K" }] } as BoardDef).join(), /positive integer/);
 });

@@ -39,7 +39,8 @@ export function boardDiagram(def: BoardDef, pins: Pins): string {
   let s = `<svg class="sb-diagram" viewBox="0 0 980 540" role="img" aria-label="${esc(t("Wiring"))}">`;
   s += `<rect x="370" y="60" width="240" height="360" rx="10" class="d-fpga"/><text x="490" y="230" class="d-big">${esc(dev.family)}</text><text x="490" y="252" class="d-std">${esc(dev.part)}</text>`;
   const usedIn = (g: string) => (W.tables[g] ?? []).filter((r) => pins[r[1]]).length;
-  for (const [g, x, y, summary] of W.blocks) {
+  for (const [g, rx, ry, summary] of W.blocks) {
+    const x = Number(rx) || 0, y = Number(ry) || 0;
     const n = (W.tables[g] ?? []).length, u = usedIn(g);
     const right = x > 500, mid = x === 360;
     const cx = mid ? x + 130 : right ? x : x + 260, cy = mid ? y : y + 22;
@@ -48,7 +49,7 @@ export function boardDiagram(def: BoardDef, pins: Pins): string {
     s += `<g class="d-block" data-group="${esc(g)}" tabindex="0" role="button"><rect x="${x}" y="${y}" width="260" height="44" rx="8" class="${u ? "d-comp used" : "d-comp"}"/>`;
     s += `<text x="${x + 12}" y="${y + 19}" class="d-name">${esc(g)}</text><text x="${x + 12}" y="${y + 35}" class="d-sub">${esc(summary)} · ${n} ${esc(t("pins"))}${u ? ` · ${u} ${esc(t("used"))}` : ""}</text></g>`;
   }
-  for (const [y, text] of W.notes ?? []) s += `<text x="490" y="${y}" class="d-std">${esc(text)}</text>`;
+  for (const [y, text] of W.notes ?? []) s += `<text x="490" y="${Number(y) || 0}" class="d-std">${esc(text)}</text>`;
   return s + "</svg>";
 }
 

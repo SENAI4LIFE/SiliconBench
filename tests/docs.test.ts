@@ -33,6 +33,7 @@ test("documentation pages are validated", () => {
   assert.equal(validateDocs([{ id: "a", title: "x", blocks: [{ type: "markdown", text: "hi" }] }]).length, 1);
   assert.equal(validateDocs([{ id: "p", title: "x", blocks: [{ type: "pdf", src: "data:application/pdf;base64,JVBERi0=", title: "Manual" }] }]).length, 1);
   assert.throws(() => validateDocs([{ id: "p", title: "x", blocks: [{ type: "pdf", src: "javascript:alert(1)", title: "x" }] }]), /pdf needs/);
+  assert.throws(() => validateDocs([{ id: "p", title: "x", blocks: [{ type: "pdf", src: "data:application/pdf;base64,!", title: "x" }] }]), /pdf needs/);
 });
 
 test("expected values accept numbers, binary and hex", () => {

@@ -77,7 +77,8 @@ npm run build:single
 | run it locally | [Quick start](#quick-start) |
 | package my VHDL project | [Project packages](#project-packages) |
 | ship one HTML file with my project inside | [Single-file build](#single-file-build) |
-| write documentation and test scenarios for a project | [Project documentation](#project-documentation) |
+| run automated tests on a design | [Automated tests](#automated-tests) |
+| write documentation for a project | [Project documentation](#project-documentation) |
 | add a new board | [Board format](#board-format) |
 | import a KiCad PCB or a 3D model | [Importers](#importers) |
 | understand how the simulation works | [Architecture](#architecture) |
@@ -90,6 +91,7 @@ npm run build:single
 - [Architecture](#architecture)
 - [Board format](#board-format)
 - [Project packages](#project-packages)
+- [Automated tests](#automated-tests)
 - [Project documentation](#project-documentation)
 - [Single-file build](#single-file-build)
 - [Importers](#importers)
@@ -99,7 +101,7 @@ npm run build:single
 ## Overview
 
 - **Simulation.** The synthesised Verilog netlist of the design runs cycle by cycle. Each top-level port is tied to a switch, button, LED or 7-segment display of the board through the pin constraints, exactly as the vendor tools tie them.
-- **Workbench.** Panes dock side by side or stacked (1, 2, 3 or 4) and open at equal sizes. A double-click on a divider makes the split equal again. There are nine views: top, bottom, 3D, wiring, components, electronics, logic analyser, layers and docs. On phones it switches to one pane with a view bar and a bottom toolbar.
+- **Workbench.** Panes dock side by side or stacked (1, 2, 3 or 4) and open at equal sizes. A double-click on a divider makes the split equal again. There are ten views: top, bottom, 3D, wiring, components, electronics, logic analyser, layers, tests and docs. On phones it switches to one pane with a view bar and a bottom toolbar.
 - **Inspection.** The magnifier identifies each part. Its card shows a small 3D model, the connections to the FPGA, the pins used by the project and the official datasheet link. Nets can show their live logic level on the board.
 - **3D.** The board is textured from its own artwork, with component blocks, standoffs, an optional acrylic cover with screws over the LEDs and displays, and cables that are plugged in only while the board is powered.
 - **Interface.** It is English-first, with Portuguese available. It has light and dark themes, keyboard and touch input, and export to PNG, SVG, CSV and JSON. Capture mode records video of a view.
@@ -117,7 +119,7 @@ tools/          project packaging, single-file build, equivalence check
 tests/          node --test suites
 ```
 
-- **Netlist engine.** `core/netlist.ts` parses structural Verilog (GHDL or Yosys output, ANSI or not) and flattens the hierarchy. It orders combinational logic by bit ranges and generates JavaScript for the settle and clock-edge steps. Signals wider than 32 bits use BigInt. It rejects combinational loops, multiple clocks and falling-edge registers.
+- **Netlist engine.** `core/netlist.ts` parses structural Verilog (GHDL or Yosys output, ANSI or not) and flattens the hierarchy. It orders combinational logic by bit ranges and generates JavaScript for the settle and clock-edge steps. Signals wider than 32 bits use BigInt. It rejects combinational loops between assignments, multiple clocks and falling-edge registers.
 - **Engine.** `engine/engine.ts` maps board pins to ports through the constraints, applies active levels and display enables, and enforces a minimum press time on momentary inputs. It paces cycles to the simulated clock rate and records port transitions for the logic analyser. `engine/host.ts` runs it in a Web Worker and falls back to the main thread when no worker can start.
 - **UI.** Board art is plain SVG, sanitised on load. The 3D view loads three.js on demand and lowers its resolution, shadow and texture sizes on low-end devices.
 
@@ -163,6 +165,16 @@ python tools/package_project.py path/to/project.qsf -g CLK_HZ=1000 --clock-hz 10
 A browser runs a few million cycles per second, well below a 50 MHz board clock. Synthesise with reduced timing generics and pass the same rate to `--clock-hz`, so that times on screen match the real board.
 
 A package (`format: "siliconbench-project"`) carries `name`, `board`, `top`, `clockHz`, the netlist, the constraints file (`name` and `text`), and optional `details`, `roles` and `roleLabel`. Packages from the earlier Simulador C5G tools are converted when they load.
+
+## Automated tests
+
+A project can carry test suites in `tests`. They run from the **Tests** view, which can sit in a pane next to the board, in real time (at the toolbar speed) or fast. Every scenario powers the board off and on first. Any interaction with the board stops a run.
+
+- **Step scenarios** list `steps`, each of which can `set` inputs, `press` a button, `run` a number of cycles and `expect` values.
+- **Replay scenarios** take the suite `stimulus`, a timeline of `[ms, input, bit string]` pin levels such as a testbench drives, and replay it between `from` and `to`. They then compare `checks` at given times. Levels go through the board's active level, so a `0` on an active-low button presses it.
+- **Expectations** compare a `port` or `pin` value (number, `0b…` or `0x…`), a 7-segment `display` as text (`"012A"`, most significant digit first), or `leds` as a bit string for the listed indices.
+
+The suites can be exported and imported as `tests.json`, and `package_project.py --tests` and `build-single.mjs --tests` add them to a package. The counter example ships with one step suite and one replay suite.
 
 ## Project documentation
 

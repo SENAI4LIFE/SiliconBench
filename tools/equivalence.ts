@@ -27,7 +27,7 @@ const end = events.length ? events[events.length - 1][0] : 0;
 for (let t = 0; t <= Math.floor(end); t++) {
   while (k < events.length && events[k][0] <= t + 0.5) {
     const [, s, v] = events[k++];
-    if (map.inputs[s]) sim.write(map.inputs[s], parseInt(v, 2));
+    if (map.inputs[s]) sim.write(map.inputs[s], BigInt("0b" + v.replace(/[xz]/gi, "0")));
     if (map.outputs[s]) expected[s] = v.padStart(width[map.outputs[s]], "0");
   }
   sim.step(1);

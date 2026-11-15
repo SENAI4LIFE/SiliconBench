@@ -161,7 +161,11 @@ export function validateBoard(def: BoardDef): string[] {
       if (!W.tables[g]) fail(`wiring: ${comp} refers to unknown table ${g}`);
       if (filter) try { new RegExp(filter); } catch { fail(`wiring: bad filter ${filter}`); }
     }
-    for (const [g] of W.blocks) if (!W.tables[g]) fail(`wiring: block ${g} has no table`);
+    for (const [g, x, y, summary] of W.blocks) {
+      if (!W.tables[g]) fail(`wiring: block ${g} has no table`);
+      if (!Number.isFinite(x) || !Number.isFinite(y) || typeof summary !== "string") fail(`wiring: block ${g} needs numeric x and y and a summary`);
+    }
+    for (const n of W.notes ?? []) if (!Number.isFinite(n[0]) || typeof n[1] !== "string") fail("wiring: notes must be [y, text]");
   }
   for (const b of def.model3d?.blocks ?? []) if (!b.rect.every(Number.isFinite) || !Number.isFinite(b.heightMm)) fail(`model3d block ${b.rect}`);
   return errors;

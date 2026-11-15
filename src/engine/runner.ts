@@ -36,7 +36,7 @@ export function createRunner(post: (r: Reply) => void, interval = 16): Runner {
       if (!engine) throw new Error("Engine not initialised");
       catchUp();
       switch (cmd.type) {
-        case "input": engine.setInput(cmd.id, cmd.index, cmd.value); break;
+        case "input": if (cmd.force) engine.forceInput(cmd.id, cmd.index, cmd.value); else engine.setInput(cmd.id, cmd.index, cmd.value); break;
         case "running": engine.running = cmd.value; break;
         case "speed": engine.speed = cmd.value > 0 ? cmd.value : 1; break;
         case "power": engine.setPower(cmd.value); break;

@@ -1,8 +1,9 @@
-import { expectedValue, renderMarkdown, validateDocs, type DocBlock, type DocPage, type ScenarioStep } from "../core/docs.ts";
+import { renderMarkdown, validateDocs, type DocBlock, type DocPage, type ScenarioStep } from "../core/docs.ts";
 import { $, download, esc, h, storage } from "./dom.ts";
 import { t } from "./i18n.ts";
 import { icon } from "./icons.ts";
 import type { Workbench } from "./workbench.ts";
+import { TestRunner } from "./test-runner.ts";
 
 const TEMPLATES: Record<string, DocBlock> = {
   markdown: { type: "markdown", text: "## Title\n\nText with **bold**, `code` and a [link](https://example.com)." },
@@ -13,8 +14,6 @@ const TEMPLATES: Record<string, DocBlock> = {
   image: { type: "image", src: "data:image/svg+xml;base64,", alt: "Describe the image" },
   pdf: { type: "pdf", src: "https://example.com/document.pdf", title: "Document", height: 640 }
 };
-
-let scenarioBusy = false;
 
 export class Notebook {
   readonly root: HTMLElement;
@@ -153,9 +152,11 @@ export class Notebook {
         el.innerHTML = `<div class="sb-nb-pdf-head"><h4>${esc(b.title)}</h4><a class="sb-btn sb-ghost" target="_blank" rel="noopener noreferrer">${icon("external")}<span>${t("Open in a new tab")}</span></a></div><iframe class="sb-nb-pdf-frame" title="${esc(b.title)}" style="height:${Math.min(2000, Math.max(240, b.height ?? 720))}px"></iframe>`;
         let url = b.src;
         if (b.src.startsWith("data:application/pdf;base64,")) {
-          const bin = Uint8Array.from(atob(b.src.slice(b.src.indexOf(",") + 1)), (c) => c.charCodeAt(0));
-          url = URL.createObjectURL(new Blob([bin], { type: "application/pdf" }));
-          this.urls.push(url);
+          try {
+            const bin = Uint8Array.from(atob(b.src.slice(b.src.indexOf(",") + 1)), (c) => c.charCodeAt(0));
+            url = URL.createObjectURL(new Blob([bin], { type: "application/pdf" }));
+            this.urls.push(url);
+          } catch { el.innerHTML = `<p class="sb-note">${t("This PDF could not be read.")}</p>`; break; }
         }
         $<HTMLIFrameElement>(el, "iframe").src = url;
         $<HTMLAnchorElement>(el, "a").href = url;
@@ -204,41 +205,28 @@ export class Notebook {
   private async runScenario(el: HTMLElement, steps: ScenarioStep[]) {
     const b = this.bench();
     if (!b) return;
-    if (scenarioBusy) return;
-    scenarioBusy = true;
-    const buttons = [...document.querySelectorAll<HTMLButtonElement>(".sb-nb-scenario [data-run]")];
-    buttons.forEach((x) => { x.disabled = true; });
     el.querySelectorAll<HTMLElement>("[data-step]").forEach((li) => { li.className = ""; li.querySelector("[data-got]")!.textContent = ""; li.querySelector("[data-res]")!.textContent = ""; });
+    const buttons = [...document.querySelectorAll<HTMLButtonElement>("[data-run]")];
+    buttons.forEach((x) => { x.disabled = true; });
     let ok = 0, checked = 0;
     try {
-      b.host.send({ type: "running", value: false });
-      await b.settled();
-      for (let i = 0; i < steps.length; i++) {
-        const s = steps[i], li = el.querySelector<HTMLElement>(`[data-step="${i}"]`)!;
-        li.classList.add("sb-active");
-        for (const [input, index, value] of s.set ?? []) b.host.send({ type: "input", id: input, index, value });
-        if (s.press) { b.host.send({ type: "input", id: s.press[0], index: s.press[1], value: 1 }); b.host.send({ type: "input", id: s.press[0], index: s.press[1], value: 0 }); }
-        if (s.run) b.host.send({ type: "run", cycles: s.run });
-        await b.settled();
-        if (s.expect?.length) {
-          checked++;
-          const got = s.expect.map((x) => { const v = this.value(x); return { x, v, pass: v !== null && v === expectedValue(x.value) }; });
-          const pass = got.every((g) => g.pass);
-          if (pass) ok++;
-          li.querySelector("[data-got]")!.textContent = got.map((g) => `${g.x.port ?? g.x.pin}=${g.v === null ? "?" : "0x" + g.v.toString(16).toUpperCase()}${g.pass ? "" : ` (≠ ${g.x.value})`}`).join(" ");
-          li.querySelector("[data-res]")!.textContent = pass ? "✓" : "✗";
-          li.classList.add(pass ? "sb-pass" : "sb-fail");
-        }
-        li.classList.remove("sb-active");
-        b.redraw();
-      }
+      await new TestRunner(b).runSteps(steps, (i, results) => {
+        const li = el.querySelector<HTMLElement>(`[data-step="${i}"]`)!;
+        if (!results) return;
+        checked++;
+        const pass = results.every((r) => r.pass);
+        if (pass) ok++;
+        li.querySelector("[data-got]")!.textContent = results.map((r) => r.text).join(" ");
+        li.querySelector("[data-res]")!.textContent = pass ? "✓" : "✗";
+        li.classList.add(pass ? "sb-pass" : "sb-fail");
+      });
       $(el, "[data-sum]").textContent = t("{ok} of {n} checks passed", { ok, n: checked });
     } catch (e) {
       $(el, "[data-sum]").textContent = e instanceof Error ? e.message : String(e);
     } finally {
-      scenarioBusy = false;
-      document.querySelectorAll<HTMLButtonElement>(".sb-nb-scenario [data-run]").forEach((x) => { x.disabled = false; });
+      document.querySelectorAll<HTMLButtonElement>("[data-run]").forEach((x) => { x.disabled = false; });
     }
   }
+
 }
 

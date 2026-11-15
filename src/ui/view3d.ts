@@ -3,6 +3,8 @@ import type { BoardDef } from "../core/board.ts";
 import type { BoardView, Touch } from "./board-view.ts";
 import { t } from "./i18n.ts";
 import { animateOrbit, viewCube, type Orbit } from "./viewcube.ts";
+import { componentModel } from "./models3d.ts";
+import type { ComponentDef } from "../core/board.ts";
 
 type Three = typeof THREE_NS;
 let threePromise: Promise<Three> | null = null;
@@ -40,7 +42,7 @@ export class View3D {
   private radius = 13;
   private readonly textures: [LayerTexture, BoardView][] = [];
   private readonly cover: THREE_NS.Group | null = null;
-  private readonly blocks: THREE_NS.Mesh[] = [];
+  private readonly blocks: THREE_NS.Object3D[] = [];
   private cables: THREE_NS.Group | null = null;
 
   constructor(THREE: Three, host: HTMLElement, def: BoardDef, front: BoardView, back: BoardView | null, opt: View3DOptions) {
@@ -77,7 +79,7 @@ export class View3D {
 
     const layer = (): LayerTexture => {
       const canvas = document.createElement("canvas");
-      const tw = lowEnd ? 1600 : 2400;
+      const tw = lowEnd ? 1280 : 2048;
       canvas.width = tw; canvas.height = Math.round((tw * H) / W);
       const texture = new THREE.CanvasTexture(canvas);
       texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
@@ -117,14 +119,50 @@ export class View3D {
       }
       uv.needsUpdate = true;
     };
+    const MODELLED = new Set(["header-2x20", "header-1x10", "header-hsmc", "usb-b", "hdmi", "audio-jacks", "dc-jack", "power-switch", "sd-socket"]);
+    const FACING = new Set(["usb-b", "hdmi", "audio-jacks", "dc-jack", "sd-socket"]);
+    const LEADS: Record<string, string> = { qfp: "xz", tsop: "z", soic: "x" };
+    const area = (r: number[]) => r[2] * r[3];
+    const shared = (a: number[], c: number[]) => Math.max(0, Math.min(a[0] + a[2], c[0] + c[2]) - Math.max(a[0], c[0])) * Math.max(0, Math.min(a[1] + a[3], c[1] + c[3]) - Math.max(a[1], c[1]));
+    const owner = (r: number[]): ComponentDef | undefined => def.components.filter((c) => c.shape && shared(r, c.rect) > 0.5 * area(r)).sort((a, c) => area(a.rect) - area(c.rect))[0];
+    const matLead = new THREE.MeshStandardMaterial({ color: 0xcfd3d8, metalness: 0.85, roughness: 0.3 });
     for (const b of def.model3d?.blocks ?? []) {
       const [x, y, w, h] = b.rect, alt = (b.heightMm / MM) * E;
+      const comp = owner(b.rect);
+      const cx = (x + w / 2 - W / 2) * E, cz = (y + h / 2 - H / 2) * E;
+      if (comp?.shape && MODELLED.has(comp.shape)) {
+        const model = comp.shape === "audio-jacks" ? componentModel(THREE, { ...comp, shape: "audio-jack" }, FINISH[b.finish]) : componentModel(THREE, comp);
+        let yaw = 0;
+        if (FACING.has(comp.shape)) {
+          const d = { top: y, bottom: H - (y + h), left: x, right: W - (x + w) };
+          const edge = (Object.keys(d) as (keyof typeof d)[]).sort((a, c) => d[a] - d[c])[0];
+          yaw = { top: Math.PI, bottom: 0, left: -Math.PI / 2, right: Math.PI / 2 }[edge];
+        } else {
+          const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
+          if ((size.x >= size.z) !== (w >= h)) yaw = Math.PI / 2;
+        }
+        model.rotation.y = yaw;
+        const holder = new THREE.Group();
+        holder.add(model);
+        const box = new THREE.Box3().setFromObject(holder), size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3());
+        holder.scale.set((w * E) / (size.x || 1), alt / (size.y || 1), (h * E) / (size.z || 1));
+        holder.position.set(cx - mid.x * holder.scale.x, thickness / 2 + alt / 2 - mid.y * holder.scale.y, cz - mid.z * holder.scale.z);
+        holder.traverse((o) => { if ((o as THREE_NS.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+        scene.add(holder);
+        this.blocks.push(holder);
+        continue;
+      }
+      if (comp?.shape && LEADS[comp.shape]) {
+        const sides = LEADS[comp.shape], pitch = 7, lead = 0.6 / MM * E, len = 1.2 / MM * E;
+        if (sides.includes("x")) for (let px = x + 4; px <= x + w - 4; px += pitch) for (const zz of [y - 0.6, y + h + 0.6]) { const l = new THREE.Mesh(new THREE.BoxGeometry(lead, (0.25 / MM) * E, len), matLead); l.position.set((px - W / 2) * E, thickness / 2 + (0.15 / MM) * E, (zz - H / 2) * E); scene.add(l); }
+        if (sides.includes("z")) for (let pz = y + 4; pz <= y + h - 4; pz += pitch) for (const xx of [x - 0.6, x + w + 0.6]) { const l = new THREE.Mesh(new THREE.BoxGeometry(len, (0.25 / MM) * E, lead), matLead); l.position.set((xx - W / 2) * E, thickness / 2 + (0.15 / MM) * E, (pz - H / 2) * E); scene.add(l); }
+      }
       const geo = new THREE.BoxGeometry(w * E, alt, h * E);
       mapTop(geo, x, y, w, h);
       const metal = b.finish === "metal";
       const side = new THREE.MeshStandardMaterial({ color: FINISH[b.finish] ?? FINISH.black, roughness: metal ? 0.35 : 0.6, metalness: metal ? 0.6 : 0.05 });
       const m = new THREE.Mesh(geo, [side, side, matTop, side, side, side]);
-      m.position.set((x + w / 2 - W / 2) * E, thickness / 2 + alt / 2, (y + h / 2 - H / 2) * E);
+      m.position.set(cx, thickness / 2 + alt / 2, cz);
       m.castShadow = true; m.receiveShadow = true;
       scene.add(m);
       this.blocks.push(m);
@@ -254,14 +292,16 @@ export class View3D {
       if (!zoomed) { this.radius = 13 * Math.max(1, (1.3 * W) / H / 1.26 / camera.aspect); position(); }
       this.needsRender = true;
     };
-    new ResizeObserver(resize).observe(host);
+    const ro = new ResizeObserver(resize);
+    ro.observe(host);
+    this.observers.push(ro);
     position();
 
     const ray = new THREE.Raycaster();
     const pick = (e: PointerEvent): BoardPoint | null => {
       const r = this.canvas.getBoundingClientRect();
       ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
-      const hit = ray.intersectObjects([pcb, ...this.blocks.filter((b) => b.visible)])[0];
+      const hit = ray.intersectObjects([pcb, ...this.blocks.filter((b) => b.visible)], true)[0];
       if (!hit) return null;
       return { x: hit.point.x / E + W / 2, y: hit.point.z / E + H / 2, back: hit.object === pcb && !!hit.face && hit.face.normal.y < -0.5 };
     };
@@ -314,7 +354,7 @@ export class View3D {
     this.canvas.addEventListener("pointerleave", () => opt.leave());
     this.canvas.addEventListener("wheel", (e) => { e.preventDefault(); zoomed = true; this.radius = Math.min(40, Math.max(4, this.radius * (e.deltaY > 0 ? 1.08 : 0.92))); position(); }, { passive: false });
 
-    for (const [tex, view] of this.textures) new MutationObserver(() => { tex.dirty = true; }).observe(view.svg, { subtree: true, attributes: true, attributeFilter: ["fill", "x", "y", "y1", "y2", "r", "filter", "stroke", "stroke-dasharray", "display"] });
+    for (const [tex, view] of this.textures) { const mo = new MutationObserver(() => { tex.dirty = true; }); this.observers.push(mo); mo.observe(view.svg, { subtree: true, attributes: true, attributeFilter: ["fill", "x", "y", "y1", "y2", "r", "filter", "stroke", "stroke-dasharray", "display"] }); }
 
     const draw = (now: number) => {
       this.frame = 0;
@@ -325,10 +365,20 @@ export class View3D {
     };
     this.start = () => { if (!this.frame) this.frame = requestAnimationFrame(draw); };
     this.renderNow = () => renderer.render(scene, camera);
+    this.disposeRenderer = () => { scene.traverse((o) => { const m = o as THREE_NS.Mesh; m.geometry?.dispose(); }); this.textures.forEach(([tex]) => tex.texture.dispose()); renderer.dispose(); renderer.forceContextLoss(); this.canvas.remove(); };
+    const lost = document.createElement("div");
+    lost.className = "sb-loading";
+    lost.hidden = true;
+    lost.textContent = t("The graphics driver reset the 3D view. It comes back on its own.");
+    host.appendChild(lost);
+    this.canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); lost.hidden = false; if (this.frame) cancelAnimationFrame(this.frame); this.frame = 0; });
+    this.canvas.addEventListener("webglcontextrestored", () => { lost.hidden = true; this.invalidate(); this.needsRender = true; if (this.visible) this.start(); });
     resize();
   }
 
   private start: () => void;
+  private disposeRenderer: () => void = () => {};
+  private readonly observers: { disconnect(): void }[] = [];
   private renderNow: () => void;
 
   private async paint(tex: LayerTexture, view: BoardView) {
@@ -339,7 +389,8 @@ export class View3D {
         const copy = view.svg.cloneNode(true) as SVGSVGElement;
         copy.removeAttribute("class"); copy.removeAttribute("style");
         copy.setAttribute("width", String(cw)); copy.setAttribute("height", String(ch));
-        copy.querySelectorAll(".touch, [data-io], .sb-highlight").forEach((e) => e.remove());
+        copy.querySelectorAll(".touch, [data-io], .sb-highlight, .sb-cables").forEach((e) => e.remove());
+        copy.setAttribute("viewBox", `0 0 ${view.width} ${view.height}`);
         tex.base = await loadImage(new XMLSerializer().serializeToString(copy));
       }
       const ser = new XMLSerializer();
@@ -374,6 +425,12 @@ export class View3D {
   }
 
   setBlocks(visible: boolean) { this.blocks.forEach((b) => { b.visible = visible; }); this.needsRender = true; }
+  dispose() {
+    this.show(false);
+    this.observers.forEach((o) => o.disconnect());
+    this.disposeRenderer();
+  }
+
   setPowered(on: boolean) { if (this.cables && this.cables.visible !== on) { this.cables.visible = on; this.needsRender = true; } }
   setCover(visible: boolean) { if (this.cover) { this.cover.visible = visible; this.needsRender = true; } }
 

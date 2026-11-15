@@ -15,6 +15,7 @@ const { values: a } = parseArgs({
     subtitle: { type: "string" },
     extension: { type: "string" },
     docs: { type: "string" },
+    tests: { type: "string" },
     "legacy-api": { type: "boolean", default: false },
     "main-thread": { type: "boolean", default: false },
     help: { type: "boolean", short: "h", default: false }
@@ -22,7 +23,7 @@ const { values: a } = parseArgs({
 });
 if (a.help) {
   console.log(`Usage: node tools/build-single.mjs [--project p.json] [--board id | --board-file b.json] [--out file.html]
-       [--title text] [--subtitle text] [--extension snippet.html] [--docs docs.json] [--legacy-api] [--main-thread]
+       [--title text] [--subtitle text] [--extension snippet.html] [--docs docs.json] [--tests tests.json] [--legacy-api] [--main-thread]
 Builds one self-contained HTML file from dist-single (run "npm run build:single" first).`);
   process.exit(0);
 }
@@ -46,6 +47,7 @@ if (a.title) data.options.title = a.title;
 if (a.subtitle) data.options.subtitle = a.subtitle;
 let project = null;
 if (a.project) { project = JSON.parse(readFileSync(a.project, "utf8")); data.project = project; }
+if (a.tests) { if (!project) throw new Error("--tests needs --project"); project.tests = JSON.parse(readFileSync(a.tests, "utf8")); }
 if (a.docs) { if (!project) throw new Error("--docs needs --project"); project.docs = JSON.parse(readFileSync(a.docs, "utf8")); }
 const boardId = a.board ?? project?.board ?? project?.placa ?? JSON.parse(readFileSync(join(root, "public", "boards", "index.json"), "utf8"))[0]?.id;
 if (a["board-file"]) data.board = JSON.parse(readFileSync(a["board-file"], "utf8"));

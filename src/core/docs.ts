@@ -40,7 +40,7 @@ export function validateDocs(raw: unknown): DocPage[] {
         case "markdown": if (typeof b.text !== "string") throw new Error(`${where}: text is required`); break;
         case "note": if (typeof b.text !== "string" || (b.tone !== undefined && !["info", "warning", "success"].includes(b.tone))) throw new Error(`${where}: note needs text and a tone of info, warning or success`); break;
         case "image": if (typeof b.src !== "string" || !/^(data:image\/(png|jpeg|gif|webp|svg\+xml);base64,|https:\/\/|\.\/|[\w-]+\/)/.test(b.src)) throw new Error(`${where}: src must be a data:image URL, an https URL or a relative path`); break;
-        case "pdf": if (typeof b.src !== "string" || !/^(data:application\/pdf;base64,|https:\/\/|\.\/|[\w-]+\/)/.test(b.src) || typeof b.title !== "string") throw new Error(`${where}: pdf needs a title and a data:application/pdf URL, an https URL or a relative path`); break;
+        case "pdf": if (typeof b.src !== "string" || !/^(data:application\/pdf;base64,[A-Za-z0-9+/]+={0,2}$|https:\/\/|\.\/|[\w-]+\/)/.test(b.src) || typeof b.title !== "string") throw new Error(`${where}: pdf needs a title and a data:application/pdf URL, an https URL or a relative path`); break;
         case "signals": if (!Array.isArray(b.items) || b.items.some((x) => !x.port && !x.pin)) throw new Error(`${where}: every item needs a port or a pin`); break;
         case "controls": if (!Array.isArray(b.items) || b.items.some((x) => typeof x.input !== "string" || !Number.isInteger(x.index))) throw new Error(`${where}: every item needs input and index`); break;
         case "scenario": {

@@ -1,4 +1,5 @@
 import { SVG_NS, svg } from "./dom.ts";
+import type { CableDef } from "../core/board.ts";
 
 export interface Touch {
   id: string;
@@ -100,6 +101,30 @@ export class BoardView {
   }
 
   private base: [number, number, number, number] | null = null;
+  private cables: SVGGElement | null = null;
+
+  addCables(list: CableDef[], mmPerUnit: number) {
+    if (!list.length || this.side !== "front") return;
+    const u = (mm: number) => mm / mmPerUnit;
+    const g = svg("g", { class: "sb-cables", "pointer-events": "none" });
+    let x0 = 0, y0 = 0, x1 = this.width, y1 = this.height;
+    for (const c of list) {
+      const [ax, ay] = c.at, len = Math.hypot(c.dir[0], c.dir[1]) || 1, dx = c.dir[0] / len, dy = c.dir[1] / len;
+      const plugLen = u(c.kind === "dc" ? 12 : 14), plugW = u(c.kind === "dc" ? 9 : c.kind === "usb-b" ? 12 : 8), boot = u(6);
+      const color = c.color ?? "#1b1b1d", px = -dy, py = dx;
+      const corner = (along: number, across: number) => `${(ax + dx * along + px * across).toFixed(1)} ${(ay + dy * along + py * across).toFixed(1)}`;
+      svg("path", { d: `M${corner(0, -plugW / 2)} L${corner(plugLen, -plugW / 2)} L${corner(plugLen, plugW / 2)} L${corner(0, plugW / 2)} Z`, fill: color, stroke: "#000", "stroke-width": 1 }, g);
+      svg("path", { d: `M${corner(plugLen, -plugW * 0.32)} L${corner(plugLen + boot, -plugW * 0.2)} L${corner(plugLen + boot, plugW * 0.2)} L${corner(plugLen, plugW * 0.32)} Z`, fill: color }, g);
+      const sx = ax + dx * (plugLen + boot), sy = ay + dy * (plugLen + boot), ex = sx + dx * u(9) + px * u(5), ey = sy + dy * u(9) + py * u(5);
+      svg("path", { d: `M${sx.toFixed(1)} ${sy.toFixed(1)} C ${(sx + dx * u(6)).toFixed(1)} ${(sy + dy * u(6)).toFixed(1)}, ${(ex - px * u(3)).toFixed(1)} ${(ey - py * u(3)).toFixed(1)}, ${ex.toFixed(1)} ${ey.toFixed(1)}`, fill: "none", stroke: color, "stroke-width": u(c.kind === "dc" ? 4.8 : 4), "stroke-linecap": "round" }, g);
+      for (const [qx, qy] of [[ax + px * plugW, ay + py * plugW], [ax - px * plugW, ay - py * plugW], [ex + 18, ey + 18], [ex - 18, ey - 18]]) { x0 = Math.min(x0, qx); y0 = Math.min(y0, qy); x1 = Math.max(x1, qx); y1 = Math.max(y1, qy); }
+    }
+    this.root.appendChild(g);
+    this.cables = g;
+    this.svg.setAttribute("viewBox", `${x0.toFixed(1)} ${y0.toFixed(1)} ${(x1 - x0).toFixed(1)} ${(y1 - y0).toFixed(1)}`);
+  }
+
+  setCables(on: boolean) { if (this.cables) { if (on) this.cables.removeAttribute("display"); else this.cables.setAttribute("display", "none"); } }
 
   enablePanZoom(blocked: () => boolean) {
     const svgEl = this.svg;

@@ -9,13 +9,14 @@ import { t } from "./i18n.ts";
 import { icon, type IconName } from "./icons.ts";
 import { miniViewer } from "./models3d.ts";
 import { Notebook } from "./notebook.ts";
+import { TestsView } from "./tests-view.ts";
 import { loadThree, View3D, type BoardPoint } from "./view3d.ts";
 import { boardDiagram, componentDiagram, connectionsOf, groupTable } from "./wiring.ts";
 
-export type ViewId = "top" | "bottom" | "3d" | "wiring" | "components" | "electronics" | "analyser" | "layers" | "notes";
+export type ViewId = "top" | "bottom" | "3d" | "wiring" | "components" | "electronics" | "analyser" | "layers" | "notes" | "tests";
 const VIEWS: [ViewId, string, IconName][] = [
   ["top", "Top", "front"], ["bottom", "Bottom", "back"], ["3d", "3D", "cube"], ["wiring", "Wiring", "wiring"],
-  ["components", "Components", "list"], ["electronics", "Electronics", "chip"], ["analyser", "Logic analyser", "wave"], ["layers", "Layers", "layers"], ["notes", "Docs", "doc"]
+  ["components", "Components", "list"], ["electronics", "Electronics", "chip"], ["analyser", "Logic analyser", "wave"], ["layers", "Layers", "layers"], ["tests", "Tests", "check"], ["notes", "Docs", "doc"]
 ];
 type Tree = number | ["row" | "col", Tree, Tree];
 const LAYOUTS: Record<string, Tree> = { "1": 0, "2v": ["row", 0, 1], "2h": ["col", 0, 1], "3": ["row", 0, ["col", 1, 2]], "4": ["col", ["row", 0, 1], ["row", 2, 3]] };
@@ -51,6 +52,8 @@ export class Workbench {
   private readonly history: Record<string, [number, string][]> = {};
   private frozen = false;
   notebook: Notebook | null = null;
+  testsView: TestsView | null = null;
+  readonly litState: Record<string, boolean> = {};
   readonly externalTicks: (() => void)[] = [];
   private frozenAt = 0;
   private readonly held = new Set<string>();
@@ -72,6 +75,7 @@ export class Workbench {
     root.innerHTML = this.template();
     this.front = new BoardView(board.front, "front", def.name);
     this.back = board.back ? new BoardView(board.back, "back", t("Board bottom")) : null;
+    this.front.addCables(def.model3d?.cables ?? [], def.units.mmPerUnit);
     $(root, '[data-v="top"] .sb-board-frame').appendChild(this.front.svg);
     if (this.back) $(root, '[data-v="bottom"] .sb-board-frame').appendChild(this.back.svg);
     else root.querySelector('[data-view="bottom"]')?.remove();
@@ -137,9 +141,9 @@ export class Workbench {
       <div class="sb-view" data-v="bottom"><div class="sb-board-frame"></div></div>
       <div class="sb-view" data-v="3d"><div class="sb-3d"></div></div>
       <div class="sb-view sb-scroll" data-v="wiring">
-        <div class="sb-list-head"><div><h2>${t("Wiring")} <span class="sb-tag">${t("Reconstructed")}</span></h2><p>${esc(def.wiring?.note ?? "")} ${t("Click a block to list its pins.")}</p></div>
+        <div class="sb-list-head"><div><h2>${t("Wiring")}</h2><p>${esc(def.wiring?.note ?? "")} ${t("Click a block to list its pins.")}</p></div>
           <div class="sb-filters"><label class="sb-btn">${icon("doc")}<span>${t("Open the official schematic (PDF)")}</span><input type="file" accept="application/pdf,.pdf" class="sb-visually-hidden" data-schematic></label>${def.docs?.schematic ? `<a class="sb-btn sb-ghost" href="${esc(def.docs.schematic.url)}" target="_blank" rel="noopener noreferrer">${icon("external")}<span>${esc(def.docs.schematic.label)}</span></a>` : ""}</div></div>
-        <p class="sb-note" data-schematic-note>${esc(def.docs?.schematic?.note ?? t("The official schematic is not bundled. Open your own copy to view it here; it stays on this device."))}</p>
+        <p class="sb-note" data-schematic-note>${esc(def.docs?.schematic?.note ?? t("Open your copy of the official schematic to view it here. It stays on this device."))}</p>
         <iframe class="sb-schematic" data-schematic-frame title="${t("Official schematic")}" hidden></iframe>
         <div data-field="diagram"></div><div data-field="group"></div></div>
       <div class="sb-view sb-scroll" data-v="components"><div data-field="library"></div></div>
@@ -156,10 +160,11 @@ export class Workbench {
         <canvas class="sb-waves"></canvas>
         <div class="sb-scroll"><table class="sb-table"><thead><tr><th>${t("Port")}</th><th>${t("Dir.")}</th><th>${t("Width")}</th><th>${t("Value")}</th><th>${t("Transitions")}</th></tr></thead><tbody data-an="table"></tbody></table></div>
       </div>
+      <div class="sb-view sb-scroll" data-v="tests"><div data-tests></div></div>
       <div class="sb-view sb-scroll" data-v="notes"><div data-notes></div></div>
       <div class="sb-view sb-scroll" data-v="layers"><div class="sb-layers">
         ${LAYERS.filter(([c]) => c !== "layer-cover" || def.model3d?.cover).map(([c, name, on]) => `<label><input type="checkbox" data-layer="${c}"${on ? " checked" : ""}> ${t(name)}</label>`).join("")}
-        <p class="sb-note">${t("Each net links a peripheral pin to its FPGA pin, from the pin tables and the constraints. Yellow is 1, blue is 0, dashed grey has no driver. Routing is reconstructed because the real PCB layout is not public. Layers apply to the top, bottom and 3D views.")}</p>
+        <p class="sb-note">${t("Each net links a peripheral pin to its FPGA pin. Yellow is 1, blue is 0, dashed grey has no driver. Layers apply to the top, bottom and 3D views.")}</p>
       </div></div>
     </div>
     <div class="sb-loupe" hidden><svg class="sb-lens" viewBox="0 0 140 87"><use href="#art-front"></use></svg><div class="sb-loupe-info"></div></div>
@@ -179,10 +184,9 @@ export class Workbench {
     $(this.root, "[data-field=ports]").innerHTML = this.ports().map((x) => `<div class="sb-port"><span class="sb-dir ${x.dir === "input" ? "in" : "out"}">${x.dir === "input" ? "IN" : "OUT"}</span><code>${esc(x.name)}${x.width > 1 ? `[${x.left}:${x.right}]` : ""}</code><code class="sb-value" data-port="${esc(x.name)}"></code></div>`).join("");
     for (const x of this.ports()) this.history[x.name] = [[0, "0"]];
     this.notebook = new Notebook($(this.root, "[data-notes]"), this.project.name, this.project.docs, () => this, true);
+    this.testsView = new TestsView($(this.root, "[data-tests]"), this);
     this.buildNets();
     this.buildLibrary($(this.root, "[data-field=library]"));
-    const tab = document.querySelector<HTMLElement>("[data-components]");
-    if (tab) this.buildLibrary(tab);
     this.mount();
     for (const [c] of LAYERS) { const el = this.root.querySelector<HTMLInputElement>(`[data-layer="${c}"]`); if (!el) continue; if (c in this.layout.layers) el.checked = this.layout.layers[c]; this.setLayer(c, el.checked); }
     this.listeners.forEach((f) => f());
@@ -191,6 +195,7 @@ export class Workbench {
   private ports(): Port[] { return (this.info?.ports ?? []).filter((x) => x.name !== this.info?.clockPort); }
 
   private apply(f: Frame) {
+    Object.assign(this.litState, f.lit);
     for (const k in f.lit) { this.front.setIo(k, f.lit[k]); this.back?.setIo(k, f.lit[k]); }
     for (const id in f.inputs) f.inputs[id].forEach((v, i) => {
       const key = `${id}:${i}:0`;
@@ -201,6 +206,7 @@ export class Workbench {
     if (f.trace && !this.frozen) for (const n in f.trace) { const h = this.history[n]; if (!h) continue; for (const e of f.trace[n]) if (h[h.length - 1][1] !== e[1]) h.push(e); }
     this.frame = f;
     this.view3d?.setPowered(f.powered);
+    this.front.setCables(f.powered);
     const tb = this.root.querySelector(".sb-toolbar")!;
     tb.classList.toggle("sb-paused", !f.running);
     tb.classList.toggle("sb-off", !f.powered);
@@ -263,7 +269,7 @@ export class Workbench {
         const ex = fx + 8 + ((n + 0.5) * (fw - 16)) / list.length, lane = bottom + 10 + (n % 24) * 2.6;
         const [px, py] = r.pos;
         const net = svg("g", { class: "sb-net sb-live" }, g);
-        svg("path", { d: `M${px} ${py} V${lane} H${ex} V${bottom - 2}`, stroke: "#6b7280", "stroke-dasharray": "3 3" }, net);
+        svg("path", { d: `M${px} ${py} V${lane} H${ex} V${bottom - 2}`, fill: "none", stroke: "#6b7280", "stroke-dasharray": "3 3" }, net);
         svg("circle", { cx: px, cy: py, r: 2.6, fill: "#c9a24b", stroke: "#6b5320", "stroke-width": 0.6 }, net);
         svg("circle", { cx: ex, cy: bottom - 2, r: 1.6, fill: "#c9a24b" }, net);
         this.nets.push({ pin: r.pin, signal: signal[r.pin] ?? r.pin, el: net, id: r.pin === def.clock.pin ? "clock" : "" });
@@ -470,6 +476,8 @@ export class Workbench {
     box.innerHTML = `<div class="sb-loading"><div><div class="sb-spinner"></div>${t("Loading 3D view")}</div></div>`;
     this.loading3d = loadThree().then((THREE) => {
       box.innerHTML = "";
+      const probe = document.createElement("canvas");
+      if (!(probe.getContext("webgl2") ?? probe.getContext("webgl"))) throw new Error("no-webgl");
       this.view3d = new View3D(THREE, box, this.board.def, this.front, this.back, {
         magnifier: () => this.magnifier,
         hover: (p, e) => this.showLoupe(p, e.clientX, e.clientY),
@@ -483,7 +491,7 @@ export class Workbench {
       this.view3d.setCover(this.layout.layers["layer-cover"] !== false);
       this.view3d.setPowered(this.frame?.powered ?? true);
       this.view3d.show(this.mountedViews().includes("3d"));
-    }).catch(() => { box.innerHTML = `<div class="sb-loading">${t("The 3D library could not be loaded.")}</div>`; this.loading3d = null; });
+    }).catch((e) => { box.innerHTML = `<div class="sb-loading">${e instanceof Error && e.message === "no-webgl" ? t("3D needs WebGL, which this browser has turned off. Turn on hardware acceleration and reload.") : t("The 3D view could not start.")}</div>`; this.view3d = null; this.loading3d = null; });
   }
 
   private setLayer(cls: string, on: boolean) {
@@ -509,7 +517,7 @@ export class Workbench {
 
   private readonly phone = matchMedia("(max-width: 760px)");
 
-  private activeLayout(): string { return this.phone.matches ? "1" : this.layout.layout; }
+  private activeLayout(): string { if (this.phone.matches) this.maximised = null; return this.phone.matches ? "1" : this.layout.layout; }
 
   private mount() {
     const area = $(this.root, ".sb-area"), stash = $(this.root, ".sb-stash");
@@ -522,15 +530,12 @@ export class Workbench {
       if (seen.has(this.layout.views[k])) { const free = this.views().find((v) => !seen.has(v) && !this.layout.views.slice(0, total).includes(v)); if (free) this.layout.views[k] = free; }
       seen.add(this.layout.views[k]);
     }
-    const options = this.views().map((v) => `<option value="${v}">${t(VIEWS.find((x) => x[0] === v)![1])}</option>`).join("");
     let leaf = 0;
     const pane = (): HTMLElement => {
       const k = leaf++;
       const el = h("section", { class: `sb-pane${k === this.focus ? " sb-focus" : ""}${this.maximised === k ? " sb-max" : ""}`, "data-k": k });
-      el.innerHTML = `<header><select class="sb-select" aria-label="${t("Pane view")}">${options}</select><button class="sb-btn sb-ghost sb-icon-only" data-max title="${this.maximised === k ? t("Restore") : t("Maximise")}">${icon(this.maximised === k ? "restore" : "maximize")}</button></header><div class="sb-pane-body"></div>`;
-      const sel = el.querySelector("select")!;
-      sel.value = this.layout.views[k];
-      sel.onchange = () => this.choose(k, sel.value as ViewId);
+      const view = VIEWS.find((x) => x[0] === this.layout.views[k])!;
+      el.innerHTML = `<header><span class="sb-pane-title">${icon(view[2])}${t(view[1])}</span><button class="sb-btn sb-ghost sb-icon-only" data-max title="${this.maximised === k ? t("Restore") : t("Maximise")}">${icon(this.maximised === k ? "restore" : "maximize")}</button></header><div class="sb-pane-body"></div>`;
       $(el, "[data-max]").onclick = () => { this.maximised = this.maximised === k ? null : k; this.mount(); };
       el.addEventListener("pointerdown", () => { if (this.focus !== k) { this.focus = k; area.querySelectorAll(".sb-pane").forEach((p) => p.classList.toggle("sb-focus", Number((p as HTMLElement).dataset.k) === k)); this.markView(); } }, true);
       const v = this.root.querySelector(`.sb-stash [data-v="${this.layout.views[k]}"]`);
@@ -587,6 +592,8 @@ export class Workbench {
   }
 
   focusedView(): ViewId { return this.layout.views[this.focus]; }
+
+  speed(): number { return Number(this.root.querySelector<HTMLSelectElement>("[data-act=speed]")?.value) || 1; }
 
   private drawWiring() {
     const box = $(this.root, '[data-v="wiring"]');
@@ -691,7 +698,8 @@ export class Workbench {
 
   async rasterBoard(view: BoardView, scale = 2): Promise<HTMLCanvasElement> {
     const c = document.createElement("canvas");
-    c.width = view.width * scale; c.height = view.height * scale;
+    const vb = (view.svg.getAttribute("viewBox") ?? `0 0 ${view.width} ${view.height}`).split(/\s+/).map(Number);
+    c.width = Math.round(vb[2] * scale); c.height = Math.round(vb[3] * scale);
     const img = new Image();
     const url = URL.createObjectURL(new Blob([view.serialize()], { type: "image/svg+xml" }));
     await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = url; });
@@ -748,7 +756,8 @@ export class Workbench {
     if (!source) {
       const v = view === "bottom" && this.back ? this.back : this.front;
       source = document.createElement("canvas");
-      source.width = v.width * 1.5; source.height = v.height * 1.5;
+      const vb = (v.svg.getAttribute("viewBox") ?? `0 0 ${v.width} ${v.height}`).split(/\s+/).map(Number);
+      source.width = Math.round(vb[2] * 1.5); source.height = Math.round(vb[3] * 1.5);
       const target = source, g = target.getContext("2d")!;
       const paint = () => void this.rasterBoard(v, 1.5).then((c) => { g.clearRect(0, 0, target.width, target.height); g.drawImage(c, 0, 0); });
       paint();
@@ -809,7 +818,8 @@ export class Workbench {
     this.cancels.forEach((c) => c("The project was closed"));
     this.host.close();
     this.mini?.close();
-    this.view3d?.show(false);
+    this.view3d?.dispose();
+    this.view3d = null;
     document.removeEventListener("keydown", this.onKeyDown);
     document.removeEventListener("keyup", this.onKeyUp);
     this.root.innerHTML = "";

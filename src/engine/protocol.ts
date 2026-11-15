@@ -4,7 +4,7 @@ import type { EngineInfo, Frame } from "./engine.ts";
 
 export type Command =
   | { type: "init"; board: BoardDef; project: ProjectPackage }
-  | { type: "input"; id: string; index: number; value: number }
+  | { type: "input"; id: string; index: number; value: number; force?: boolean }
   | { type: "running"; value: boolean }
   | { type: "speed"; value: number }
   | { type: "power"; value: boolean }

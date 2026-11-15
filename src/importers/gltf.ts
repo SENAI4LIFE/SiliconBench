@@ -45,7 +45,8 @@ export function readGltfJson(data: ArrayBuffer): { json: Gltf; binary: boolean }
     if (type !== CHUNK_JSON || 20 + length > data.byteLength) throw new Error("GLB has no JSON chunk");
     return { json: JSON.parse(new TextDecoder().decode(new Uint8Array(data, 20, length))), binary: true };
   }
-  const json = JSON.parse(new TextDecoder().decode(data)) as Gltf;
+  let json: Gltf;
+  try { json = JSON.parse(new TextDecoder().decode(data)) as Gltf; } catch { throw new Error("Not a glTF 2.0 file: it is neither a GLB container nor glTF JSON"); }
   if (!json.asset || !String(json.asset.version ?? "").startsWith("2")) throw new Error("Not a glTF 2.0 file");
   return { json, binary: false };
 }
