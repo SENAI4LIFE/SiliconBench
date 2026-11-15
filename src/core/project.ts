@@ -1,3 +1,5 @@
+import { validateDocs, type DocPage } from "./docs.ts";
+
 export const PROJECT_FORMAT = "siliconbench-project";
 export const PROJECT_FORMAT_VERSION = 1;
 
@@ -13,6 +15,7 @@ export interface ProjectPackage {
   details?: [string, string][];
   roles?: Record<string, string>;
   roleLabel?: string;
+  docs?: DocPage[];
 }
 
 const rate = (v: unknown) => { const n = Number(v); return Number.isFinite(n) && n > 0 && n <= 1e9 ? n : 1000; };
@@ -26,7 +29,7 @@ export function normalizeProject(raw: unknown): ProjectPackage {
     const p = r as unknown as ProjectPackage;
     if (!str(p.netlist)) throw new Error("Project package has no netlist");
     if (!p.constraints || typeof p.constraints.text !== "string") throw new Error("Project package has no constraints");
-    return { ...p, clockHz: rate(p.clockHz) };
+    return { ...p, clockHz: rate(p.clockHz), ...(p.docs !== undefined ? { docs: validateDocs(p.docs) } : {}) };
   }
   if (typeof r.netlist === "string") {
     return {

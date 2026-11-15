@@ -8,13 +8,14 @@ import { $, download, esc, h, storage, svg } from "./dom.ts";
 import { t } from "./i18n.ts";
 import { icon, type IconName } from "./icons.ts";
 import { miniViewer } from "./models3d.ts";
+import { Notebook } from "./notebook.ts";
 import { loadThree, View3D, type BoardPoint } from "./view3d.ts";
 import { boardDiagram, componentDiagram, connectionsOf, groupTable } from "./wiring.ts";
 
-export type ViewId = "top" | "bottom" | "3d" | "wiring" | "components" | "electronics" | "analyser" | "layers";
+export type ViewId = "top" | "bottom" | "3d" | "wiring" | "components" | "electronics" | "analyser" | "layers" | "notes";
 const VIEWS: [ViewId, string, IconName][] = [
   ["top", "Top", "front"], ["bottom", "Bottom", "back"], ["3d", "3D", "cube"], ["wiring", "Wiring", "wiring"],
-  ["components", "Components", "list"], ["electronics", "Electronics", "chip"], ["analyser", "Logic analyser", "wave"], ["layers", "Layers", "layers"]
+  ["components", "Components", "list"], ["electronics", "Electronics", "chip"], ["analyser", "Logic analyser", "wave"], ["layers", "Layers", "layers"], ["notes", "Docs", "doc"]
 ];
 type Tree = number | ["row" | "col", Tree, Tree];
 const LAYOUTS: Record<string, Tree> = { "1": 0, "2v": ["row", 0, 1], "2h": ["col", 0, 1], "3": ["row", 0, ["col", 1, 2]], "4": ["col", ["row", 0, 1], ["row", 2, 3]] };
@@ -49,6 +50,8 @@ export class Workbench {
   private readonly interactions: (() => void)[] = [];
   private readonly history: Record<string, [number, string][]> = {};
   private frozen = false;
+  notebook: Notebook | null = null;
+  readonly externalTicks: (() => void)[] = [];
   private frozenAt = 0;
   private readonly held = new Set<string>();
   private resumeOnShow = false;
@@ -81,9 +84,10 @@ export class Workbench {
     this.ready = new Promise((ok) => { this.resolveReady = ok; });
     this.host = createHost(!opt.mainThread);
     this.host.onReply((r) => {
-      if (r.type === "error") { opt.onError?.(r.message); this.toast(r.message); return; }
+      if (r.type === "error") { this.cancels.forEach((c) => c(r.message)); opt.onError?.(r.message); this.toast(r.message); return; }
       if (r.type === "ready") { this.info = r.info; this.setup(); this.apply(r.frame); this.resolveReady(); return; }
       this.apply(r.frame);
+      if (r.ack !== undefined) this.acks.forEach((f) => f(r));
     });
     this.host.send({ type: "init", board: def, project });
     this.wireControls();
@@ -152,6 +156,7 @@ export class Workbench {
         <canvas class="sb-waves"></canvas>
         <div class="sb-scroll"><table class="sb-table"><thead><tr><th>${t("Port")}</th><th>${t("Dir.")}</th><th>${t("Width")}</th><th>${t("Value")}</th><th>${t("Transitions")}</th></tr></thead><tbody data-an="table"></tbody></table></div>
       </div>
+      <div class="sb-view sb-scroll" data-v="notes"><div data-notes></div></div>
       <div class="sb-view sb-scroll" data-v="layers"><div class="sb-layers">
         ${LAYERS.filter(([c]) => c !== "layer-cover" || def.model3d?.cover).map(([c, name, on]) => `<label><input type="checkbox" data-layer="${c}"${on ? " checked" : ""}> ${t(name)}</label>`).join("")}
         <p class="sb-note">${t("Each net links a peripheral pin to its FPGA pin, from the pin tables and the constraints. Yellow is 1, blue is 0, dashed grey has no driver. Routing is reconstructed because the real PCB layout is not public. Layers apply to the top, bottom and 3D views.")}</p>
@@ -173,6 +178,7 @@ export class Workbench {
     if (info.warnings.length) { $(this.root, "[data-field=warnings-card]").hidden = false; $(this.root, "[data-field=warnings]").innerHTML = info.warnings.map((w) => `<li>${esc(w)}</li>`).join(""); }
     $(this.root, "[data-field=ports]").innerHTML = this.ports().map((x) => `<div class="sb-port"><span class="sb-dir ${x.dir === "input" ? "in" : "out"}">${x.dir === "input" ? "IN" : "OUT"}</span><code>${esc(x.name)}${x.width > 1 ? `[${x.left}:${x.right}]` : ""}</code><code class="sb-value" data-port="${esc(x.name)}"></code></div>`).join("");
     for (const x of this.ports()) this.history[x.name] = [[0, "0"]];
+    this.notebook = new Notebook($(this.root, "[data-notes]"), this.project.name, this.project.docs, () => this, true);
     this.buildNets();
     this.buildLibrary($(this.root, "[data-field=library]"));
     const tab = document.querySelector<HTMLElement>("[data-components]");
@@ -206,7 +212,7 @@ export class Workbench {
     const hz = this.project.clockHz;
     $(this.root, "[data-field=time]").textContent = `${(f.cycles / hz).toFixed(3)} s` + (f.running && f.powered && f.ratio < 0.95 ? ` · ${Math.round(f.ratio * 100)}% ${t("of real time")}` : "");
     const now = performance.now();
-    if (now - this.lastPorts > 100) { this.lastPorts = now; this.updatePorts(); this.updateNets(); }
+    if (now - this.lastPorts > 100) { this.lastPorts = now; this.updatePorts(); this.updateNets(); this.notebook?.tick(); this.externalTicks.forEach((g) => g()); }
     this.drawWaves();
     this.listeners.forEach((g) => g());
   }
@@ -497,6 +503,7 @@ export class Workbench {
   private shown(id: ViewId, on: boolean) {
     if (id === "3d") { if (on) this.ensure3d(); else this.view3d?.show(false); }
     if (id === "wiring" && on) this.drawWiring();
+    if (id === "notes" && on) this.notebook?.refresh();
     if (id === "analyser") { this.host.send({ type: "trace", value: on }); if (on) { this.clearHistory(); this.lastWaves = 0; } }
   }
 
@@ -765,7 +772,27 @@ export class Workbench {
   }
 
   onUpdate(f: () => void) { this.listeners.push(f); }
+
+  private seq = 0;
+  settled(timeoutMs = 60_000): Promise<void> {
+    const id = ++this.seq;
+    return new Promise((ok, fail) => {
+      const done = (err?: Error) => { clearTimeout(timer); this.acks.delete(wait); this.cancels.delete(cancel); if (err) fail(err); else ok(); };
+      const wait = (r: { type: string; ack?: number }) => { if (r.type === "frame" && r.ack === id) done(); };
+      const cancel = (why: string) => done(new Error(why));
+      const timer = setTimeout(() => cancel("The simulation did not answer in time"), timeoutMs);
+      this.acks.add(wait);
+      this.cancels.add(cancel);
+      this.host.send({ type: "frame", seq: id });
+    });
+  }
+  private readonly cancels = new Set<(why: string) => void>();
+  private readonly acks = new Set<(r: { type: string; ack?: number }) => void>();
   onInteract(f: () => void) { this.interactions.push(f); }
+
+  pinState(pin: string): number | null {
+    return this.inputLevel(pin) ?? this.pinLevel(pin);
+  }
 
   pinLevel(pin: string): number | null {
     const e = this.host.engine();
@@ -779,6 +806,7 @@ export class Workbench {
   }
 
   dispose() {
+    this.cancels.forEach((c) => c("The project was closed"));
     this.host.close();
     this.mini?.close();
     this.view3d?.show(false);

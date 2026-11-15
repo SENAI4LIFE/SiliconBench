@@ -46,7 +46,7 @@ export function createRunner(post: (r: Reply) => void, interval = 16): Runner {
         case "frame": break;
         default: throw new Error(`Unknown command ${(cmd as { type: string }).type}`);
       }
-      post({ type: "frame", frame: engine.frame(cmd.type === "frame" || cmd.type === "reset") });
+      post({ type: "frame", frame: engine.frame(cmd.type === "frame" || cmd.type === "reset"), ...(cmd.type === "frame" && cmd.seq !== undefined ? { ack: cmd.seq } : {}) });
     } catch (e) {
       post({ type: "error", message: e instanceof Error ? e.message : String(e) });
     }

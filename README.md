@@ -77,6 +77,7 @@ npm run build:single
 | run it locally | [Quick start](#quick-start) |
 | package my VHDL project | [Project packages](#project-packages) |
 | ship one HTML file with my project inside | [Single-file build](#single-file-build) |
+| write documentation and test scenarios for a project | [Project documentation](#project-documentation) |
 | add a new board | [Board format](#board-format) |
 | import a KiCad PCB or a 3D model | [Importers](#importers) |
 | understand how the simulation works | [Architecture](#architecture) |
@@ -89,6 +90,7 @@ npm run build:single
 - [Architecture](#architecture)
 - [Board format](#board-format)
 - [Project packages](#project-packages)
+- [Project documentation](#project-documentation)
 - [Single-file build](#single-file-build)
 - [Importers](#importers)
 - [Tests and CI](#tests-and-ci)
@@ -97,7 +99,7 @@ npm run build:single
 ## Overview
 
 - **Simulation.** The synthesised Verilog netlist of the design runs cycle by cycle. Each top-level port is tied to a switch, button, LED or 7-segment display of the board through the pin constraints, exactly as the vendor tools tie them.
-- **Workbench.** Panes dock side by side or stacked (1, 2, 3 or 4) and open at equal sizes. A double-click on a divider makes the split equal again. There are eight views: top, bottom, 3D, wiring, components, electronics, logic analyser and layers. On phones it switches to one pane with a view bar and a bottom toolbar.
+- **Workbench.** Panes dock side by side or stacked (1, 2, 3 or 4) and open at equal sizes. A double-click on a divider makes the split equal again. There are nine views: top, bottom, 3D, wiring, components, electronics, logic analyser, layers and docs. On phones it switches to one pane with a view bar and a bottom toolbar.
 - **Inspection.** The magnifier identifies each part. Its card shows a small 3D model, the connections to the FPGA, the pins used by the project and the official datasheet link. Nets can show their live logic level on the board.
 - **3D.** The board is textured from its own artwork, with component blocks, standoffs, an optional acrylic cover with screws over the LEDs and displays, and cables that are plugged in only while the board is powered.
 - **Interface.** It is English-first, with Portuguese available. It has light and dark themes, keyboard and touch input, and export to PNG, SVG, CSV and JSON. Capture mode records video of a view.
@@ -162,6 +164,22 @@ A browser runs a few million cycles per second, well below a 50 MHz board clock.
 
 A package (`format: "siliconbench-project"`) carries `name`, `board`, `top`, `clockHz`, the netlist, the constraints file (`name` and `text`), and optional `details`, `roles` and `roleLabel`. Packages from the earlier Simulador C5G tools are converted when they load.
 
+## Project documentation
+
+A project can carry its own documentation pages in `docs`. They appear in the **Docs** tab and in the **Docs** pane view, so a page can sit next to the board while you test. Each page is a list of blocks:
+
+| Block | Content |
+|---|---|
+| `markdown` | Text with headings, lists, tables, code, bold, italics and `https` links; raw HTML is escaped |
+| `note` | Highlighted text, `tone` `info`, `warning` or `success` |
+| `image` | `src` as a `data:image` URL, an `https` URL or a relative path, with `alt` and `caption` |
+| `pdf` | A PDF document shown inline, from a `data:application/pdf` URL, an `https` URL or a relative path |
+| `signals` | Live readouts of ports (`bin`, `hex`, `dec`) or pins (`level`) |
+| `controls` | Buttons that toggle or press board inputs |
+| `scenario` | Test steps that `set` inputs, `press` buttons, `run` cycles and `expect` port or pin values, with a pass or fail mark on each step |
+
+Pages can also be created and edited inside the app. **Edit** opens the blocks as JSON with a live preview, and **Add block** inserts a template, and **Add PDF** turns a PDF on the device into a new page. Edits are saved in the browser, and **Restore original** goes back to the project's pages. The export and import buttons move the pages as `docs.json`, which `package_project.py --docs` and `build-single.mjs --docs` add to a package. The counter example ships with an overview page and a test scenario.
+
 ## Single-file build
 
 ```bash
@@ -172,7 +190,7 @@ npm run build:single
 node tools/build-single.mjs --project path/to/siliconbench_project.json --out project.html --title "SiliconBench · Project"
 ```
 
-The page embeds the board, the project and the app, all compressed, and opens from disk with no server. `--extension snippet.html` adds HTML and scripts that run once the app is ready; they can use `window.siliconbench` and `window.SiliconBenchI18n.add(lang, strings)`. `--legacy-api` exposes the `window.simulador` API of older extensions and runs the engine on the main thread, so that those calls stay synchronous. `package_project.py --html out.html` runs the same build in one step.
+The page embeds the board, the project and the app, all compressed, and opens from disk with no server. `--docs docs.json` adds documentation pages to the project. `--extension snippet.html` adds HTML and scripts that run once the app is ready; they can use `window.siliconbench` and `window.SiliconBenchI18n.add(lang, strings)`. `--legacy-api` exposes the `window.simulador` API of older extensions and runs the engine on the main thread, so that those calls stay synchronous. `package_project.py --html out.html` runs the same build in one step.
 
 ## Importers
 
@@ -195,7 +213,7 @@ npm run typecheck
 npm test
 ```
 
-The tests cover the netlist compiler, the constraint readers, the engine and runner, every board package, the importers and the counter example. To compare the compiled netlist with a GHDL waveform, cycle by cycle:
+The tests cover the netlist compiler, the constraint readers, the engine and runner, every board package, the importers, the documentation format and the counter example with its scenario. To compare the compiled netlist with a GHDL waveform, cycle by cycle:
 
 ```bash
 node tools/equivalence.ts netlist.v simulation.vcd map.json

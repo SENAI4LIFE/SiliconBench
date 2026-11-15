@@ -10,6 +10,7 @@ import { icon } from "./ui/icons.ts";
 import { installLegacyApi } from "./ui/legacy.ts";
 import { loadThree } from "./ui/view3d.ts";
 import { Workbench } from "./ui/workbench.ts";
+import { Notebook } from "./ui/notebook.ts";
 
 const BOARDS = `${import.meta.env.BASE_URL}boards`;
 const ICON_URL = `${import.meta.env.BASE_URL}icon.svg`;
@@ -28,6 +29,7 @@ function shell(embedded: Embedded | null): HTMLElement {
       <button role="tab" data-tab="board" aria-selected="true">${icon("board")}<span>${t("Simulator")}</span></button>
       <button role="tab" data-tab="components" aria-selected="false">${icon("list")}<span>${t("Components")}</span></button>
       <button role="tab" data-tab="import" aria-selected="false">${icon("import")}<span>${t("Import")}</span></button>
+      <button role="tab" data-tab="docs" aria-selected="false">${icon("doc")}<span>${t("Docs")}</span></button>
       <button role="tab" data-tab="sobre" aria-selected="false">${icon("help")}<span>${t("Help")}</span></button>
     </nav>
     <div class="sb-tools">
@@ -48,6 +50,7 @@ function shell(embedded: Embedded | null): HTMLElement {
     <section class="sb-page sb-visible" data-page="board"><div data-welcome></div><div data-app></div></section>
     <section class="sb-page" data-page="components"><div data-components><div class="sb-doc"><p class="sb-note">${t("Open a project")}…</p></div></div></section>
     <section class="sb-page" data-page="import"><div data-import></div></section>
+    <section class="sb-page" data-page="docs"><div class="sb-doc sb-doc-wide" data-docs><p class="sb-note">${t("Open a project")}…</p></div></section>
     <section class="sb-page" data-page="sobre"><div data-help></div></section>
   </main>`;
   document.body.appendChild(app);
@@ -62,6 +65,7 @@ function shell(embedded: Embedded | null): HTMLElement {
     app.querySelectorAll<HTMLElement>("[data-tab]").forEach((b) => { const on = b.dataset.tab === tab; b.setAttribute("aria-selected", String(on)); b.classList.toggle("ativo", on); });
     app.querySelectorAll<HTMLElement>("[data-page]").forEach((p) => { const on = p.dataset.page === tab; p.classList.toggle("sb-visible", on); p.classList.toggle("visivel", on); });
     scrollTo(0, 0);
+    document.dispatchEvent(new CustomEvent("siliconbench:tab", { detail: tab }));
   };
   app.querySelectorAll<HTMLElement>("[data-tab]").forEach((b) => { b.onclick = () => show(b.dataset.tab!); });
   document.addEventListener("siliconbench:show-simulator", () => { if (!$(app, '[data-page="board"]').classList.contains("sb-visible")) show("board"); });
@@ -122,6 +126,12 @@ async function start() {
       mount.hidden = false;
       $(app, "[data-subtitle]").textContent = embedded?.options?.subtitle ?? `${project.name} · ${board.def.name}`;
       (window as unknown as { siliconbench: Workbench }).siliconbench = bench;
+      const docsEl = $(app, "[data-docs]");
+      docsEl.innerHTML = "";
+      const current = bench;
+      const notebook = new Notebook(docsEl, project.name, project.docs, () => current);
+      current.externalTicks.push(() => notebook.tick());
+      document.addEventListener("siliconbench:tab", (e) => { if ((e as CustomEvent).detail === "docs" && bench === current) notebook.refresh(); });
       if (embedded?.options?.legacyApi) installLegacyApi(bench, app);
       runExtension();
       document.dispatchEvent(new CustomEvent("siliconbench:ready", { detail: bench }));

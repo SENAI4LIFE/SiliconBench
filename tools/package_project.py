@@ -70,6 +70,7 @@ def main():
     p.add_argument("--name", help="project name shown in the app")
     p.add_argument("--out", help="output .json package")
     p.add_argument("--roles", help="JSON file with the role of each board component in the project")
+    p.add_argument("--docs", help="JSON file with documentation pages shown in the Docs tab")
     p.add_argument("--html", help="also write a single-file page with the project preloaded (needs Node and npm run build:single)")
     p.add_argument("--extension", help="HTML snippet run after the app starts (single-file page only)")
     p.add_argument("--legacy-api", action="store_true", help="expose the window.simulador API for older extensions")
@@ -97,6 +98,8 @@ def main():
         project["roles"] = r.get("roles", r.get("papeis", r))
         if "label" in r or "rotulo" in r:
             project["roleLabel"] = r.get("label", r.get("rotulo"))
+    if a.docs:
+        project["docs"] = json.load(open(a.docs, encoding="utf-8"))
     out = a.out or os.path.join(os.path.dirname(os.path.abspath(a.qsf)), "siliconbench_project.json")
     json.dump(project, open(out, "w", encoding="utf-8"), ensure_ascii=False)
     print(f"Package written to {out}")

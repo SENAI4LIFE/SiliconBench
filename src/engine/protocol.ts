@@ -11,9 +11,9 @@ export type Command =
   | { type: "trace"; value: boolean }
   | { type: "reset" }
   | { type: "run"; cycles: number }
-  | { type: "frame" };
+  | { type: "frame"; seq?: number };
 
 export type Reply =
   | { type: "ready"; info: EngineInfo; frame: Frame }
-  | { type: "frame"; frame: Frame }
+  | { type: "frame"; frame: Frame; ack?: number }
   | { type: "error"; message: string };

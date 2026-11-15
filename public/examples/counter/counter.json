@@ -23,5 +23,195 @@
   "ledr": "Mirror of the switches",
   "ledg": "Low byte of the counter"
  },
- "roleLabel": "In this example"
+ "roleLabel": "In this example",
+ "docs": [
+  {
+   "id": "overview",
+   "title": "Overview",
+   "blocks": [
+    {
+     "type": "markdown",
+     "text": "## Counter example\n\nA 16-bit counter on the Cyclone V GX Starter Kit. Every second it adds **1 + SW[9:0]** and shows the value in hexadecimal on HEX3 to HEX0.\n\n| Control | Effect |\n|---|---|\n| `SW[9:0]` | Extra step added every second, mirrored on LEDR |\n| `KEY0` | Resets the counter |\n| `LEDG[7:0]` | Low byte of the counter |"
+    },
+    {
+     "type": "note",
+     "tone": "info",
+     "text": "Open this page as a pane (view **Docs**) next to the board to follow it while you test."
+    },
+    {
+     "type": "signals",
+     "title": "Live signals",
+     "items": [
+      {
+       "label": "Switches",
+       "port": "sw",
+       "format": "bin"
+      },
+      {
+       "label": "Green LEDs",
+       "port": "ledg",
+       "format": "hex"
+      },
+      {
+       "label": "HEX0 segments",
+       "port": "hex0",
+       "format": "bin"
+      },
+      {
+       "label": "KEY0 pin",
+       "pin": "PIN_P11"
+      }
+     ]
+    },
+    {
+     "type": "controls",
+     "title": "Controls",
+     "items": [
+      {
+       "label": "SW0",
+       "input": "sw",
+       "index": 0,
+       "action": "toggle"
+      },
+      {
+       "label": "SW1",
+       "input": "sw",
+       "index": 1,
+       "action": "toggle"
+      },
+      {
+       "label": "KEY0 (reset)",
+       "input": "key",
+       "index": 0,
+       "action": "press"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "tests",
+   "title": "Test scenario",
+   "blocks": [
+    {
+     "type": "scenario",
+     "title": "Count with a step of 2",
+     "description": "Resets the counter, sets SW0 and checks the green LEDs after each second.",
+     "steps": [
+      {
+       "label": "Clear all switches and reset",
+       "set": [
+        [
+         "sw",
+         0,
+         0
+        ],
+        [
+         "sw",
+         1,
+         0
+        ],
+        [
+         "sw",
+         2,
+         0
+        ],
+        [
+         "sw",
+         3,
+         0
+        ],
+        [
+         "sw",
+         4,
+         0
+        ],
+        [
+         "sw",
+         5,
+         0
+        ],
+        [
+         "sw",
+         6,
+         0
+        ],
+        [
+         "sw",
+         7,
+         0
+        ],
+        [
+         "sw",
+         8,
+         0
+        ],
+        [
+         "sw",
+         9,
+         0
+        ]
+       ],
+       "press": [
+        "key",
+        0
+       ],
+       "run": 1,
+       "expect": [
+        {
+         "port": "ledg",
+         "value": 0
+        }
+       ]
+      },
+      {
+       "label": "Set SW0 and wait one second",
+       "set": [
+        [
+         "sw",
+         0,
+         1
+        ]
+       ],
+       "run": 1000,
+       "expect": [
+        {
+         "port": "ledg",
+         "value": 2
+        },
+        {
+         "port": "ledr",
+         "value": "0b1"
+        }
+       ]
+      },
+      {
+       "label": "Wait two more seconds",
+       "run": 2000,
+       "expect": [
+        {
+         "port": "ledg",
+         "value": 6
+        }
+       ]
+      },
+      {
+       "label": "Press KEY0 to reset",
+       "press": [
+        "key",
+        0
+       ],
+       "run": 1,
+       "expect": [
+        {
+         "port": "ledg",
+         "value": 0
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
 }
