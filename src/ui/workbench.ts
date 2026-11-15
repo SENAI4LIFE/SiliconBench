@@ -620,7 +620,7 @@ export class Workbench {
       <div class="sb-filters"><input class="sb-input" type="search" placeholder="${t("Search name, designator or type")}" data-search aria-label="${t("Search name, designator or type")}">
       <div class="sb-seg">${["All", "Main", "Passives"].map((f, i) => `<button class="sb-btn" data-filter="${f}" aria-pressed="${i === 0}">${t(f)}</button>`).join("")}</div>
       <label class="sb-field"><input type="checkbox" data-used> ${t("Used by the project only")}</label></div></div>
-      <table class="sb-table"><thead><tr><th></th><th>${t("Component")}</th><th>${t("Type")}</th><th>${t("FPGA pins")}</th><th>${t("Used")}</th><th>${t("Docs")}</th></tr></thead><tbody>${items.map(row).join("")}</tbody></table>`;
+      <table class="sb-table sb-lib"><thead><tr><th></th><th>${t("Component")}</th><th>${t("Type")}</th><th>${t("FPGA pins")}</th><th>${t("Used")}</th><th>${t("Docs")}</th></tr></thead><tbody>${items.map(row).join("")}</tbody></table>`;
     let filter = "All";
     const apply = () => {
       const q = el.querySelector<HTMLInputElement>("[data-search]")!.value.trim().toLowerCase(), only = el.querySelector<HTMLInputElement>("[data-used]")!.checked;
