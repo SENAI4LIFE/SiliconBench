@@ -1,0 +1,211 @@
+import { bitOffset, compile, type Port, type Simulation } from "../core/netlist.ts";
+import { parseConstraints, type PinAssignment } from "../core/constraints.ts";
+import { inputCount, type BoardDef } from "../core/board.ts";
+import type { ProjectPackage } from "../core/project.ts";
+
+export interface EngineInfo {
+  top: string;
+  clock: string | null;
+  registers: number;
+  signals: number;
+  ports: Port[];
+  pins: Record<string, PinAssignment>;
+  clockPort: string | null;
+  warnings: string[];
+}
+
+export interface Frame {
+  cycles: number;
+  ratio: number;
+  running: boolean;
+  powered: boolean;
+  lit: Record<string, boolean>;
+  inputs: Record<string, number[]>;
+  ports: Record<string, string>;
+  trace?: Record<string, [cycle: number, value: string][]>;
+}
+
+export class Engine {
+  readonly sim: Simulation;
+  readonly info: EngineInfo;
+  readonly hz: number;
+  cycles = 0;
+  running = true;
+  powered = true;
+  speed = 1;
+  ratio = 1;
+  tracing = false;
+  private fraction = 0;
+  private readonly board: BoardDef;
+  private readonly pins: Record<string, PinAssignment>;
+  private readonly portsByName: Record<string, Port> = {};
+  private readonly inputPorts: Port[];
+  private readonly state: Record<string, number[]> = {};
+  private readonly pressedAt: Record<string, number> = {};
+  private readonly minHold: number;
+  private trace: Record<string, [number, string][]> = {};
+  private sent: Record<string, number> = {};
+  private lastLit: Record<string, boolean> = {};
+
+  constructor(board: BoardDef, project: ProjectPackage) {
+    this.board = board;
+    this.hz = project.clockHz > 0 ? project.clockHz : 1000;
+    const constraints = parseConstraints(project.constraints.name, project.constraints.text);
+    this.sim = compile(project.netlist, { top: project.top || constraints.top || undefined });
+    this.pins = constraints.pins;
+    this.sim.ports.forEach((p) => { this.portsByName[p.name] = p; });
+    const warnings: string[] = [];
+    const clockPin = this.pins[board.clock.pin];
+    if (!clockPin) warnings.push(`The constraints do not connect any port to the board clock (${board.clock.pin}).`);
+    else if (this.sim.clock && clockPin.port !== this.sim.clock) warnings.push(`Registers use ${this.sim.clock}, but ${board.clock.pin} is connected to ${clockPin.port}.`);
+    for (const pin in this.pins) if (!this.portsByName[this.pins[pin].port]) warnings.push(`The constraints connect ${pin} to ${this.pins[pin].port}, which is not a port of ${this.sim.top}.`);
+    const connected = new Set(Object.values(this.pins).map((l) => l.port));
+    this.sim.ports.forEach((p) => { if (!connected.has(p.name)) warnings.push(`Port ${p.name} has no pin in the constraints${p.dir === "input" ? " and stays at 0" : ""}.`); });
+    const clockPort = clockPin ? clockPin.port : null;
+    this.inputPorts = this.sim.ports.filter((p) => p.dir === "input" && p.name !== this.sim.clock && p.name !== clockPort);
+    for (const i of board.inputs) this.state[i.id] = Array(inputCount(i)).fill(i.initial ?? 0);
+    this.minHold = Math.max(3, Math.ceil(this.hz * 0.03));
+    this.info = { top: this.sim.top, clock: this.sim.clock, registers: this.sim.registers, signals: this.sim.signals, ports: this.sim.ports, pins: this.pins, clockPort, warnings };
+    this.applyInputs();
+    this.resetTrace();
+  }
+
+  private applyInputs() {
+    const level: Record<string, number> = {};
+    for (const i of this.board.inputs) (i.pins ?? []).forEach((p, k) => { level[p] = this.state[i.id][k] ? (i.active ?? 1) : 1 - (i.active ?? 1); });
+    for (const port of this.inputPorts) {
+      let value = 0n;
+      for (const pin in this.pins) {
+        const l = this.pins[pin];
+        if (l.port !== port.name || !(pin in level)) continue;
+        if (level[pin]) value |= 1n << BigInt(l.bit === null ? 0 : bitOffset(port, l.bit));
+      }
+      this.sim.write(port.name, this.sim.wide ? value : Number(value));
+    }
+    this.sim.settle();
+  }
+
+  pinLevel(pin: string): number | null {
+    const l = this.pins[pin];
+    const port = l && this.portsByName[l.port];
+    if (!port || port.dir !== "output") return null;
+    const v = this.sim.read(port.name);
+    const bit = l.bit === null ? 0 : bitOffset(port, l.bit);
+    return typeof v === "bigint" ? Number((v >> BigInt(bit)) & 1n) : Math.floor(v / 2 ** bit) % 2;
+  }
+
+  lit(): Record<string, boolean> {
+    const out: Record<string, boolean> = { "power:0:0": this.powered };
+    for (const o of this.board.outputs) {
+      const groups = o.kind === "segments" ? o.groups ?? [] : [o.pins ?? []];
+      groups.forEach((g, h) => {
+        const en = o.enable?.[h];
+        const enabled = en ? this.state[en[0]][en[1]] : 1;
+        g.forEach((pin, k) => { out[o.kind === "segments" ? `${o.id}:${h}:${k}` : `${o.id}:${k}:0`] = !!(this.powered && enabled && this.pinLevel(pin) === o.active); });
+      });
+    }
+    return out;
+  }
+
+  inputs(): Record<string, number[]> {
+    const r: Record<string, number[]> = {};
+    for (const id in this.state) r[id] = this.state[id].slice();
+    return r;
+  }
+
+  run(n: number) {
+    if (n <= 0) return;
+    if (!this.tracing) { this.sim.step(n); this.cycles += n; return; }
+    for (let k = 0; k < n; k++) { this.sim.step(1); this.cycles++; this.sample(); }
+  }
+
+  advance(elapsedMs: number, budgetMs = 25) {
+    if (!this.running || !this.powered) { this.fraction = 0; return; }
+    const exact = Math.min((elapsedMs / 1000) * this.hz * this.speed + this.fraction, Math.ceil(this.hz * this.speed * 0.25) + 1);
+    const wanted = Math.floor(exact);
+    this.fraction = exact - wanted;
+    const limit = performance.now() + budgetMs;
+    let done = 0;
+    while (done < wanted) {
+      const n = this.tracing ? Math.min(256, wanted - done) : Math.min(4096, wanted - done);
+      this.run(n);
+      done += n;
+      if (performance.now() > limit) break;
+    }
+    if (wanted > 0) this.ratio = this.ratio * 0.8 + 0.2 * (done / wanted);
+  }
+
+  setInput(id: string, index: number, value: number) {
+    const def = this.board.inputs.find((i) => i.id === id);
+    if (!def || !(id in this.state) || index < 0 || index >= this.state[id].length) return;
+    const v = value ? 1 : 0;
+    if (def.mode === "momentary") {
+      const key = `${id}:${index}`;
+      if (this.state[id][index] === v) return;
+      if (!v && this.pressedAt[key] !== undefined) this.run(this.minHold - (this.cycles - this.pressedAt[key]));
+      if (v) this.pressedAt[key] = this.cycles;
+    }
+    this.state[id][index] = v;
+    this.applyInputs();
+    this.sample();
+  }
+
+  forceInput(id: string, index: number, value: number) {
+    if (!(id in this.state) || index < 0 || index >= this.state[id].length) return;
+    this.state[id][index] = value ? 1 : 0;
+    this.applyInputs();
+    this.sample();
+  }
+
+  reset() {
+    this.sim.reset();
+    for (const k in this.pressedAt) this.pressedAt[k] = 0;
+    this.cycles = 0;
+    this.fraction = 0;
+    this.applyInputs();
+    this.resetTrace();
+  }
+
+  setPower(on: boolean) {
+    if (on && !this.powered) this.reset();
+    this.powered = on;
+  }
+
+  private tracedPorts() {
+    return this.sim.ports.filter((p) => p.name !== this.info.clockPort);
+  }
+
+  resetTrace() {
+    this.trace = {};
+    this.sent = {};
+    for (const p of this.tracedPorts()) { this.trace[p.name] = [[this.cycles, String(this.sim.read(p.name))]]; this.sent[p.name] = 0; }
+  }
+
+  private sample() {
+    for (const p of this.tracedPorts()) {
+      const h = this.trace[p.name], v = String(this.sim.read(p.name));
+      if (h[h.length - 1][1] !== v) h.push([this.cycles, v]);
+    }
+  }
+
+  frame(full = false): Frame {
+    const lit = this.lit();
+    const changed: Record<string, boolean> = {};
+    for (const k in lit) if (full || this.lastLit[k] !== lit[k]) changed[k] = lit[k];
+    this.lastLit = lit;
+    const ports: Record<string, string> = {};
+    for (const p of this.sim.ports) ports[p.name] = String(this.sim.read(p.name));
+    const f: Frame = { cycles: this.cycles, ratio: this.ratio, running: this.running, powered: this.powered, lit: changed, inputs: this.inputs(), ports };
+    if (this.tracing) {
+      const t: Record<string, [number, string][]> = {};
+      for (const n in this.trace) {
+        const h = this.trace[n];
+        t[n] = h.slice(this.sent[n]);
+        h.splice(0, h.length - 1);
+        this.sent[n] = 1;
+      }
+      f.trace = t;
+    }
+    return f;
+  }
+}

@@ -1,0 +1,325 @@
+import type * as THREE_NS from "three";
+import type { BoardDef } from "../core/board.ts";
+import type { BoardView, Touch } from "./board-view.ts";
+import { t } from "./i18n.ts";
+import { animateOrbit, viewCube, type Orbit } from "./viewcube.ts";
+
+type Three = typeof THREE_NS;
+let threePromise: Promise<Three> | null = null;
+export const loadThree = () => (threePromise ??= import("three"));
+
+const E = 0.01;
+const FINISH: Record<string, number> = { metal: 0xb7bdc4, black: 0x151515, white: 0xe3e5e8, grey: 0xc9ccd0, pink: 0xe8b3c8, blue: 0x9fd0ea, green: 0xdbe58f, red: 0xc8231a };
+
+export interface BoardPoint { x: number; y: number; back: boolean }
+export interface View3DOptions {
+  magnifier: () => boolean;
+  hover: (p: BoardPoint, e: PointerEvent) => void;
+  leave: () => void;
+  pick: (p: BoardPoint) => void;
+  press: (touch: Touch, down: boolean) => void;
+  toggle: (touch: Touch) => void;
+  isToggle: (touch: Touch) => boolean;
+}
+
+interface LayerTexture { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; texture: THREE_NS.CanvasTexture; base: HTMLImageElement | null; busy: boolean; dirty: boolean; last: number }
+
+const loadImage = (text: string) => new Promise<HTMLImageElement>((ok, fail) => {
+  const img = new Image(), url = URL.createObjectURL(new Blob([text], { type: "image/svg+xml" }));
+  img.onload = () => { ok(img); setTimeout(() => URL.revokeObjectURL(url), 0); };
+  img.onerror = (e) => { URL.revokeObjectURL(url); fail(e); };
+  img.src = url;
+});
+
+export class View3D {
+  readonly canvas: HTMLCanvasElement;
+  private visible = false;
+  private frame = 0;
+  private needsRender = true;
+  private orbit: Orbit = [0, 0.85];
+  private radius = 13;
+  private readonly textures: [LayerTexture, BoardView][] = [];
+  private readonly cover: THREE_NS.Group | null = null;
+  private readonly blocks: THREE_NS.Mesh[] = [];
+
+  constructor(THREE: Three, host: HTMLElement, def: BoardDef, front: BoardView, back: BoardView | null, opt: View3DOptions) {
+    const W = def.units.width, H = def.units.height, MM = def.units.mmPerUnit;
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+
+    renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.canvas = renderer.domElement;
+    host.appendChild(this.canvas);
+    const hint = document.createElement("div");
+    hint.className = "sb-hint";
+    hint.textContent = t("Drag to orbit · wheel to zoom · click switches and buttons");
+    host.appendChild(hint);
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(35, W / H, 0.1, 200);
+    scene.add(new THREE.HemisphereLight(0xeaf2ff, 0x1a2233, 2.2));
+    const sun = new THREE.DirectionalLight(0xffffff, 2.6);
+    sun.position.set(-4, 12, 6);
+    sun.castShadow = true;
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.02;
+    sun.shadow.mapSize.set(2048, 2048);
+    Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: 1, far: 40 });
+    scene.add(sun);
+    const under = new THREE.DirectionalLight(0xdfe8ff, 2.2);
+    under.position.set(3, -10, -4);
+    scene.add(under);
+
+    const layer = (): LayerTexture => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 2400; canvas.height = Math.round((2400 * H) / W);
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      texture.colorSpace = THREE.SRGBColorSpace;
+      return { canvas, ctx: canvas.getContext("2d")!, texture, base: null, busy: false, dirty: true, last: 0 };
+    };
+    const top = layer(), bottom = layer();
+    this.textures.push([top, front]);
+    if (back) this.textures.push([bottom, back]);
+    const matTop = new THREE.MeshStandardMaterial({ map: top.texture, roughness: 0.55, metalness: 0.05 });
+    const matBottom = new THREE.MeshStandardMaterial({ map: back ? bottom.texture : null, color: back ? 0xffffff : 0x163a66, roughness: 0.6, metalness: 0.05 });
+
+    const thickness = (1.6 / MM) * E;
+    const [px, py, pw, ph] = def.pcb;
+    const body = new THREE.BoxGeometry(pw * E, thickness, ph * E);
+    body.translate((px + pw / 2 - W / 2) * E, 0, (py + ph / 2 - H / 2) * E);
+    {
+      const pos = body.attributes.position, nor = body.attributes.normal, uv = body.attributes.uv;
+      for (let i = 0; i < pos.count; i++) if (Math.abs(nor.getY(i)) > 0.9) {
+        const u = (pos.getX(i) / E + W / 2) / W;
+        uv.setXY(i, u, 1 - (pos.getZ(i) / E + H / 2) / H);
+      }
+      uv.needsUpdate = true;
+    }
+    const matSide = new THREE.MeshStandardMaterial({ color: 0x163a66, roughness: 0.7 });
+    const pcb = new THREE.Mesh(body, [matSide, matSide, matTop, matBottom, matSide, matSide]);
+    pcb.receiveShadow = true;
+    pcb.castShadow = true;
+    scene.add(pcb);
+
+    const mapTop = (geo: THREE_NS.BoxGeometry, x: number, y: number, w: number, h: number) => {
+      const pos = geo.attributes.position, nor = geo.attributes.normal, uv = geo.attributes.uv;
+      for (let i = 0; i < pos.count; i++) {
+        if (nor.getY(i) < 0.9) continue;
+        const fx = (pos.getX(i) + (w * E) / 2) / (w * E), fz = (pos.getZ(i) + (h * E) / 2) / (h * E);
+        uv.setXY(i, (x + fx * w) / W, 1 - (y + fz * h) / H);
+      }
+      uv.needsUpdate = true;
+    };
+    for (const b of def.model3d?.blocks ?? []) {
+      const [x, y, w, h] = b.rect, alt = (b.heightMm / MM) * E;
+      const geo = new THREE.BoxGeometry(w * E, alt, h * E);
+      mapTop(geo, x, y, w, h);
+      const metal = b.finish === "metal";
+      const side = new THREE.MeshStandardMaterial({ color: FINISH[b.finish] ?? FINISH.black, roughness: metal ? 0.35 : 0.6, metalness: metal ? 0.6 : 0.05 });
+      const m = new THREE.Mesh(geo, [side, side, matTop, side, side, side]);
+      m.position.set((x + w / 2 - W / 2) * E, thickness / 2 + alt / 2, (y + h / 2 - H / 2) * E);
+      m.castShadow = true; m.receiveShadow = true;
+      scene.add(m);
+      this.blocks.push(m);
+    }
+    const matMetal = new THREE.MeshStandardMaterial({ color: 0xc9ced4, metalness: 0.8, roughness: 0.3 });
+    const matBrass = new THREE.MeshStandardMaterial({ color: 0xc8a24e, metalness: 0.85, roughness: 0.35 });
+    for (const [x, y] of def.model3d?.standoffs ?? []) {
+      const head = new THREE.Mesh(new THREE.CylinderGeometry(15 * E, 15 * E, (2 / MM) * E, 24), matMetal);
+      head.position.set((x - W / 2) * E, thickness / 2 + (1 / MM) * E, (y - H / 2) * E); head.castShadow = true; scene.add(head);
+      const foot = new THREE.Mesh(new THREE.CylinderGeometry(9 * E, 9 * E, (10 / MM) * E, 6), matBrass);
+      foot.position.set((x - W / 2) * E, -thickness / 2 - (5 / MM) * E, (y - H / 2) * E); foot.castShadow = true; scene.add(foot);
+    }
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.ShadowMaterial({ opacity: 0.28 }));
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.y = -thickness / 2 - (10 / MM) * E;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    const C = def.model3d?.cover;
+    if (C) {
+      const group = new THREE.Group();
+      const th = (C.thicknessMm / MM) * E, alt = (C.heightMm / MM) * E;
+      const [cx, cy, cw, ch] = C.rect;
+      const outline = C.outline ?? [[cx, cy], [cx + cw, cy], [cx + cw, cy + ch], [cx, cy + ch]];
+      const shape = new THREE.Shape(outline.map(([x, y]) => new THREE.Vector2((x - W / 2) * E, (y - H / 2) * E)));
+      for (const [x, y] of C.standoffs) { const hole = new THREE.Path(); hole.absarc((x - W / 2) * E, (y - H / 2) * E, (C.holeRadius ?? 6) * E, 0, Math.PI * 2, true); shape.holes.push(hole); }
+      const geo = new THREE.ExtrudeGeometry(shape, { depth: th, bevelEnabled: false, curveSegments: 16 });
+      const plate = new THREE.Mesh(geo, new THREE.MeshPhysicalMaterial({ color: 0xe4f1ff, transparent: true, opacity: 0.18, roughness: 0.04, metalness: 0, clearcoat: 1, depthWrite: false, side: THREE.DoubleSide }));
+      plate.rotation.x = Math.PI / 2;
+      plate.position.y = thickness / 2 + alt + th;
+      plate.renderOrder = 2;
+      group.add(plate);
+      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 30), new THREE.LineBasicMaterial({ color: 0xbfe0ff, transparent: true, opacity: 0.75 }));
+      edges.rotation.copy(plate.rotation);
+      edges.position.copy(plate.position);
+      group.add(edges);
+      for (const [x, y] of C.standoffs) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(9 * E, 9 * E, alt, 6), matBrass);
+        post.position.set((x - W / 2) * E, thickness / 2 + alt / 2, (y - H / 2) * E);
+        post.castShadow = true;
+        group.add(post);
+        const screw = new THREE.Mesh(new THREE.CylinderGeometry(13 * E, 13 * E, (2 / MM) * E, 24), matMetal);
+        screw.position.set((x - W / 2) * E, thickness / 2 + alt + th + (1 / MM) * E, (y - H / 2) * E);
+        group.add(screw);
+      }
+      scene.add(group);
+      this.cover = group;
+      const tools = document.createElement("div");
+      tools.className = "sb-3d-tools";
+      const btn = document.createElement("button");
+      btn.className = "sb-btn";
+      btn.setAttribute("aria-pressed", "true");
+      btn.title = C.note ?? "";
+      btn.textContent = t("Acrylic");
+      btn.onclick = () => { this.setCover(!group.visible); btn.setAttribute("aria-pressed", String(group.visible)); };
+      tools.appendChild(btn);
+      host.appendChild(tools);
+    }
+
+    const position = () => {
+      const [theta, phi] = this.orbit, r = this.radius;
+      camera.position.set(r * Math.sin(phi) * Math.sin(theta), r * Math.cos(phi), r * Math.sin(phi) * Math.cos(theta));
+      camera.up.set(0, 1, 0);
+      if (phi < 0.1 || phi > Math.PI - 0.1) camera.up.set(0, 0, phi < 0.1 ? -1 : 1);
+      camera.lookAt(0, 0, 0);
+      cube.update(this.orbit);
+      this.needsRender = true;
+    };
+    const cube = viewCube(host, (o) => animateOrbit(this.orbit, o, (x) => { this.orbit = x; position(); }), () => this.orbit);
+    let zoomed = false;
+    const resize = () => {
+      const r = host.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      renderer.setSize(r.width, r.height, false);
+      camera.aspect = r.width / r.height;
+      camera.updateProjectionMatrix();
+      if (!zoomed) { this.radius = 13 * Math.max(1, (1.3 * W) / H / 1.26 / camera.aspect); position(); }
+      this.needsRender = true;
+    };
+    new ResizeObserver(resize).observe(host);
+    position();
+
+    const ray = new THREE.Raycaster();
+    const pick = (e: PointerEvent): BoardPoint | null => {
+      const r = this.canvas.getBoundingClientRect();
+      ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
+      const hit = ray.intersectObjects([pcb, ...this.blocks.filter((b) => b.visible)])[0];
+      if (!hit) return null;
+      return { x: hit.point.x / E + W / 2, y: hit.point.z / E + H / 2, back: hit.object === pcb && !!hit.face && hit.face.normal.y < -0.5 };
+    };
+    const touchAt = (p: BoardPoint) => {
+      const list = p.back ? back?.touches ?? [] : front.touches;
+      return list.find((q) => p.x >= q.rect[0] && p.x <= q.rect[0] + q.rect[2] && p.y >= q.rect[1] && p.y <= q.rect[1] + q.rect[3]);
+    };
+    let drag: { x: number; y: number; orbit: Orbit; point: BoardPoint | null } | null = null;
+    let held: Touch | null = null;
+    this.canvas.addEventListener("pointerdown", (e) => {
+      const p = pick(e);
+      const tch = p && !opt.magnifier() ? touchAt(p) : undefined;
+      this.canvas.setPointerCapture(e.pointerId);
+      if (tch) {
+        if (opt.isToggle(tch)) opt.toggle(tch); else { held = tch; opt.press(tch, true); }
+        return;
+      }
+      drag = { x: e.clientX, y: e.clientY, orbit: this.orbit, point: p };
+      this.canvas.style.cursor = "grabbing";
+    });
+    const release = (e: PointerEvent) => {
+      if (drag && opt.magnifier() && drag.point && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) opt.pick(drag.point);
+      if (held) opt.press(held, false);
+      held = null; drag = null; this.canvas.style.cursor = "";
+    };
+    this.canvas.addEventListener("pointerup", release);
+    this.canvas.addEventListener("pointercancel", release);
+    this.canvas.addEventListener("pointermove", (e) => {
+      if (drag) {
+        this.orbit = [drag.orbit[0] - (e.clientX - drag.x) * 0.008, Math.min(Math.PI - 0.08, Math.max(0.08, drag.orbit[1] - (e.clientY - drag.y) * 0.006))];
+        position();
+        return;
+      }
+      const p = pick(e);
+      if (opt.magnifier()) { if (p) opt.hover(p, e); else opt.leave(); }
+      this.canvas.style.cursor = opt.magnifier() && p ? "zoom-in" : p && touchAt(p) ? "pointer" : "grab";
+    });
+    this.canvas.addEventListener("pointerleave", () => opt.leave());
+    this.canvas.addEventListener("wheel", (e) => { e.preventDefault(); zoomed = true; this.radius = Math.min(40, Math.max(4, this.radius * (e.deltaY > 0 ? 1.08 : 0.92))); position(); }, { passive: false });
+
+    for (const [tex, view] of this.textures) new MutationObserver(() => { tex.dirty = true; }).observe(view.svg, { subtree: true, attributes: true, attributeFilter: ["fill", "x", "y", "y1", "y2", "r", "filter", "stroke", "stroke-dasharray", "display"] });
+
+    const draw = (now: number) => {
+      this.frame = 0;
+      if (!this.visible) return;
+      for (const [tex, view] of this.textures) if (tex.dirty && !tex.busy && now - tex.last > 60) { tex.dirty = false; tex.last = now; void this.paint(tex, view); }
+      if (this.needsRender) { this.needsRender = false; renderer.render(scene, camera); }
+      this.frame = requestAnimationFrame(draw);
+    };
+    this.start = () => { if (!this.frame) this.frame = requestAnimationFrame(draw); };
+    this.renderNow = () => renderer.render(scene, camera);
+    resize();
+  }
+
+  private start: () => void;
+  private renderNow: () => void;
+
+  private async paint(tex: LayerTexture, view: BoardView) {
+    tex.busy = true;
+    try {
+      const { width: cw, height: ch } = tex.canvas;
+      if (!tex.base) {
+        const copy = view.svg.cloneNode(true) as SVGSVGElement;
+        copy.removeAttribute("class"); copy.removeAttribute("style");
+        copy.setAttribute("width", String(cw)); copy.setAttribute("height", String(ch));
+        copy.querySelectorAll(".touch, [data-io], .sb-highlight").forEach((e) => e.remove());
+        tex.base = await loadImage(new XMLSerializer().serializeToString(copy));
+      }
+      const ser = new XMLSerializer();
+      const defs = view.svg.querySelector("defs");
+      let body = "";
+      for (const e of view.svg.querySelectorAll<SVGGraphicsElement>("[data-io], .sb-live")) {
+        if (e.closest('[display="none"]') || e.parentElement?.closest("[data-io], .sb-live")) continue;
+        let m = view.svg.createSVGMatrix();
+        for (let p = e.parentNode as SVGGraphicsElement | null; p && p !== (view.svg as unknown); p = p.parentNode as SVGGraphicsElement | null) {
+          const list = p.transform?.baseVal;
+          if (list && list.numberOfItems) m = list.consolidate()!.matrix.multiply(m);
+        }
+        let filter: string | null = null;
+        for (let p = e.parentElement; p && p !== (view.svg as unknown); p = p.parentElement) if (p.getAttribute("filter")) { filter = p.getAttribute("filter"); break; }
+        body += `<g transform="matrix(${m.a} ${m.b} ${m.c} ${m.d} ${m.e} ${m.f})"${filter ? ` filter="${filter}"` : ""}>${ser.serializeToString(e)}</g>`;
+      }
+      const dyn = await loadImage(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${view.width} ${view.height}" width="${cw}" height="${ch}">${defs ? ser.serializeToString(defs) : ""}${body}</svg>`);
+      tex.ctx.clearRect(0, 0, cw, ch);
+      tex.ctx.drawImage(tex.base, 0, 0, cw, ch);
+      tex.ctx.drawImage(dyn, 0, 0, cw, ch);
+      tex.texture.needsUpdate = true;
+      this.needsRender = true;
+    } catch {
+      tex.dirty = true;
+    } finally {
+      tex.busy = false;
+    }
+  }
+
+  invalidate() {
+    for (const [tex] of this.textures) { tex.base = null; tex.dirty = true; }
+  }
+
+  setBlocks(visible: boolean) { this.blocks.forEach((b) => { b.visible = visible; }); this.needsRender = true; }
+  setCover(visible: boolean) { if (this.cover) { this.cover.visible = visible; this.needsRender = true; } }
+
+  show(on: boolean) {
+    this.visible = on;
+    if (!on) { if (this.frame) cancelAnimationFrame(this.frame); this.frame = 0; return; }
+    this.textures.forEach(([tex]) => { tex.dirty = true; });
+    this.needsRender = true;
+    this.start();
+  }
+
+  snapshot(): string {
+    this.renderNow();
+    return this.canvas.toDataURL("image/png");
+  }
+}

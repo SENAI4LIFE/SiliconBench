@@ -1,0 +1,62 @@
+import { storage } from "./dom.ts";
+
+export type Lang = "en" | "pt";
+
+const PT: Record<string, string> = {
+  "Run": "Executar", "Pause": "Pausar", "Power cycle": "Religar", "Power": "Energia", "Speed": "Velocidade", "Magnifier": "Lupa", "Real size": "Tamanho real",
+  "Layout": "Layout", "Reset layout": "Layout padrão e tamanhos iguais", "1 pane": "1 painel", "2 side by side": "2 lado a lado", "2 stacked": "2 empilhados", "3 panes": "3 painéis", "4 panes": "4 painéis",
+  "Running": "Executando", "Paused": "Pausado", "Off": "Desligada", "of real time": "do tempo real",
+  "Top": "Frente", "Bottom": "Verso", "3D": "3D", "Wiring": "Ligações", "Components": "Componentes", "Electronics": "Eletrônica", "Logic analyser": "Analisador lógico", "Layers": "Camadas",
+  "Project": "Projeto", "Top-level ports": "Portas do topo", "Warnings": "Avisos", "Top entity": "Topo", "Board": "Placa", "Simulated clock": "Clock simulado", "Netlist": "Netlist", "Constraint pins": "Pinos nas restrições", "Engine": "Motor",
+  "registers": "registros", "signals": "sinais", "Web Worker": "Web Worker", "main thread": "thread principal",
+  "Window": "Janela", "Freeze": "Congelar", "Resume": "Continuar", "Clear": "Limpar", "Port": "Porta", "Dir.": "Dir.", "Width": "Largura", "Value": "Valor", "Transitions": "Transições",
+  "Sampled every clock cycle while this view is open.": "Amostrado a cada ciclo de clock enquanto esta vista está aberta.",
+  "Main components and connectors": "Componentes principais e conectores", "Passive and support parts": "Componentes passivos e de apoio", "Silkscreen": "Serigrafia",
+  "Nets with live logic levels": "Redes com o nível lógico simulado", "Highlight parts used by the project": "Realçar os componentes usados pelo projeto", "Acrylic cover (3D)": "Tampa de acrílico (3D)",
+  "Each net links a peripheral pin to its FPGA pin, from the pin tables and the constraints. Yellow is 1, blue is 0, dashed grey has no driver. Routing is reconstructed because the real PCB layout is not public. Layers apply to the top, bottom and 3D views.": "Cada rede liga o pino de um periférico ao pino da FPGA, pelas tabelas de pinos e pelas restrições. Amarelo é 1, azul é 0, cinza tracejado é sem sinal. O traçado é reconstruído, porque o roteamento real da PCB não é público. As camadas valem para a frente, o verso e o 3D.",
+  "Board components": "Componentes da placa", "All": "Todos", "Main": "Principais", "Passives": "Passivos", "Used by the project only": "Só os usados pelo projeto", "Search name, designator or type": "Buscar por nome, designação ou tipo",
+  "Component": "Componente", "Type": "Tipo", "FPGA pins": "Pinos na FPGA", "Used": "Usados", "Docs": "Documentação", "datasheet": "datasheet", "bottom": "verso",
+  "Datasheet": "Datasheet", "Drag to rotate": "Arraste para girar", "Click for the component card and datasheet.": "Clique para abrir a ficha e o datasheet.", "Move over a component.": "Passe sobre um componente.",
+  "Printed circuit board": "Placa de circuito impresso", "Board bottom": "Verso da placa", "Close": "Fechar", "In the project": "No projeto",
+  "No pin of this part is used by the project.": "Nenhum pino deste componente é usado pelo projeto.", "and {n} more": "e mais {n}",
+  "Connections to the FPGA": "Ligações com a FPGA", "Click a block to list its pins.": "Clique num bloco para ver os pinos.", "pins": "pinos", "used": "usados",
+  "Signal": "Sinal", "Pin": "Pino", "Standard": "Padrão", "Shared with": "Compartilha", "Project port": "Porta do projeto",
+  "Front": "Frente", "Back": "Trás", "Right": "Direita", "Left": "Esquerda", "Iso": "Iso", "Acrylic": "Acrílico", "Loading 3D view": "Carregando a vista 3D",
+  "The 3D library could not be loaded.": "Não foi possível carregar a biblioteca 3D.", "Drag to orbit · wheel to zoom · click switches and buttons": "Arraste para girar · roda para aproximar · clique nas chaves e botões",
+  "Simulator": "Simulador", "Import": "Importar", "Help": "Ajuda", "Language": "Idioma", "Theme": "Tema", "Export": "Exportar", "Capture": "Captura",
+  "System": "Sistema", "Light": "Claro", "Dark": "Escuro",
+  "PNG image of the focused view": "Imagem PNG da vista em foco", "Board drawing (SVG)": "Desenho da placa (SVG)", "Component list (CSV)": "Lista de componentes (CSV)", "Pin table (CSV)": "Tabela de pinos (CSV)", "Workspace layout (JSON)": "Layout dos painéis (JSON)",
+  "Save PNG": "Salvar PNG", "Record video": "Gravar vídeo", "Stop recording": "Parar gravação", "Exit": "Sair",
+  "Open a project": "Abrir um projeto", "Simulate synthesised FPGA designs on a virtual board, cycle by cycle, in the browser.": "Simule projetos de FPGA sintetizados numa placa virtual, ciclo a ciclo, no navegador.",
+  "Drop a project package here": "Solte um pacote de projeto aqui", "or click to choose a .json package, or a netlist (.v) with its constraints (.qsf, .xdc, .pcf)": "ou clique para escolher um pacote .json, ou uma netlist (.v) com as restrições (.qsf, .xdc, .pcf)",
+  "Clock (Hz)": "Clock (Hz)", "Top entity (optional)": "Entidade de topo (opcional)", "from the constraints": "das restrições",
+  "Could not load the project:": "Não foi possível carregar o projeto:", "Choose the netlist and its constraints file together.": "Selecione a netlist e o arquivo de restrições juntos.",
+  "Create a package": "Gerar um pacote", "Synthesise the VHDL sources with GHDL and package the netlist, pins and clock:": "Sintetize as fontes VHDL com o GHDL e empacote a netlist, os pinos e o clock:",
+  "Boards": "Placas", "Importers": "Importadores", "ready": "pronto", "planned": "planejado", "Format": "Formato", "Status": "Estado",
+  "Loading board": "Carregando a placa", "Starting simulation": "Iniciando a simulação",
+  "How it works": "Como funciona", "Keyboard": "Teclado", "Run or pause": "Executar ou pausar", "Limits": "Limites",
+  "Imported": "Importado", "Model loaded": "Modelo carregado", "meshes": "malhas", "nodes": "nós", "size": "tamanho", "footprints": "pegadas", "nets": "redes", "tracks": "trilhas",
+  "Open the imported board": "Abrir a placa importada", "Choose a file to import": "Escolha um arquivo para importar",
+  "Show": "Mostrar", "in the focused pane": "no painel em foco", "Maximise": "Maximizar", "Restore": "Restaurar", "Pane view": "Vista do painel", "Views": "Vistas",
+  "Reconstructed": "Reconstruído", "Open the official schematic (PDF)": "Abrir o esquemático oficial (PDF)", "Official schematic": "Esquemático oficial", "local file, not uploaded": "arquivo local, não enviado",
+  "The official schematic is not bundled. Open your own copy to view it here; it stays on this device.": "O esquemático oficial não vem incluído. Abra a sua cópia para vê-la aqui; ela fica neste dispositivo.",
+  "Double-click for equal sizes": "Clique duas vezes para tamanhos iguais", "Copied": "Copiado", "Saved": "Salvo", "Recording": "Gravando"
+};
+
+let lang: Lang = storage.get("lang") === "pt" ? "pt" : "en";
+if (typeof document !== "undefined") document.documentElement.lang = lang === "pt" ? "pt-BR" : "en";
+const listeners: (() => void)[] = [];
+
+export const t = (s: string, vars?: Record<string, string | number>) => {
+  let r = lang === "pt" ? PT[s] ?? s : s;
+  for (const k in vars ?? {}) r = r.replace(`{${k}}`, String(vars![k]));
+  return r;
+};
+export const getLang = () => lang;
+export function setLang(l: Lang) {
+  lang = l;
+  storage.set("lang", l);
+  document.documentElement.lang = l === "pt" ? "pt-BR" : "en";
+  listeners.forEach((f) => f());
+}
+export const onLang = (f: () => void) => { listeners.push(f); };

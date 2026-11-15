@@ -1,0 +1,55 @@
+import { Engine } from "./engine.ts";
+import type { Command, Reply } from "./protocol.ts";
+
+export interface Runner {
+  send(cmd: Command): void;
+  stop(): void;
+  engine(): Engine | null;
+}
+
+export function createRunner(post: (r: Reply) => void, interval = 16): Runner {
+  let engine: Engine | null = null;
+  let last = 0;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const schedule = () => { if (timer) clearTimeout(timer); timer = setTimeout(tick, interval); };
+  const catchUp = () => {
+    const now = performance.now();
+    engine!.advance(now - last);
+    last = performance.now();
+  };
+  const tick = () => {
+    timer = null;
+    if (!engine) return;
+    catchUp();
+    post({ type: "frame", frame: engine.frame() });
+    schedule();
+  };
+  const send = (cmd: Command) => {
+    try {
+      if (cmd.type === "init") {
+        engine = new Engine(cmd.board, cmd.project);
+        last = performance.now();
+        post({ type: "ready", info: engine.info, frame: engine.frame(true) });
+        schedule();
+        return;
+      }
+      if (!engine) throw new Error("Engine not initialised");
+      catchUp();
+      switch (cmd.type) {
+        case "input": engine.setInput(cmd.id, cmd.index, cmd.value); break;
+        case "running": engine.running = cmd.value; break;
+        case "speed": engine.speed = cmd.value > 0 ? cmd.value : 1; break;
+        case "power": engine.setPower(cmd.value); break;
+        case "trace": engine.tracing = cmd.value; engine.resetTrace(); break;
+        case "reset": engine.reset(); break;
+        case "run": engine.run(Math.max(0, Math.floor(cmd.cycles))); break;
+        case "frame": break;
+        default: throw new Error(`Unknown command ${(cmd as { type: string }).type}`);
+      }
+      post({ type: "frame", frame: engine.frame(cmd.type === "frame" || cmd.type === "reset") });
+    } catch (e) {
+      post({ type: "error", message: e instanceof Error ? e.message : String(e) });
+    }
+  };
+  return { send, stop: () => { if (timer) clearTimeout(timer); timer = null; engine = null; }, engine: () => engine };
+}

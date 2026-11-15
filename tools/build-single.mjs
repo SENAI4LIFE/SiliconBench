@@ -1,0 +1,67 @@
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { gzipSync } from "node:zlib";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const { values: a } = parseArgs({
+  options: {
+    project: { type: "string" },
+    board: { type: "string" },
+    "board-file": { type: "string" },
+    out: { type: "string" },
+    title: { type: "string" },
+    subtitle: { type: "string" },
+    extension: { type: "string" },
+    "legacy-api": { type: "boolean", default: false },
+    "main-thread": { type: "boolean", default: false },
+    help: { type: "boolean", short: "h", default: false }
+  }
+});
+if (a.help) {
+  console.log(`Usage: node tools/build-single.mjs [--project p.json] [--board id | --board-file b.json] [--out file.html]
+       [--title text] [--subtitle text] [--extension snippet.html] [--legacy-api] [--main-thread]
+Builds one self-contained HTML file from dist-single (run "npm run build:single" first).`);
+  process.exit(0);
+}
+
+const dist = join(root, "dist-single");
+if (!existsSync(join(dist, "index.html"))) throw new Error("dist-single/index.html not found: run `vite build --mode single` first");
+const pack = (text) => gzipSync(Buffer.from(text, "utf8"), { level: 9 }).toString("base64");
+const escAttr = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+
+let html = readFileSync(join(dist, "index.html"), "utf8");
+const scripts = [], styles = [];
+html = html.replace(/<script\b[^>]*\bsrc="\.?\/?([^"]+)"[^>]*><\/script>\s*/g, (_, src) => { scripts.push(readFileSync(join(dist, src), "utf8")); return ""; });
+html = html.replace(/<link\b[^>]*rel="stylesheet"[^>]*href="\.?\/?([^"]+)"[^>]*>\s*/g, (_, href) => { styles.push(readFileSync(join(dist, href), "utf8")); return ""; });
+html = html.replace(/<link\b[^>]*rel="(?:manifest|apple-touch-icon)"[^>]*>\s*/g, "").replace(/<link\b[^>]*rel="icon"[^>]*type="image\/png"[^>]*>\s*/g, "");
+const icon = readFileSync(join(root, "public", "icon.svg"), "utf8");
+html = html.replace(/<link rel="icon" href="[^"]*" type="image\/svg\+xml">/, `<link rel="icon" href="data:image/svg+xml;base64,${Buffer.from(icon).toString("base64")}" type="image/svg+xml">`);
+if (!scripts.length) throw new Error("No application script found in dist-single/index.html");
+
+const data = { options: { legacyApi: a["legacy-api"], mainThread: a["main-thread"] || a["legacy-api"] } };
+if (a.title) data.options.title = a.title;
+if (a.subtitle) data.options.subtitle = a.subtitle;
+let project = null;
+if (a.project) { project = JSON.parse(readFileSync(a.project, "utf8")); data.project = project; }
+const boardId = a.board ?? project?.board ?? project?.placa ?? JSON.parse(readFileSync(join(root, "public", "boards", "index.json"), "utf8"))[0]?.id;
+if (a["board-file"]) data.board = JSON.parse(readFileSync(a["board-file"], "utf8"));
+else if (boardId) {
+  const dir = join(root, "public", "boards", boardId);
+  if (!existsSync(join(dir, "board.json"))) throw new Error(`Unknown board ${boardId}. Boards: ${readdirSync(join(root, "public", "boards"), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).join(", ")}`);
+  const def = JSON.parse(readFileSync(join(dir, "board.json"), "utf8"));
+  data.board = { def, front: readFileSync(join(dir, def.art.front), "utf8"), ...(def.art.back ? { back: readFileSync(join(dir, def.art.back), "utf8") } : {}) };
+}
+if (a.title) html = html.replace(/<title>[^<]*<\/title>/, `<title>${escAttr(a.title)}</title>`);
+
+const boot = `<script>(function(){var el=document.getElementById("siliconbench-app");var bin=Uint8Array.from(atob(el.textContent),function(c){return c.charCodeAt(0)});new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream("gzip"))).text().then(function(code){var s=document.createElement("script");s.textContent=code;document.body.appendChild(s)})})();</script>`;
+const extension = a.extension ? `<template id="siliconbench-extension">\n${readFileSync(a.extension, "utf8")}\n</template>\n` : "";
+const body = `${extension}<script type="application/gzip+base64" id="siliconbench-data">${pack(JSON.stringify(data))}</script>
+<script type="application/gzip+base64" id="siliconbench-app">${pack(scripts.join("\n;\n"))}</script>
+${boot}
+`;
+html = html.replace("</head>", `<style>\n${styles.join("\n")}\n</style>\n</head>`).replace("</body>", `${body}</body>`);
+const out = a.out ?? join(root, "dist-single", "siliconbench.html");
+writeFileSync(out, html);
+console.log(`Wrote ${out} (${(Buffer.byteLength(html) / 1024).toFixed(0)} KB${data.board ? `, board ${data.board.def.id}` : ""}${project ? `, project ${project.name ?? project.nome}` : ""})`);

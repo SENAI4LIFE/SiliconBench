@@ -1,0 +1,7126 @@
+{
+ "format": "siliconbench-board",
+ "formatVersion": 1,
+ "id": "c5g",
+ "version": "1.0.0",
+ "name": "Cyclone V GX Starter Kit (C5G)",
+ "vendor": "Terasic",
+ "device": {
+  "family": "Cyclone V GX",
+  "part": "5CGXFC5C6F27C7N"
+ },
+ "units": {
+  "width": 1000,
+  "height": 792,
+  "mmPerUnit": 0.146
+ },
+ "pcb": [
+  30,
+  44,
+  965,
+  740
+ ],
+ "art": {
+  "front": "front.svg",
+  "back": "back.svg"
+ },
+ "clock": {
+  "pin": "PIN_R20",
+  "name": "CLOCK_50_B5B"
+ },
+ "inputs": [
+  {
+   "id": "sw",
+   "mode": "toggle",
+   "label": "SW",
+   "pins": [
+    "PIN_AC9",
+    "PIN_AE10",
+    "PIN_AD13",
+    "PIN_AC8",
+    "PIN_W11",
+    "PIN_AB10",
+    "PIN_V10",
+    "PIN_AC10",
+    "PIN_Y11",
+    "PIN_AE19"
+   ],
+   "active": 1,
+   "keys": "0123456789"
+  },
+  {
+   "id": "key",
+   "mode": "momentary",
+   "label": "KEY",
+   "pins": [
+    "PIN_P11",
+    "PIN_P12",
+    "PIN_Y15",
+    "PIN_Y16"
+   ],
+   "active": 0,
+   "keys": "qwer"
+  },
+  {
+   "id": "cpu_reset",
+   "mode": "momentary",
+   "label": "CPU_RESET_n",
+   "pins": [
+    "PIN_AB24"
+   ],
+   "active": 0
+  },
+  {
+   "id": "dip",
+   "mode": "toggle",
+   "label": "S",
+   "count": 2,
+   "side": "back",
+   "initial": 1,
+   "labels": [
+    "S1 · HEX2",
+    "S2 · HEX3"
+   ],
+   "title": "Back-side DIP switches"
+  }
+ ],
+ "outputs": [
+  {
+   "id": "ledr",
+   "kind": "led",
+   "active": 1,
+   "label": "LEDR",
+   "pins": [
+    "PIN_F7",
+    "PIN_F6",
+    "PIN_G6",
+    "PIN_G7",
+    "PIN_J8",
+    "PIN_J7",
+    "PIN_K10",
+    "PIN_K8",
+    "PIN_H7",
+    "PIN_J10"
+   ]
+  },
+  {
+   "id": "ledg",
+   "kind": "led",
+   "active": 1,
+   "label": "LEDG",
+   "pins": [
+    "PIN_L7",
+    "PIN_K6",
+    "PIN_D8",
+    "PIN_E9",
+    "PIN_A5",
+    "PIN_B6",
+    "PIN_H8",
+    "PIN_H9"
+   ]
+  },
+  {
+   "id": "hex",
+   "kind": "segments",
+   "active": 0,
+   "label": "HEX",
+   "groups": [
+    [
+     "PIN_V19",
+     "PIN_V18",
+     "PIN_V17",
+     "PIN_W18",
+     "PIN_Y20",
+     "PIN_Y19",
+     "PIN_Y18"
+    ],
+    [
+     "PIN_AA18",
+     "PIN_AD26",
+     "PIN_AB19",
+     "PIN_AE26",
+     "PIN_AE25",
+     "PIN_AC19",
+     "PIN_AF24"
+    ],
+    [
+     "PIN_AD7",
+     "PIN_AD6",
+     "PIN_U20",
+     "PIN_V22",
+     "PIN_V20",
+     "PIN_W21",
+     "PIN_W20"
+    ],
+    [
+     "PIN_Y24",
+     "PIN_Y23",
+     "PIN_AA23",
+     "PIN_AA22",
+     "PIN_AC24",
+     "PIN_AC23",
+     "PIN_AC22"
+    ]
+   ],
+   "enable": {
+    "2": [
+     "dip",
+     0
+    ],
+    "3": [
+     "dip",
+     1
+    ]
+   }
+  }
+ ],
+ "categories": {
+  "chip": {
+   "label": "Integrated circuit",
+   "icon": "M7 7h10v10H7zM9 3v4M12 3v4M15 3v4M9 17v4M12 17v4M15 17v4M3 9h4M3 12h4M3 15h4M17 9h4M17 12h4M17 15h4"
+  },
+  "memory": {
+   "label": "Memory",
+   "icon": "M3 7h18v10H3zM6 17v3M10 17v3M14 17v3M18 17v3M6 10h3v4H6zM11 10h3v4h-3zM16 10h2v4h-2z"
+  },
+  "usb": {
+   "label": "USB connector",
+   "icon": "M8 3h8v6H8zM10 5h1M13 5h1M6 9h12v6a6 6 0 0 1-12 0zM12 21v-3"
+  },
+  "video": {
+   "label": "Video",
+   "icon": "M3 6h18v12H3zM8 21h8M12 18v3"
+  },
+  "audio": {
+   "label": "Audio",
+   "icon": "M9 18V6l10-2v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM19 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z"
+  },
+  "card": {
+   "label": "Card",
+   "icon": "M7 3h7l5 5v13H7zM10 3v4M12 3v4M14 3v4"
+  },
+  "power": {
+   "label": "Power",
+   "icon": "M13 2L4 14h7l-1 8 9-12h-7z"
+  },
+  "connector": {
+   "label": "Connector",
+   "icon": "M5 4h14v16H5zM8 7h2v2H8zM14 7h2v2h-2zM8 11h2v2H8zM14 11h2v2h-2zM8 15h2v2H8zM14 15h2v2h-2z"
+  },
+  "led": {
+   "label": "LED",
+   "icon": "M9 18h6M10 21h4M12 2a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 2z"
+  },
+  "switch": {
+   "label": "Switch",
+   "icon": "M3 9h18v6H3zM13 9v6M15 11h3v2h-3z"
+  },
+  "button": {
+   "label": "Button",
+   "icon": "M4 4h16v16H4zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"
+  },
+  "display": {
+   "label": "Display",
+   "icon": "M7 4h10M17 5v6M17 13v6M7 20h10M7 5v6M7 13v6M8 12h8"
+  },
+  "clock": {
+   "label": "Clock",
+   "icon": "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2"
+  },
+  "rf": {
+   "label": "RF",
+   "icon": "M12 12v9M8 21h8M7 7a7 7 0 0 1 10 0M4.5 4.5a10.5 10.5 0 0 1 15 0M12 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"
+  },
+  "jumper": {
+   "label": "Jumper",
+   "icon": "M6 8h12v8H6zM9 8V5M15 8V5M9 16v3M15 16v3"
+  },
+  "fpga": {
+   "label": "FPGA",
+   "icon": "M5 5h14v14H5zM8 8h8v8H8zM2 8h3M2 12h3M2 16h3M19 8h3M19 12h3M19 16h3M8 2v3M12 2v3M16 2v3M8 19v3M12 19v3M16 19v3"
+  }
+ },
+ "components": [
+  {
+   "id": "usb_blaster",
+   "name": "USB Blaster",
+   "category": "usb",
+   "rect": [
+    189,
+    4,
+    84,
+    128
+   ],
+   "description": "USB type-B connector of the on-board USB-Blaster programmer. Quartus sees the board through it and configures the FPGA over the JTAG chain.",
+   "shape": "usb-b",
+   "heightMm": 11
+  },
+  {
+   "id": "uart",
+   "name": "UART to USB",
+   "category": "usb",
+   "rect": [
+    293,
+    4,
+    84,
+    128
+   ],
+   "description": "USB type-B connector wired to the FT232R USB-serial bridge, for UART traffic between the FPGA and the computer.",
+   "shape": "usb-b",
+   "heightMm": 11
+  },
+  {
+   "id": "cpld_isp",
+   "name": "CPLD ISP",
+   "category": "connector",
+   "rect": [
+    92,
+    44,
+    86,
+    50
+   ],
+   "description": "Programming header for the board CPLD, used in manufacturing.",
+   "shape": "header-1x10",
+   "heightMm": 9
+  },
+  {
+   "id": "dc",
+   "name": "DC 12 V input",
+   "category": "power",
+   "rect": [
+    30,
+    82,
+    92,
+    80
+   ],
+   "description": "Input for the 12 V supply that powers the board.",
+   "shape": "dc-jack",
+   "heightMm": 11
+  },
+  {
+   "id": "power",
+   "name": "Power ON/OFF",
+   "category": "power",
+   "rect": [
+    18,
+    150,
+    60,
+    76
+   ],
+   "description": "Switches power on and off. Turning it off clears the configuration loaded over JTAG.",
+   "shape": "power-switch",
+   "heightMm": 9
+  },
+  {
+   "id": "leds_energia",
+   "name": "Power LEDs",
+   "category": "led",
+   "rect": [
+    128,
+    198,
+    50,
+    34
+   ],
+   "description": "Show that the 12 V and 3.3 V rails are present."
+  },
+  {
+   "id": "hdmi",
+   "name": "HDMI TX",
+   "category": "video",
+   "rect": [
+    414,
+    30,
+    92,
+    94
+   ],
+   "description": "HDMI video output, compatible with DVI 1.0 and HDCP 1.4.",
+   "shape": "hdmi",
+   "heightMm": 6
+  },
+  {
+   "id": "audio",
+   "name": "MIC In, Line In and Line Out",
+   "category": "audio",
+   "rect": [
+    545,
+    26,
+    186,
+    122
+   ],
+   "description": "Microphone and line inputs and line output of the 24-bit audio codec.",
+   "shape": "audio-jacks",
+   "heightMm": 6
+  },
+  {
+   "id": "sd",
+   "name": "Micro SD Card",
+   "category": "card",
+   "rect": [
+    745,
+    50,
+    110,
+    102
+   ],
+   "description": "Micro SD card socket, accessed by the FPGA in SPI and 4-bit SD modes.",
+   "shape": "sd-socket",
+   "heightMm": 2
+  },
+  {
+   "id": "runprog",
+   "name": "RUN/PROG (SW11)",
+   "category": "switch",
+   "rect": [
+    888,
+    40,
+    60,
+    46
+   ],
+   "description": "In RUN the FPGA is configured over JTAG. In PROG the USB-Blaster writes the EPCQ256 configuration memory.",
+   "heightMm": 3
+  },
+  {
+   "id": "sma",
+   "name": "SMA TX and RX (DNI)",
+   "category": "rf",
+   "rect": [
+    754,
+    98,
+    226,
+    140
+   ],
+   "description": "Footprints for SMA connectors of one 3.125 Gbit/s transceiver channel. DNI: not fitted."
+  },
+  {
+   "id": "gpio",
+   "name": "GPIO 2x20",
+   "category": "connector",
+   "rect": [
+    18,
+    243,
+    92,
+    384
+   ],
+   "description": "40-pin expansion header with general-purpose I/O. HEX2 and HEX3 share its bus and only work with the back-side DIP switches S1 and S2 set to ON.",
+   "shape": "header-2x20",
+   "heightMm": 9
+  },
+  {
+   "id": "arduino",
+   "name": "Arduino header",
+   "category": "connector",
+   "rect": [
+    274,
+    262,
+    334,
+    52
+   ],
+   "description": "Arduino shield compatible headers, including the analog pins.",
+   "shape": "header-1x10",
+   "heightMm": 8
+  },
+  {
+   "id": "arduino2",
+   "name": "Arduino header",
+   "category": "connector",
+   "rect": [
+    318,
+    596,
+    262,
+    28
+   ],
+   "description": "Second row of the Arduino shield compatible headers.",
+   "shape": "header-1x10",
+   "heightMm": 8
+  },
+  {
+   "id": "u6",
+   "name": "USB-Blaster circuit",
+   "category": "chip",
+   "rect": [
+    200,
+    185,
+    56,
+    56
+   ],
+   "description": "Part of the on-board USB-Blaster programmer, next to the USB Blaster connector.",
+   "shape": "qfp"
+  },
+  {
+   "id": "ftdi",
+   "name": "USB interface (FTDI)",
+   "category": "chip",
+   "rect": [
+    301,
+    179,
+    50,
+    50
+   ],
+   "description": "FTDI USB interface chip, between the USB Blaster and UART to USB connectors.",
+   "shape": "qfp"
+  },
+  {
+   "id": "hdmi_tx",
+   "name": "ADV7513 HDMI transmitter",
+   "category": "video",
+   "rect": [
+    395,
+    161,
+    90,
+    84
+   ],
+   "description": "Analog Devices HDMI 1.4 transmitter, up to 1080p and 165 MHz. The FPGA configures it over I2C.",
+   "shape": "qfp"
+  },
+  {
+   "id": "codec",
+   "name": "SSM2603 audio codec",
+   "category": "audio",
+   "rect": [
+    585,
+    191,
+    46,
+    46
+   ],
+   "description": "Analog Devices 24-bit audio codec, 8 to 96 kHz, wired to the MIC, Line In and Line Out jacks. Configured over I2C.",
+   "shape": "qfp"
+  },
+  {
+   "id": "lpddr2",
+   "name": "LPDDR2",
+   "category": "memory",
+   "rect": [
+    655,
+    210,
+    64,
+    94
+   ],
+   "description": "4 Gbit (512 MB) LPDDR2 memory with a 32-bit bus.",
+   "shape": "bga",
+   "heightMm": 1.2
+  },
+  {
+   "id": "epcq",
+   "name": "EPCQ256",
+   "category": "memory",
+   "rect": [
+    767,
+    262,
+    66,
+    76
+   ],
+   "description": "Serial configuration memory. Written in PROG mode, it configures the FPGA on its own at power-up.",
+   "shape": "soic",
+   "heightMm": 1.6
+  },
+  {
+   "id": "sram",
+   "name": "SRAM IS61WV25616",
+   "category": "memory",
+   "rect": [
+    427,
+    362,
+    124,
+    82
+   ],
+   "description": "ISSI 4 Mbit (512 KB) SRAM, organised as 256 K words of 16 bits.",
+   "shape": "tsop",
+   "heightMm": 1.2
+  },
+  {
+   "id": "adc",
+   "name": "ADC LTC2308 (U16)",
+   "category": "chip",
+   "rect": [
+    360,
+    490,
+    34,
+    34
+   ],
+   "description": "Linear Technology analog-to-digital converter: 12 bits, 8 channels, 500 ksps, SPI interface. Serves the analog pins of the Arduino header.",
+   "shape": "qfp"
+  },
+  {
+   "id": "fpga",
+   "name": "FPGA Cyclone V GX 5CGXFC5C6F27C7N",
+   "category": "fpga",
+   "rect": [
+    596,
+    352,
+    196,
+    196
+   ],
+   "description": "The programmable device where the design becomes hardware: 77 K logic elements, 4,884 kbit of embedded memory, six fractional PLLs and six 3.125 Gbit/s transceivers.",
+   "shape": "fpga",
+   "heightMm": 2.4
+  },
+  {
+   "id": "si5338",
+   "name": "Si5338 clock generator (U20)",
+   "category": "clock",
+   "rect": [
+    690,
+    610,
+    44,
+    44
+   ],
+   "description": "Programmable clock generator from 0.16 to 200 MHz, controlled by the FPGA over I2C. Provides 125 MHz, 156.25 MHz and the 50 MHz clocks of banks 7A and 8A.",
+   "shape": "qfp"
+  },
+  {
+   "id": "clock",
+   "name": "50 MHz oscillator (X2)",
+   "category": "clock",
+   "rect": [
+    614,
+    604,
+    42,
+    52
+   ],
+   "description": "Fixed 50 MHz oscillator: CLOCK_50_B5B on PIN_R20 and CLOCK_50_B6A on PIN_N20, at 3.3 V.",
+   "shape": "oscillator"
+  },
+  {
+   "id": "hsmc",
+   "name": "HSMC",
+   "category": "connector",
+   "rect": [
+    920,
+    243,
+    64,
+    384
+   ],
+   "description": "HSMC expansion connector (Samtec QSH, 0.5 mm pitch) for daughter cards, with 4 transceiver channels at 3.125 Gbit/s.",
+   "shape": "header-hsmc",
+   "heightMm": 7
+  },
+  {
+   "id": "jp13",
+   "name": "HSMC 12V (JP13)",
+   "category": "jumper",
+   "rect": [
+    913,
+    690,
+    34,
+    54
+   ],
+   "description": "Jumper that feeds 12 V to the HSMC connector.",
+   "heightMm": 8
+  },
+  {
+   "id": "hex",
+   "name": "7-segment displays",
+   "category": "display",
+   "rect": [
+    101,
+    548,
+    210,
+    104
+   ],
+   "description": "Four common-anode displays, HEX3 to HEX0. Each segment lights at logic level 0.",
+   "shape": "seven-segment",
+   "heightMm": 7
+  },
+  {
+   "id": "ledr",
+   "name": "Red LEDs LEDR9 to LEDR0",
+   "category": "led",
+   "rect": [
+    92,
+    655,
+    470,
+    30
+   ],
+   "description": "Ten red LEDs, lit at logic level 1.",
+   "shape": "led-row-red"
+  },
+  {
+   "id": "ledg",
+   "name": "Green LEDs LEDG7 to LEDG0",
+   "category": "led",
+   "rect": [
+    546,
+    655,
+    340,
+    30
+   ],
+   "description": "Eight green LEDs, lit at logic level 1.",
+   "shape": "led-row-green"
+  },
+  {
+   "id": "sw",
+   "name": "Switches SW9 to SW0",
+   "category": "switch",
+   "rect": [
+    84,
+    688,
+    450,
+    100
+   ],
+   "description": "Ten slide switches without debouncing: up is logic 1.",
+   "shape": "slide-switches",
+   "heightMm": 6
+  },
+  {
+   "id": "key",
+   "name": "Push buttons KEY3 to KEY0",
+   "category": "button",
+   "rect": [
+    553,
+    690,
+    352,
+    98
+   ],
+   "description": "Four debounced push buttons (Schmitt trigger): logic 0 while pressed.",
+   "shape": "push-buttons",
+   "heightMm": 5
+  },
+  {
+   "id": "cpu_reset",
+   "name": "CPU Reset",
+   "category": "button",
+   "rect": [
+    36,
+    690,
+    34,
+    48
+   ],
+   "description": "CPU_RESET_n button on PIN_AB24: logic 0 while pressed.",
+   "shape": "push-button",
+   "heightMm": 4
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C2",
+   "category": "chip",
+   "rect": [
+    140,
+    118,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C1",
+   "category": "chip",
+   "rect": [
+    178,
+    113,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R3",
+   "category": "chip",
+   "rect": [
+    180,
+    122,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R4",
+   "category": "chip",
+   "rect": [
+    136,
+    131,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R5",
+   "category": "chip",
+   "rect": [
+    154,
+    131,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SOT-23 transistor or regulator Q1",
+   "category": "chip",
+   "rect": [
+    140,
+    142,
+    18,
+    15
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C9",
+   "category": "chip",
+   "rect": [
+    166,
+    145,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Tantalum capacitor C21",
+   "category": "chip",
+   "rect": [
+    128,
+    166,
+    26,
+    18
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C7",
+   "category": "chip",
+   "rect": [
+    197,
+    138,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor L1",
+   "category": "chip",
+   "rect": [
+    205,
+    158,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor L3",
+   "category": "chip",
+   "rect": [
+    205,
+    168,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    222,
+    163,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    232,
+    163,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "User LED D7",
+   "category": "led",
+   "rect": [
+    168,
+    238,
+    18,
+    9
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C42",
+   "category": "chip",
+   "rect": [
+    190,
+    240,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Test point GND2",
+   "category": "connector",
+   "rect": [
+    125,
+    248,
+    10,
+    10
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C3",
+   "category": "chip",
+   "rect": [
+    409,
+    118,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C4",
+   "category": "chip",
+   "rect": [
+    419,
+    118,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SOT-23 transistor or regulator U1",
+   "category": "chip",
+   "rect": [
+    404,
+    136,
+    18,
+    15
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R9",
+   "category": "chip",
+   "rect": [
+    412,
+    152,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "ESD protection D3",
+   "category": "chip",
+   "rect": [
+    432,
+    116,
+    18,
+    13
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "ESD protection D4",
+   "category": "chip",
+   "rect": [
+    455,
+    116,
+    18,
+    13
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "ESD protection D2",
+   "category": "chip",
+   "rect": [
+    477,
+    116,
+    18,
+    13
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor D1",
+   "category": "chip",
+   "rect": [
+    476,
+    141,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R6",
+   "category": "chip",
+   "rect": [
+    476,
+    149,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C23",
+   "category": "chip",
+   "rect": [
+    488,
+    172,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C28",
+   "category": "chip",
+   "rect": [
+    488,
+    198,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R13",
+   "category": "chip",
+   "rect": [
+    380,
+    143,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R8",
+   "category": "chip",
+   "rect": [
+    389,
+    143,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C6",
+   "category": "chip",
+   "rect": [
+    285,
+    138,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R7",
+   "category": "chip",
+   "rect": [
+    330,
+    143,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C8",
+   "category": "chip",
+   "rect": [
+    344,
+    143,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SOT-23 transistor or regulator U2",
+   "category": "chip",
+   "rect": [
+    351,
+    141,
+    18,
+    15
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    290,
+    156,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C14",
+   "category": "chip",
+   "rect": [
+    300,
+    160,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor L2",
+   "category": "chip",
+   "rect": [
+    328,
+    162,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R19",
+   "category": "chip",
+   "rect": [
+    326,
+    172,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R22",
+   "category": "chip",
+   "rect": [
+    350,
+    170,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R23",
+   "category": "chip",
+   "rect": [
+    359,
+    170,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R21",
+   "category": "chip",
+   "rect": [
+    377,
+    170,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R24",
+   "category": "chip",
+   "rect": [
+    386,
+    170,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD inductor L22",
+   "category": "chip",
+   "rect": [
+    264,
+    171,
+    15,
+    10
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C25",
+   "category": "chip",
+   "rect": [
+    272,
+    184,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C27",
+   "category": "chip",
+   "rect": [
+    278,
+    194,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C31",
+   "category": "chip",
+   "rect": [
+    355,
+    199,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C33",
+   "category": "chip",
+   "rect": [
+    357,
+    208,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C34",
+   "category": "chip",
+   "rect": [
+    340,
+    224,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD inductor L8",
+   "category": "chip",
+   "rect": [
+    362,
+    229,
+    24,
+    20
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C36",
+   "category": "chip",
+   "rect": [
+    264,
+    229,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C41",
+   "category": "chip",
+   "rect": [
+    264,
+    238,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Crystal or oscillator X1",
+   "category": "clock",
+   "rect": [
+    254,
+    246,
+    26,
+    13
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD LED D8",
+   "category": "led",
+   "rect": [
+    287,
+    248,
+    7,
+    12
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD LED D9",
+   "category": "led",
+   "rect": [
+    307,
+    248,
+    7,
+    12
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Test point TP17",
+   "category": "connector",
+   "rect": [
+    330,
+    266,
+    10,
+    10
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Test point TP2",
+   "category": "connector",
+   "rect": [
+    350,
+    266,
+    10,
+    10
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Test point TP3",
+   "category": "connector",
+   "rect": [
+    390,
+    266,
+    10,
+    10
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Test point TP4",
+   "category": "connector",
+   "rect": [
+    410,
+    266,
+    10,
+    10
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Test point TP5",
+   "category": "connector",
+   "rect": [
+    430,
+    266,
+    10,
+    10
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Test point TP6",
+   "category": "connector",
+   "rect": [
+    450,
+    266,
+    10,
+    10
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Test point TP7",
+   "category": "connector",
+   "rect": [
+    470,
+    266,
+    10,
+    10
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Test point TP8",
+   "category": "connector",
+   "rect": [
+    490,
+    266,
+    10,
+    10
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Test point TP9",
+   "category": "connector",
+   "rect": [
+    506,
+    266,
+    10,
+    10
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Test point TP10",
+   "category": "connector",
+   "rect": [
+    523,
+    266,
+    10,
+    10
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Test point TP11",
+   "category": "connector",
+   "rect": [
+    540,
+    266,
+    10,
+    10
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C11",
+   "category": "chip",
+   "rect": [
+    507,
+    150,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Tantalum capacitor",
+   "category": "chip",
+   "rect": [
+    505,
+    160,
+    20,
+    14
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Tantalum capacitor C26",
+   "category": "chip",
+   "rect": [
+    505,
+    180,
+    20,
+    14
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Tantalum capacitor",
+   "category": "chip",
+   "rect": [
+    505,
+    200,
+    20,
+    14
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Tantalum capacitor",
+   "category": "chip",
+   "rect": [
+    505,
+    222,
+    20,
+    14
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD inductor L5",
+   "category": "chip",
+   "rect": [
+    534,
+    158,
+    10,
+    18
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R24",
+   "category": "chip",
+   "rect": [
+    550,
+    163,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C10",
+   "category": "chip",
+   "rect": [
+    564,
+    148,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R12",
+   "category": "chip",
+   "rect": [
+    564,
+    156,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R18",
+   "category": "chip",
+   "rect": [
+    578,
+    163,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R10",
+   "category": "chip",
+   "rect": [
+    606,
+    150,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R11",
+   "category": "chip",
+   "rect": [
+    606,
+    158,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C15",
+   "category": "chip",
+   "rect": [
+    558,
+    184,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R20",
+   "category": "chip",
+   "rect": [
+    558,
+    192,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R16",
+   "category": "chip",
+   "rect": [
+    600,
+    178,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R17",
+   "category": "chip",
+   "rect": [
+    612,
+    178,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C20",
+   "category": "chip",
+   "rect": [
+    600,
+    237,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD inductor L6",
+   "category": "chip",
+   "rect": [
+    534,
+    203,
+    10,
+    18
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R25",
+   "category": "chip",
+   "rect": [
+    545,
+    210,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R26",
+   "category": "chip",
+   "rect": [
+    545,
+    219,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R27",
+   "category": "chip",
+   "rect": [
+    545,
+    228,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R28",
+   "category": "chip",
+   "rect": [
+    545,
+    237,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R30",
+   "category": "chip",
+   "rect": [
+    545,
+    246,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Tantalum capacitor C22",
+   "category": "chip",
+   "rect": [
+    639,
+    164,
+    23,
+    24
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Tantalum capacitor C30",
+   "category": "chip",
+   "rect": [
+    639,
+    191,
+    23,
+    24
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C12",
+   "category": "chip",
+   "rect": [
+    690,
+    153,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C13",
+   "category": "chip",
+   "rect": [
+    700,
+    153,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R14",
+   "category": "chip",
+   "rect": [
+    688,
+    166,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R15",
+   "category": "chip",
+   "rect": [
+    704,
+    166,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R1",
+   "category": "chip",
+   "rect": [
+    862,
+    75,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Integrated circuit U3",
+   "category": "chip",
+   "rect": [
+    893,
+    184,
+    20,
+    26
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R27",
+   "category": "chip",
+   "rect": [
+    872,
+    225,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Jumper JP2",
+   "category": "jumper",
+   "rect": [
+    900,
+    226,
+    14,
+    24
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C39",
+   "category": "chip",
+   "rect": [
+    845,
+    231,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SOT-23 transistor or regulator REG1",
+   "category": "chip",
+   "rect": [
+    838,
+    240,
+    18,
+    15
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    772,
+    234,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    790,
+    234,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Resistor network RN1",
+   "category": "chip",
+   "rect": [
+    143,
+    268,
+    18,
+    14
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Resistor network RN2",
+   "category": "chip",
+   "rect": [
+    143,
+    292,
+    18,
+    14
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Resistor network RN3",
+   "category": "chip",
+   "rect": [
+    143,
+    316,
+    18,
+    14
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Resistor network RN4",
+   "category": "chip",
+   "rect": [
+    143,
+    340,
+    18,
+    14
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Resistor network RN5",
+   "category": "chip",
+   "rect": [
+    143,
+    364,
+    18,
+    14
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Resistor network RN6",
+   "category": "chip",
+   "rect": [
+    143,
+    388,
+    18,
+    14
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Resistor network RN7",
+   "category": "chip",
+   "rect": [
+    143,
+    412,
+    18,
+    14
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Resistor network RN8",
+   "category": "chip",
+   "rect": [
+    143,
+    436,
+    18,
+    14
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Resistor network RN9",
+   "category": "chip",
+   "rect": [
+    143,
+    460,
+    18,
+    14
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Tantalum capacitor C48",
+   "category": "chip",
+   "rect": [
+    170,
+    301,
+    26,
+    16
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Tantalum capacitor C50",
+   "category": "chip",
+   "rect": [
+    170,
+    321,
+    26,
+    16
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD diode D12",
+   "category": "chip",
+   "rect": [
+    203,
+    303,
+    6,
+    12
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C51",
+   "category": "chip",
+   "rect": [
+    204,
+    327,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Würth Elektronik power inductor L12",
+   "category": "chip",
+   "rect": [
+    218,
+    298,
+    40,
+    46
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R47",
+   "category": "chip",
+   "rect": [
+    165,
+    352,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C57",
+   "category": "chip",
+   "rect": [
+    165,
+    360,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C58",
+   "category": "chip",
+   "rect": [
+    165,
+    368,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R58",
+   "category": "chip",
+   "rect": [
+    180,
+    382,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Integrated circuit U11",
+   "category": "chip",
+   "rect": [
+    194,
+    354,
+    30,
+    30
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C65",
+   "category": "chip",
+   "rect": [
+    236,
+    360,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Tantalum capacitor C59",
+   "category": "chip",
+   "rect": [
+    228,
+    371,
+    22,
+    28
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    176,
+    400,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    186,
+    400,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    196,
+    400,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    206,
+    400,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    216,
+    400,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C67",
+   "category": "chip",
+   "rect": [
+    228,
+    404,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Test point GND6",
+   "category": "connector",
+   "rect": [
+    240,
+    432,
+    10,
+    10
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R76",
+   "category": "chip",
+   "rect": [
+    222,
+    496,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Tantalum capacitor C35",
+   "category": "chip",
+   "rect": [
+    310,
+    334,
+    26,
+    18
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Tantalum capacitor C53",
+   "category": "chip",
+   "rect": [
+    310,
+    357,
+    26,
+    18
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD diode D14",
+   "category": "chip",
+   "rect": [
+    328,
+    324,
+    12,
+    6
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Würth Elektronik power inductor L13",
+   "category": "chip",
+   "rect": [
+    360,
+    334,
+    40,
+    45
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C60",
+   "category": "chip",
+   "rect": [
+    349,
+    374,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R64",
+   "category": "chip",
+   "rect": [
+    403,
+    358,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R65",
+   "category": "chip",
+   "rect": [
+    403,
+    366,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor JP7",
+   "category": "chip",
+   "rect": [
+    403,
+    374,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R59",
+   "category": "chip",
+   "rect": [
+    298,
+    380,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R57",
+   "category": "chip",
+   "rect": [
+    298,
+    388,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C64",
+   "category": "chip",
+   "rect": [
+    298,
+    396,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C66",
+   "category": "chip",
+   "rect": [
+    298,
+    404,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R60",
+   "category": "chip",
+   "rect": [
+    298,
+    412,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R66",
+   "category": "chip",
+   "rect": [
+    298,
+    420,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Integrated circuit U12",
+   "category": "chip",
+   "rect": [
+    328,
+    384,
+    22,
+    22
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C68",
+   "category": "chip",
+   "rect": [
+    360,
+    391,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD inductor 1R0",
+   "category": "chip",
+   "rect": [
+    384,
+    384,
+    25,
+    14
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD inductor",
+   "category": "chip",
+   "rect": [
+    384,
+    404,
+    25,
+    14
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Tantalum capacitor",
+   "category": "chip",
+   "rect": [
+    354,
+    404,
+    18,
+    18
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Jumper JP6",
+   "category": "jumper",
+   "rect": [
+    276,
+    400,
+    12,
+    26
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R67",
+   "category": "chip",
+   "rect": [
+    315,
+    425,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    324,
+    425,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    333,
+    425,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    342,
+    425,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor C72",
+   "category": "chip",
+   "rect": [
+    351,
+    425,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Test point GND7",
+   "category": "connector",
+   "rect": [
+    368,
+    446,
+    10,
+    10
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Test point VCC1P1",
+   "category": "connector",
+   "rect": [
+    398,
+    446,
+    10,
+    10
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Test point GND5",
+   "category": "connector",
+   "rect": [
+    455,
+    338,
+    10,
+    10
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C52",
+   "category": "chip",
+   "rect": [
+    470,
+    330,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C56",
+   "category": "chip",
+   "rect": [
+    470,
+    340,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R71",
+   "category": "chip",
+   "rect": [
+    330,
+    480,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R72",
+   "category": "chip",
+   "rect": [
+    339,
+    480,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R73",
+   "category": "chip",
+   "rect": [
+    348,
+    480,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    360,
+    478,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    374,
+    478,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Tantalum capacitor C81",
+   "category": "chip",
+   "rect": [
+    299,
+    494,
+    24,
+    30
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R75",
+   "category": "chip",
+   "rect": [
+    480,
+    463,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C79",
+   "category": "chip",
+   "rect": [
+    480,
+    471,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C84",
+   "category": "chip",
+   "rect": [
+    480,
+    479,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C86",
+   "category": "chip",
+   "rect": [
+    480,
+    487,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C90",
+   "category": "chip",
+   "rect": [
+    480,
+    495,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Test point GND8",
+   "category": "connector",
+   "rect": [
+    462,
+    506,
+    10,
+    10
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Tantalum capacitor C82",
+   "category": "chip",
+   "rect": [
+    478,
+    512,
+    20,
+    12
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R201",
+   "category": "chip",
+   "rect": [
+    255,
+    500,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Test point GND4",
+   "category": "connector",
+   "rect": [
+    590,
+    306,
+    10,
+    10
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Test point VCC1P8",
+   "category": "connector",
+   "rect": [
+    590,
+    322,
+    10,
+    10
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R42",
+   "category": "chip",
+   "rect": [
+    700,
+    316,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R50",
+   "category": "chip",
+   "rect": [
+    710,
+    330,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R51",
+   "category": "chip",
+   "rect": [
+    718,
+    330,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R52",
+   "category": "chip",
+   "rect": [
+    726,
+    330,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R53",
+   "category": "chip",
+   "rect": [
+    734,
+    330,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R55",
+   "category": "chip",
+   "rect": [
+    742,
+    330,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Jumper JP5",
+   "category": "jumper",
+   "rect": [
+    551,
+    320,
+    14,
+    30
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD power resistor R48",
+   "category": "chip",
+   "rect": [
+    571,
+    322,
+    14,
+    28
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    528,
+    338,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    540,
+    338,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Integrated circuit U15",
+   "category": "chip",
+   "rect": [
+    518,
+    468,
+    26,
+    26
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R74",
+   "category": "chip",
+   "rect": [
+    550,
+    476,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R70",
+   "category": "chip",
+   "rect": [
+    553,
+    485,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C80",
+   "category": "chip",
+   "rect": [
+    574,
+    485,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C85",
+   "category": "chip",
+   "rect": [
+    574,
+    493,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C87",
+   "category": "chip",
+   "rect": [
+    574,
+    501,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C74",
+   "category": "chip",
+   "rect": [
+    553,
+    494,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Tantalum capacitor C78",
+   "category": "chip",
+   "rect": [
+    547,
+    508,
+    26,
+    12
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Tantalum capacitor C83",
+   "category": "chip",
+   "rect": [
+    547,
+    522,
+    26,
+    12
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Integrated circuit U17",
+   "category": "chip",
+   "rect": [
+    508,
+    504,
+    22,
+    22
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD inductor L10",
+   "category": "chip",
+   "rect": [
+    575,
+    254,
+    14,
+    9
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C45",
+   "category": "chip",
+   "rect": [
+    556,
+    267,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R31",
+   "category": "chip",
+   "rect": [
+    843,
+    266,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R33",
+   "category": "chip",
+   "rect": [
+    843,
+    275,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R32",
+   "category": "chip",
+   "rect": [
+    872,
+    264,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R35",
+   "category": "chip",
+   "rect": [
+    843,
+    291,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R38",
+   "category": "chip",
+   "rect": [
+    843,
+    299,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R37",
+   "category": "chip",
+   "rect": [
+    896,
+    270,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R40",
+   "category": "chip",
+   "rect": [
+    868,
+    295,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R39",
+   "category": "chip",
+   "rect": [
+    893,
+    295,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R41",
+   "category": "chip",
+   "rect": [
+    868,
+    311,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R43",
+   "category": "chip",
+   "rect": [
+    893,
+    311,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R45",
+   "category": "chip",
+   "rect": [
+    868,
+    327,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R46",
+   "category": "chip",
+   "rect": [
+    868,
+    337,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R49",
+   "category": "chip",
+   "rect": [
+    893,
+    337,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C73",
+   "category": "chip",
+   "rect": [
+    813,
+    440,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor L14",
+   "category": "chip",
+   "rect": [
+    813,
+    452,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor L15",
+   "category": "chip",
+   "rect": [
+    813,
+    465,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C79",
+   "category": "chip",
+   "rect": [
+    813,
+    477,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor L16",
+   "category": "chip",
+   "rect": [
+    813,
+    489,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R77",
+   "category": "chip",
+   "rect": [
+    808,
+    512,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R78",
+   "category": "chip",
+   "rect": [
+    828,
+    512,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R79",
+   "category": "chip",
+   "rect": [
+    808,
+    521,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R80",
+   "category": "chip",
+   "rect": [
+    828,
+    521,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R84",
+   "category": "chip",
+   "rect": [
+    808,
+    532,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R85",
+   "category": "chip",
+   "rect": [
+    828,
+    532,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R87",
+   "category": "chip",
+   "rect": [
+    808,
+    541,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R88",
+   "category": "chip",
+   "rect": [
+    828,
+    541,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Power inductor L20",
+   "category": "chip",
+   "rect": [
+    352,
+    545,
+    40,
+    44
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Tantalum capacitor C103",
+   "category": "chip",
+   "rect": [
+    316,
+    553,
+    14,
+    20
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C92",
+   "category": "chip",
+   "rect": [
+    354,
+    535,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C89",
+   "category": "chip",
+   "rect": [
+    372,
+    535,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SOT-223 voltage regulator",
+   "category": "chip",
+   "rect": [
+    394,
+    544,
+    24,
+    22
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C96",
+   "category": "chip",
+   "rect": [
+    393,
+    580,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Jumper JP8",
+   "category": "jumper",
+   "rect": [
+    420,
+    538,
+    26,
+    40
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    432,
+    584,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    441,
+    584,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    450,
+    584,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    459,
+    584,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    468,
+    584,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Test point GND9",
+   "category": "connector",
+   "rect": [
+    410,
+    531,
+    10,
+    10
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Test point VCC5",
+   "category": "connector",
+   "rect": [
+    452,
+    531,
+    10,
+    10
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Test point TP12",
+   "category": "connector",
+   "rect": [
+    578,
+    532,
+    10,
+    10
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Test point TP13",
+   "category": "connector",
+   "rect": [
+    578,
+    549,
+    10,
+    10
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R86",
+   "category": "chip",
+   "rect": [
+    538,
+    558,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R83",
+   "category": "chip",
+   "rect": [
+    538,
+    566,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R89",
+   "category": "chip",
+   "rect": [
+    538,
+    574,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R90",
+   "category": "chip",
+   "rect": [
+    538,
+    582,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C93",
+   "category": "chip",
+   "rect": [
+    508,
+    538,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C94",
+   "category": "chip",
+   "rect": [
+    526,
+    538,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C111",
+   "category": "chip",
+   "rect": [
+    589,
+    607,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R102",
+   "category": "chip",
+   "rect": [
+    599,
+    607,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Test point TP14",
+   "category": "connector",
+   "rect": [
+    578,
+    630,
+    10,
+    10
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Test point TP15",
+   "category": "connector",
+   "rect": [
+    578,
+    645,
+    10,
+    10
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Integrated circuit U20",
+   "category": "chip",
+   "rect": [
+    696,
+    616,
+    32,
+    32
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C109",
+   "category": "chip",
+   "rect": [
+    676,
+    600,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C110",
+   "category": "chip",
+   "rect": [
+    676,
+    608,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R105",
+   "category": "chip",
+   "rect": [
+    676,
+    627,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C113",
+   "category": "chip",
+   "rect": [
+    676,
+    635,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C114",
+   "category": "chip",
+   "rect": [
+    676,
+    643,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Integrated circuit U18",
+   "category": "chip",
+   "rect": [
+    700,
+    556,
+    22,
+    22
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C104",
+   "category": "chip",
+   "rect": [
+    680,
+    568,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C105",
+   "category": "chip",
+   "rect": [
+    689,
+    568,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C107",
+   "category": "chip",
+   "rect": [
+    726,
+    568,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Crystal or oscillator Y1",
+   "category": "clock",
+   "rect": [
+    712,
+    670,
+    24,
+    12
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R112",
+   "category": "chip",
+   "rect": [
+    628,
+    655,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C112",
+   "category": "chip",
+   "rect": [
+    788,
+    602,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C108",
+   "category": "chip",
+   "rect": [
+    808,
+    598,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R106",
+   "category": "chip",
+   "rect": [
+    788,
+    611,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R107",
+   "category": "chip",
+   "rect": [
+    834,
+    598,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Jumper JP12",
+   "category": "jumper",
+   "rect": [
+    850,
+    598,
+    14,
+    24
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Integrated circuit U19",
+   "category": "chip",
+   "rect": [
+    800,
+    620,
+    24,
+    24
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Crystal or oscillator X20",
+   "category": "clock",
+   "rect": [
+    838,
+    646,
+    22,
+    13
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD LED D14",
+   "category": "led",
+   "rect": [
+    956,
+    698,
+    12,
+    7
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD LED D23",
+   "category": "led",
+   "rect": [
+    956,
+    720,
+    12,
+    7
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SOT-23 transistor or regulator U21",
+   "category": "chip",
+   "rect": [
+    900,
+    742,
+    18,
+    15
+   ],
+   "description": "Passive or support part, placed from the official board photo. The designator comes from the silkscreen.",
+   "passive": true
+  }
+ ],
+ "componentsBack": [
+  {
+   "id": "dip",
+   "name": "DIP switches S1 and S2 (7-SEG ENABLE)",
+   "category": "switch",
+   "rect": [
+    136,
+    436,
+    196,
+    86
+   ],
+   "description": "Two 8-way DIP switches on the back. S1 enables HEX2 and S2 enables HEX3, which share the bus with the GPIO header. With the switch OFF the matching display stays dark.",
+   "shape": "dip-switches"
+  },
+  {
+   "id": "gpio_verso",
+   "name": "GPIO 2x20 pins",
+   "category": "connector",
+   "rect": [
+    18,
+    243,
+    92,
+    384
+   ],
+   "description": "Soldered pins of the GPIO header, seen from the back.",
+   "shape": "header-2x20"
+  }
+ ],
+ "docs": {
+  "manual": {
+   "url": "https://www.terasic.com.tw/cgi-bin/page/archive.pl?Language=English&No=830",
+   "label": "Board manual (Terasic)"
+  },
+  "components": {
+   "fpga": "https://www.intel.com/content/www/us/en/docs/programmable/683801.html",
+   "epcq": "https://www.intel.com/content/www/us/en/docs/programmable/683078",
+   "hdmi_tx": "https://www.analog.com/en/products/adv7513.html",
+   "codec": "https://www.analog.com/en/products/ssm2603.html",
+   "adc": "https://www.analog.com/en/products/ltc2308.html",
+   "uart": "https://ftdichip.com/products/ft232rl/",
+   "si5338": "https://www.skyworksinc.com/-/media/Skyworks/SL/documents/public/data-sheets/Si5338.pdf",
+   "sram": "https://www.issi.com/WW/pdf/61WV25616EDBLL.pdf",
+   "hsmc": "https://www.samtec.com/products/qsh"
+  },
+  "schematic": {
+   "url": "https://www.terasic.com.tw/cgi-bin/page/archive.pl?Language=English&No=830&PartNo=4",
+   "label": "C5G resources (Terasic)",
+   "note": "The official C5G schematic ships in the Terasic system CD, which needs a free Terasic account. It is not bundled for licence reasons. Open your own copy to view it here; it stays on this device."
+  }
+ },
+ "model3d": {
+  "blocks": [
+   {
+    "rect": [
+     189,
+     4,
+     84,
+     112
+    ],
+    "heightMm": 11,
+    "finish": "metal"
+   },
+   {
+    "rect": [
+     293,
+     4,
+     84,
+     112
+    ],
+    "heightMm": 11,
+    "finish": "metal"
+   },
+   {
+    "rect": [
+     414,
+     30,
+     92,
+     80
+    ],
+    "heightMm": 6,
+    "finish": "metal"
+   },
+   {
+    "rect": [
+     547,
+     28,
+     50,
+     118
+    ],
+    "heightMm": 6,
+    "finish": "pink"
+   },
+   {
+    "rect": [
+     614,
+     28,
+     50,
+     118
+    ],
+    "heightMm": 6,
+    "finish": "blue"
+   },
+   {
+    "rect": [
+     679,
+     28,
+     50,
+     118
+    ],
+    "heightMm": 6,
+    "finish": "green"
+   },
+   {
+    "rect": [
+     745,
+     50,
+     110,
+     102
+    ],
+    "heightMm": 2,
+    "finish": "metal"
+   },
+   {
+    "rect": [
+     888,
+     40,
+     50,
+     30
+    ],
+    "heightMm": 3,
+    "finish": "metal"
+   },
+   {
+    "rect": [
+     30,
+     82,
+     92,
+     64
+    ],
+    "heightMm": 11,
+    "finish": "black"
+   },
+   {
+    "rect": [
+     18,
+     150,
+     60,
+     62
+    ],
+    "heightMm": 9,
+    "finish": "white"
+   },
+   {
+    "rect": [
+     92,
+     44,
+     86,
+     36
+    ],
+    "heightMm": 9,
+    "finish": "black"
+   },
+   {
+    "rect": [
+     18,
+     243,
+     62,
+     384
+    ],
+    "heightMm": 9,
+    "finish": "black"
+   },
+   {
+    "rect": [
+     934,
+     243,
+     50,
+     368
+    ],
+    "heightMm": 7,
+    "finish": "black"
+   },
+   {
+    "rect": [
+     596,
+     352,
+     196,
+     196
+    ],
+    "heightMm": 2.4,
+    "finish": "black"
+   },
+   {
+    "rect": [
+     655,
+     228,
+     64,
+     76
+    ],
+    "heightMm": 1.2,
+    "finish": "black"
+   },
+   {
+    "rect": [
+     427,
+     372,
+     124,
+     66
+    ],
+    "heightMm": 1.2,
+    "finish": "black"
+   },
+   {
+    "rect": [
+     772,
+     268,
+     56,
+     66
+    ],
+    "heightMm": 1.6,
+    "finish": "black"
+   },
+   {
+    "rect": [
+     205,
+     190,
+     46,
+     46
+    ],
+    "heightMm": 1,
+    "finish": "black"
+   },
+   {
+    "rect": [
+     306,
+     184,
+     40,
+     40
+    ],
+    "heightMm": 1,
+    "finish": "black"
+   },
+   {
+    "rect": [
+     400,
+     166,
+     80,
+     74
+    ],
+    "heightMm": 1,
+    "finish": "black"
+   },
+   {
+    "rect": [
+     590,
+     196,
+     36,
+     36
+    ],
+    "heightMm": 1,
+    "finish": "black"
+   },
+   {
+    "rect": [
+     218,
+     298,
+     40,
+     46
+    ],
+    "heightMm": 4,
+    "finish": "black"
+   },
+   {
+    "rect": [
+     360,
+     334,
+     40,
+     45
+    ],
+    "heightMm": 4,
+    "finish": "black"
+   },
+   {
+    "rect": [
+     352,
+     545,
+     40,
+     44
+    ],
+    "heightMm": 4,
+    "finish": "black"
+   },
+   {
+    "rect": [
+     553,
+     378,
+     32,
+     76
+    ],
+    "heightMm": 8.5,
+    "finish": "black"
+   },
+   {
+    "rect": [
+     420,
+     538,
+     26,
+     40
+    ],
+    "heightMm": 8.5,
+    "finish": "black"
+   },
+   {
+    "rect": [
+     101,
+     548,
+     210,
+     86
+    ],
+    "heightMm": 7,
+    "finish": "grey"
+   },
+   {
+    "rect": [
+     40,
+     694,
+     26,
+     26
+    ],
+    "heightMm": 4,
+    "finish": "metal"
+   },
+   {
+    "rect": [
+     913,
+     690,
+     24,
+     34
+    ],
+    "heightMm": 8,
+    "finish": "black"
+   },
+   {
+    "rect": [
+     618,
+     612,
+     34,
+     30
+    ],
+    "heightMm": 1.6,
+    "finish": "metal"
+   },
+   {
+    "rect": [
+     274,
+     283,
+     177.97260273972606,
+     20
+    ],
+    "heightMm": 8.5,
+    "finish": "black"
+   },
+   {
+    "rect": [
+     456,
+     283,
+     143.17808219178085,
+     20
+    ],
+    "heightMm": 8.5,
+    "finish": "black"
+   },
+   {
+    "rect": [
+     318,
+     602,
+     143.17808219178085,
+     20
+    ],
+    "heightMm": 8.5,
+    "finish": "black"
+   },
+   {
+    "rect": [
+     464,
+     602,
+     108.38356164383563,
+     20
+    ],
+    "heightMm": 8.5,
+    "finish": "black"
+   },
+   {
+    "rect": [
+     490.8,
+     688,
+     42,
+     82
+    ],
+    "heightMm": 6,
+    "finish": "metal"
+   },
+   {
+    "rect": [
+     445.6,
+     688,
+     42,
+     82
+    ],
+    "heightMm": 6,
+    "finish": "metal"
+   },
+   {
+    "rect": [
+     400.40000000000003,
+     688,
+     42,
+     82
+    ],
+    "heightMm": 6,
+    "finish": "metal"
+   },
+   {
+    "rect": [
+     355.20000000000005,
+     688,
+     42,
+     82
+    ],
+    "heightMm": 6,
+    "finish": "metal"
+   },
+   {
+    "rect": [
+     310,
+     688,
+     42,
+     82
+    ],
+    "heightMm": 6,
+    "finish": "metal"
+   },
+   {
+    "rect": [
+     264.8,
+     688,
+     42,
+     82
+    ],
+    "heightMm": 6,
+    "finish": "metal"
+   },
+   {
+    "rect": [
+     219.60000000000002,
+     688,
+     42,
+     82
+    ],
+    "heightMm": 6,
+    "finish": "metal"
+   },
+   {
+    "rect": [
+     174.4,
+     688,
+     42,
+     82
+    ],
+    "heightMm": 6,
+    "finish": "metal"
+   },
+   {
+    "rect": [
+     129.2,
+     688,
+     42,
+     82
+    ],
+    "heightMm": 6,
+    "finish": "metal"
+   },
+   {
+    "rect": [
+     84,
+     688,
+     42,
+     82
+    ],
+    "heightMm": 6,
+    "finish": "metal"
+   },
+   {
+    "rect": [
+     817,
+     690,
+     80,
+     80
+    ],
+    "heightMm": 5,
+    "finish": "metal"
+   },
+   {
+    "rect": [
+     729,
+     690,
+     80,
+     80
+    ],
+    "heightMm": 5,
+    "finish": "metal"
+   },
+   {
+    "rect": [
+     641,
+     690,
+     80,
+     80
+    ],
+    "heightMm": 5,
+    "finish": "metal"
+   },
+   {
+    "rect": [
+     553,
+     690,
+     80,
+     80
+    ],
+    "heightMm": 5,
+    "finish": "metal"
+   }
+  ],
+  "standoffs": [
+   [
+    44,
+    48
+   ],
+   [
+    972,
+    46
+   ],
+   [
+    40,
+    665
+   ],
+   [
+    50,
+    764
+   ],
+   [
+    968,
+    760
+   ],
+   [
+    883,
+    624
+   ]
+  ],
+  "cover": {
+   "rect": [
+    16,
+    24,
+    974,
+    656
+   ],
+   "heightMm": 16,
+   "thicknessMm": 3,
+   "standoffs": [
+    [
+     44,
+     48
+    ],
+    [
+     972,
+     46
+    ],
+    [
+     40,
+     665
+    ],
+    [
+     883,
+     624
+    ]
+   ],
+   "outline": [
+    [
+     24,
+     24
+    ],
+    [
+     990,
+     24
+    ],
+    [
+     990,
+     236
+    ],
+    [
+     914,
+     236
+    ],
+    [
+     914,
+     640
+    ],
+    [
+     96,
+     640
+    ],
+    [
+     96,
+     690
+    ],
+    [
+     24,
+     690
+    ],
+    [
+     24,
+     636
+    ],
+    [
+     88,
+     636
+    ],
+    [
+     88,
+     236
+    ],
+    [
+     88,
+     140
+    ],
+    [
+     24,
+     140
+    ]
+   ],
+   "holeRadius": 6,
+   "note": "Clear acrylic cover on four standoffs. Its outline leaves the GPIO and HSMC headers, the power switch, the LEDs, switches and buttons uncovered; traced from the Terasic product photo, so dimensions are estimates."
+  }
+ },
+ "wiring": {
+  "source": "Terasic board manual",
+  "note": "Rebuilt from the pin tables in the official Terasic manual (chapter 3). The board schematic is not public.",
+  "tables": {
+   "Push buttons": [
+    [
+     "KEY0",
+     "PIN_P11",
+     "1.2-V"
+    ],
+    [
+     "KEY1",
+     "PIN_P12",
+     "1.2-V"
+    ],
+    [
+     "KEY2",
+     "PIN_Y15",
+     "1.2-V"
+    ],
+    [
+     "KEY3",
+     "PIN_Y16",
+     "1.2-V"
+    ],
+    [
+     "CPU_RESET_n",
+     "PIN_AB24",
+     "3.3-V"
+    ]
+   ],
+   "Switches": [
+    [
+     "SW0",
+     "PIN_AC9",
+     "1.2-V"
+    ],
+    [
+     "SW1",
+     "PIN_AE10",
+     "1.2-V"
+    ],
+    [
+     "SW2",
+     "PIN_AD13",
+     "1.2-V"
+    ],
+    [
+     "SW3",
+     "PIN_AC8",
+     "1.2-V"
+    ],
+    [
+     "SW4",
+     "PIN_W11",
+     "1.2-V"
+    ],
+    [
+     "SW5",
+     "PIN_AB10",
+     "1.2-V"
+    ],
+    [
+     "SW6",
+     "PIN_V10",
+     "1.2-V"
+    ],
+    [
+     "SW7",
+     "PIN_AC10",
+     "1.2-V"
+    ],
+    [
+     "SW8",
+     "PIN_Y11",
+     "1.2-V"
+    ],
+    [
+     "SW9",
+     "PIN_AE19",
+     "1.2-V"
+    ]
+   ],
+   "LEDs": [
+    [
+     "LEDR0",
+     "PIN_F7",
+     "2.5-V"
+    ],
+    [
+     "LEDR1",
+     "PIN_F6",
+     "2.5-V"
+    ],
+    [
+     "LEDR2",
+     "PIN_G6",
+     "2.5-V"
+    ],
+    [
+     "LEDR3",
+     "PIN_G7",
+     "2.5-V"
+    ],
+    [
+     "LEDR4",
+     "PIN_J8",
+     "2.5-V"
+    ],
+    [
+     "LEDR5",
+     "PIN_J7",
+     "2.5-V"
+    ],
+    [
+     "LEDR6",
+     "PIN_K10",
+     "2.5-V"
+    ],
+    [
+     "LEDR7",
+     "PIN_K8",
+     "2.5-V"
+    ],
+    [
+     "LEDR8",
+     "PIN_H7",
+     "2.5-V"
+    ],
+    [
+     "LEDR9",
+     "PIN_J10",
+     "2.5-V"
+    ],
+    [
+     "LEDG0",
+     "PIN_L7",
+     "2.5-V"
+    ],
+    [
+     "LEDG1",
+     "PIN_K6",
+     "2.5-V"
+    ],
+    [
+     "LEDG2",
+     "PIN_D8",
+     "2.5-V"
+    ],
+    [
+     "LEDG3",
+     "PIN_E9",
+     "2.5-V"
+    ],
+    [
+     "LEDG4",
+     "PIN_A5",
+     "2.5-V"
+    ],
+    [
+     "LEDG5",
+     "PIN_B6",
+     "2.5-V"
+    ],
+    [
+     "LEDG6",
+     "PIN_H8",
+     "2.5-V"
+    ],
+    [
+     "LEDG7",
+     "PIN_H9",
+     "2.5-V"
+    ]
+   ],
+   "7-segment displays": [
+    [
+     "HEX0_D0",
+     "PIN_V19",
+     "1.2-V"
+    ],
+    [
+     "HEX0_D1",
+     "PIN_V18",
+     "1.2-V"
+    ],
+    [
+     "HEX0_D2",
+     "PIN_V17",
+     "1.2-V"
+    ],
+    [
+     "HEX0_D3",
+     "PIN_W18",
+     "1.2-V"
+    ],
+    [
+     "HEX0_D4",
+     "PIN_Y20",
+     "1.2-V"
+    ],
+    [
+     "HEX0_D5",
+     "PIN_Y19",
+     "1.2-V"
+    ],
+    [
+     "HEX0_D6",
+     "PIN_Y18",
+     "1.2-V"
+    ],
+    [
+     "HEX1_D0",
+     "PIN_AA18",
+     "1.2-V"
+    ],
+    [
+     "HEX1_D1",
+     "PIN_AD26",
+     "1.2-V"
+    ],
+    [
+     "HEX1_D2",
+     "PIN_AB19",
+     "1.2-V"
+    ],
+    [
+     "HEX1_D3",
+     "PIN_AE26",
+     "1.2-V"
+    ],
+    [
+     "HEX1_D4",
+     "PIN_AE25",
+     "1.2-V"
+    ],
+    [
+     "HEX1_D5",
+     "PIN_AC19",
+     "1.2-V"
+    ],
+    [
+     "HEX1_D6",
+     "PIN_AF24",
+     "1.2-V"
+    ],
+    [
+     "HEX2_D0",
+     "PIN_AD7",
+     "3.3-V"
+    ],
+    [
+     "HEX2_D1",
+     "PIN_AD6",
+     "3.3-V"
+    ],
+    [
+     "HEX2_D2",
+     "PIN_U20",
+     "3.3-V"
+    ],
+    [
+     "HEX2_D3",
+     "PIN_V22",
+     "3.3-V"
+    ],
+    [
+     "HEX2_D4",
+     "PIN_V20",
+     "3.3-V"
+    ],
+    [
+     "HEX2_D5",
+     "PIN_W21",
+     "3.3-V"
+    ],
+    [
+     "HEX2_D6",
+     "PIN_W20",
+     "3.3-V"
+    ],
+    [
+     "HEX3_D0",
+     "PIN_Y24",
+     "3.3-V"
+    ],
+    [
+     "HEX3_D1",
+     "PIN_Y23",
+     "3.3-V"
+    ],
+    [
+     "HEX3_D2",
+     "PIN_AA23",
+     "3.3-V"
+    ],
+    [
+     "HEX3_D3",
+     "PIN_AA22",
+     "3.3-V"
+    ],
+    [
+     "HEX3_D4",
+     "PIN_AC24",
+     "3.3-V"
+    ],
+    [
+     "HEX3_D5",
+     "PIN_AC23",
+     "3.3-V"
+    ],
+    [
+     "HEX3_D6",
+     "PIN_AC22",
+     "3.3-V"
+    ]
+   ],
+   "Clocks": [
+    [
+     "CLOCK_125_p",
+     "PIN_U12",
+     "LVDS"
+    ],
+    [
+     "CLOCK_125_n",
+     "PIN_V12",
+     "LVDS"
+    ],
+    [
+     "CLOCK_50_B5B",
+     "PIN_R20",
+     "3.3-V"
+    ],
+    [
+     "CLOCK_50_B6A",
+     "PIN_N20",
+     "3.3-V"
+    ],
+    [
+     "CLOCK_50_B7A",
+     "PIN_H12",
+     "2.5-V"
+    ],
+    [
+     "CLOCK_50_B8A",
+     "PIN_M10",
+     "2.5-V"
+    ],
+    [
+     "REFCLK_p0",
+     "PIN_V6",
+     "1.5-V PCML"
+    ],
+    [
+     "REFCLK_n0",
+     "PIN_W6",
+     "1.5-V PCML"
+    ],
+    [
+     "REFCLK_p1",
+     "PIN_N7",
+     "1.5-V PCML"
+    ],
+    [
+     "REFCLK_n1",
+     "PIN_P6",
+     "1.5-V PCML"
+    ]
+   ],
+   "Si5338 control": [
+    [
+     "I2C_SCL",
+     "PIN_B7",
+     "2.5-V"
+    ],
+    [
+     "I2C_SDA",
+     "PIN_G11",
+     "2.5-V"
+    ]
+   ],
+   "UART (FT232R)": [
+    [
+     "UART_TX",
+     "PIN_L9",
+     ""
+    ],
+    [
+     "UART_RX",
+     "PIN_M9",
+     ""
+    ]
+   ],
+   "SRAM": [
+    [
+     "SRAM_A0",
+     "PIN_B25",
+     "3.3-V"
+    ],
+    [
+     "SRAM_A1",
+     "PIN_B26",
+     "3.3-V"
+    ],
+    [
+     "SRAM_A2",
+     "PIN_H19",
+     "3.3-V"
+    ],
+    [
+     "SRAM_A3",
+     "PIN_H20",
+     "3.3-V"
+    ],
+    [
+     "SRAM_A4",
+     "PIN_D25",
+     "3.3-V"
+    ],
+    [
+     "SRAM_A5",
+     "PIN_C25",
+     "3.3-V"
+    ],
+    [
+     "SRAM_A6",
+     "PIN_J20",
+     "3.3-V"
+    ],
+    [
+     "SRAM_A7",
+     "PIN_J21",
+     "3.3-V"
+    ],
+    [
+     "SRAM_A8",
+     "PIN_D22",
+     "3.3-V"
+    ],
+    [
+     "SRAM_A9",
+     "PIN_E23",
+     "3.3-V"
+    ],
+    [
+     "SRAM_A10",
+     "PIN_G20",
+     "3.3-V"
+    ],
+    [
+     "SRAM_A11",
+     "PIN_F21",
+     "3.3-V"
+    ],
+    [
+     "SRAM_A12",
+     "PIN_E21",
+     "3.3-V"
+    ],
+    [
+     "SRAM_A13",
+     "PIN_F22",
+     "3.3-V"
+    ],
+    [
+     "SRAM_A14",
+     "PIN_J25",
+     "3.3-V"
+    ],
+    [
+     "SRAM_A15",
+     "PIN_J26",
+     "3.3-V"
+    ],
+    [
+     "SRAM_A16",
+     "PIN_N24",
+     "3.3-V"
+    ],
+    [
+     "SRAM_A17",
+     "PIN_M24",
+     "3.3-V"
+    ],
+    [
+     "SRAM_D0",
+     "PIN_E24",
+     "3.3-V"
+    ],
+    [
+     "SRAM_D1",
+     "PIN_E25",
+     "3.3-V"
+    ],
+    [
+     "SRAM_D2",
+     "PIN_K24",
+     "3.3-V"
+    ],
+    [
+     "SRAM_D3",
+     "PIN_K23",
+     "3.3-V"
+    ],
+    [
+     "SRAM_D4",
+     "PIN_F24",
+     "3.3-V"
+    ],
+    [
+     "SRAM_D5",
+     "PIN_G24",
+     "3.3-V"
+    ],
+    [
+     "SRAM_D6",
+     "PIN_L23",
+     "3.3-V"
+    ],
+    [
+     "SRAM_D7",
+     "PIN_L24",
+     "3.3-V"
+    ],
+    [
+     "SRAM_D8",
+     "PIN_H23",
+     "3.3-V"
+    ],
+    [
+     "SRAM_D9",
+     "PIN_H24",
+     "3.3-V"
+    ],
+    [
+     "SRAM_D10",
+     "PIN_H22",
+     "3.3-V"
+    ],
+    [
+     "SRAM_D11",
+     "PIN_J23",
+     "3.3-V"
+    ],
+    [
+     "SRAM_D12",
+     "PIN_F23",
+     "3.3-V"
+    ],
+    [
+     "SRAM_D13",
+     "PIN_G22",
+     "3.3-V"
+    ],
+    [
+     "SRAM_D14",
+     "PIN_L22",
+     "3.3-V"
+    ],
+    [
+     "SRAM_D15",
+     "PIN_K21",
+     "3.3-V"
+    ],
+    [
+     "SRAM_CE_n",
+     "PIN_N23",
+     "3.3-V"
+    ],
+    [
+     "SRAM_OE_n",
+     "PIN_M22",
+     "3.3-V"
+    ],
+    [
+     "SRAM_WE_n",
+     "PIN_G25",
+     "3.3-V"
+    ],
+    [
+     "SRAM_LB_n",
+     "PIN_H25",
+     "3.3-V"
+    ],
+    [
+     "SRAM_UB_n",
+     "PIN_M25",
+     "3.3-V"
+    ]
+   ],
+   "LPDDR2": [
+    [
+     "DDR2LP_CA0",
+     "PIN_AE6",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_CA1",
+     "PIN_AF6",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_CA2",
+     "PIN_AF7",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_CA3",
+     "PIN_AF8",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_CA4",
+     "PIN_U10",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_CA5",
+     "PIN_U11",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_CA6",
+     "PIN_AE9",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_CA7",
+     "PIN_AF9",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_CA8",
+     "PIN_AB12",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_CA9",
+     "PIN_AB11",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DQ0",
+     "PIN_AA14",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DQ1",
+     "PIN_Y14",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DQ2",
+     "PIN_AD11",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DQ3",
+     "PIN_AD12",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DQ4",
+     "PIN_Y13",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DQ5",
+     "PIN_W12",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DQ6",
+     "PIN_AD10",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DQ7",
+     "PIN_AF12",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DQ8",
+     "PIN_AC15",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DQ9",
+     "PIN_AB15",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DQ10",
+     "PIN_AC14",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DQ11",
+     "PIN_AF13",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DQ12",
+     "PIN_AB16",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DQ13",
+     "PIN_AA16",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DQ14",
+     "PIN_AE14",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DQ15",
+     "PIN_AF18",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DQ16",
+     "PIN_AD16",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DQ17",
+     "PIN_AD17",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DQ18",
+     "PIN_AC18",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DQ19",
+     "PIN_AF19",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DQ20",
+     "PIN_AC17",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DQ21",
+     "PIN_AB17",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DQ22",
+     "PIN_AF21",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DQ23",
+     "PIN_AE21",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DQ24",
+     "PIN_AE15",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DQ25",
+     "PIN_AE16",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DQ26",
+     "PIN_AC20",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DQ27",
+     "PIN_AD21",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DQ28",
+     "PIN_AF16",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DQ29",
+     "PIN_AF17",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DQ30",
+     "PIN_AD23",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DQ31",
+     "PIN_AF23",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DQS_p0",
+     "PIN_V13",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DQS_p1",
+     "PIN_U14",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DQS_p2",
+     "PIN_V15",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DQS_p3",
+     "PIN_W16",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DQS_n0",
+     "PIN_W13",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DQS_n1",
+     "PIN_V14",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DQS_n2",
+     "PIN_W15",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DQS_n3",
+     "PIN_W17",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DM0",
+     "PIN_AF11",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DM1",
+     "PIN_AE18",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DM2",
+     "PIN_AE20",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_DM3",
+     "PIN_AE24",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_CK_p",
+     "PIN_N10",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_CK_n",
+     "PIN_P10",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_CKE0",
+     "PIN_AF14",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_CKE1",
+     "PIN_AE13",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_CS_n0",
+     "PIN_R11",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_CS_n1",
+     "PIN_T11",
+     "1.2-V HSUL"
+    ],
+    [
+     "DDR2LP_OCT_RZQ",
+     "PIN_AE11",
+     "1.2-V HSUL"
+    ]
+   ],
+   "Micro SD card": [
+    [
+     "SD_CLK",
+     "PIN_AB6",
+     "3.3-V"
+    ],
+    [
+     "SD_CMD",
+     "PIN_W8",
+     "3.3-V"
+    ],
+    [
+     "SD_DAT0",
+     "PIN_U7",
+     "3.3-V"
+    ],
+    [
+     "SD_DAT1",
+     "PIN_T7",
+     "3.3-V"
+    ],
+    [
+     "SD_DAT2",
+     "PIN_V8",
+     "3.3-V"
+    ],
+    [
+     "SD_DAT3",
+     "PIN_T8",
+     "3.3-V"
+    ]
+   ],
+   "HDMI (ADV7513)": [
+    [
+     "HDMI_TX_D0",
+     "PIN_V23",
+     "3.3-V"
+    ],
+    [
+     "HDMI_TX_D1",
+     "PIN_AA26",
+     "3.3-V"
+    ],
+    [
+     "HDMI_TX_D2",
+     "PIN_W25",
+     "3.3-V"
+    ],
+    [
+     "HDMI_TX_D3",
+     "PIN_W26",
+     "3.3-V"
+    ],
+    [
+     "HDMI_TX_D4",
+     "PIN_V24",
+     "3.3-V"
+    ],
+    [
+     "HDMI_TX_D5",
+     "PIN_V25",
+     "3.3-V"
+    ],
+    [
+     "HDMI_TX_D6",
+     "PIN_U24",
+     "3.3-V"
+    ],
+    [
+     "HDMI_TX_D7",
+     "PIN_T23",
+     "3.3-V"
+    ],
+    [
+     "HDMI_TX_D8",
+     "PIN_T24",
+     "3.3-V"
+    ],
+    [
+     "HDMI_TX_D9",
+     "PIN_T26",
+     "3.3-V"
+    ],
+    [
+     "HDMI_TX_D10",
+     "PIN_R23",
+     "3.3-V"
+    ],
+    [
+     "HDMI_TX_D11",
+     "PIN_R25",
+     "3.3-V"
+    ],
+    [
+     "HDMI_TX_D12",
+     "PIN_P22",
+     "3.3-V"
+    ],
+    [
+     "HDMI_TX_D13",
+     "PIN_P23",
+     "3.3-V"
+    ],
+    [
+     "HDMI_TX_D14",
+     "PIN_N25",
+     "3.3-V"
+    ],
+    [
+     "HDMI_TX_D15",
+     "PIN_P26",
+     "3.3-V"
+    ],
+    [
+     "HDMI_TX_D16",
+     "PIN_P21",
+     "3.3-V"
+    ],
+    [
+     "HDMI_TX_D17",
+     "PIN_R24",
+     "3.3-V"
+    ],
+    [
+     "HDMI_TX_D18",
+     "PIN_R26",
+     "3.3-V"
+    ],
+    [
+     "HDMI_TX_D19",
+     "PIN_AB26",
+     "3.3-V"
+    ],
+    [
+     "HDMI_TX_D20",
+     "PIN_AA24",
+     "3.3-V"
+    ],
+    [
+     "HDMI_TX_D21",
+     "PIN_AB25",
+     "3.3-V"
+    ],
+    [
+     "HDMI_TX_D22",
+     "PIN_AC25",
+     "3.3-V"
+    ],
+    [
+     "HDMI_TX_D23",
+     "PIN_AD25",
+     "3.3-V"
+    ],
+    [
+     "HDMI_TX_CLK",
+     "PIN_Y25",
+     "3.3-V"
+    ],
+    [
+     "HDMI_TX_DE",
+     "PIN_Y26",
+     "3.3-V"
+    ],
+    [
+     "HDMI_TX_HS",
+     "PIN_U26",
+     "3.3-V"
+    ],
+    [
+     "HDMI_TX_VS",
+     "PIN_U25",
+     "3.3-V"
+    ],
+    [
+     "HDMI_TX_INT",
+     "PIN_T12",
+     "1.2-V"
+    ],
+    [
+     "I2C_SCL",
+     "PIN_B7",
+     "2.5-V"
+    ],
+    [
+     "I2C_SDA",
+     "PIN_G11",
+     "2.5-V"
+    ]
+   ],
+   "Audio codec (SSM2603)": [
+    [
+     "AUD_ADCLRCK",
+     "PIN_C7",
+     "2.5-V"
+    ],
+    [
+     "AUD_ADCDAT",
+     "PIN_D7",
+     "2.5-V"
+    ],
+    [
+     "AUD_DACLRCK",
+     "PIN_G10",
+     "2.5-V"
+    ],
+    [
+     "AUD_DACDAT",
+     "PIN_H10",
+     "2.5-V"
+    ],
+    [
+     "AUD_XCK",
+     "PIN_D6",
+     "2.5-V"
+    ],
+    [
+     "AUD_BCLK",
+     "PIN_E6",
+     "2.5-V"
+    ],
+    [
+     "I2C_SCL",
+     "PIN_B7",
+     "2.5-V"
+    ],
+    [
+     "I2C_SDA",
+     "PIN_G11",
+     "2.5-V"
+    ]
+   ],
+   "HSMC": [
+    [
+     "HSMC_CLKIN0",
+     "PIN_N9",
+     "2.5-V"
+    ],
+    [
+     "HSMC_CLKIN_n1",
+     "PIN_G14",
+     ""
+    ],
+    [
+     "HSMC_CLKIN_n2",
+     "PIN_K9",
+     ""
+    ],
+    [
+     "HSMC_CLKIN_p1",
+     "PIN_G15",
+     ""
+    ],
+    [
+     "HSMC_CLKIN_p2",
+     "PIN_L8",
+     ""
+    ],
+    [
+     "HSMC_CLKOUT0",
+     "PIN_A7",
+     "2.5-V"
+    ],
+    [
+     "HSMC_CLKOUT_n1",
+     "PIN_A18",
+     ""
+    ],
+    [
+     "HSMC_CLKOUT_n2",
+     "PIN_A16",
+     ""
+    ],
+    [
+     "HSMC_CLKOUT_p1",
+     "PIN_A19",
+     ""
+    ],
+    [
+     "HSMC_CLKOUT_p2",
+     "PIN_A17",
+     ""
+    ],
+    [
+     "HSMC_D0",
+     "PIN_D11",
+     "LVDS"
+    ],
+    [
+     "HSMC_D1",
+     "PIN_H14",
+     "LVDS"
+    ],
+    [
+     "HSMC_D2",
+     "PIN_D12",
+     "LVDS"
+    ],
+    [
+     "HSMC_D3",
+     "PIN_H13",
+     "LVDS"
+    ],
+    [
+     "I2C_SCL",
+     "PIN_B7",
+     "2.5-V"
+    ],
+    [
+     "I2C_SDA",
+     "PIN_G11",
+     "2.5-V"
+    ],
+    [
+     "HSMC_GXB_RX_p0",
+     "PIN_AD2",
+     "1.5-V PCML"
+    ],
+    [
+     "HSMC_GXB_RX_p1",
+     "PIN_AB2",
+     "1.5-V PCML"
+    ],
+    [
+     "HSMC_GXB_RX_p2",
+     "PIN_Y2",
+     "1.5-V PCML"
+    ],
+    [
+     "HSMC_GXB_RX_p3",
+     "PIN_V2",
+     "1.5-V PCML"
+    ],
+    [
+     "HSMC_GXB_TX_p0",
+     "PIN_AE4",
+     "1.5-V PCML"
+    ],
+    [
+     "HSMC_GXB_TX_p1",
+     "PIN_AC4",
+     "1.5-V PCML"
+    ],
+    [
+     "HSMC_GXB_TX_p2",
+     "PIN_AA4",
+     "1.5-V PCML"
+    ],
+    [
+     "HSMC_GXB_TX_p3",
+     "PIN_W4",
+     "1.5-V PCML"
+    ],
+    [
+     "HSMC_GXB_RX_n0",
+     "PIN_AD1",
+     "1.5-V PCML"
+    ],
+    [
+     "HSMC_GXB_RX_n1",
+     "PIN_AB1",
+     "1.5-V PCML"
+    ],
+    [
+     "HSMC_GXB_RX_n2",
+     "PIN_Y1",
+     "1.5-V PCML"
+    ],
+    [
+     "HSMC_GXB_RX_n3",
+     "PIN_V1",
+     "1.5-V PCML"
+    ],
+    [
+     "HSMC_GXB_TX_n0",
+     "PIN_AE3",
+     "1.5-V PCML"
+    ],
+    [
+     "HSMC_GXB_TX_n1",
+     "PIN_AC3",
+     "1.5-V PCML"
+    ],
+    [
+     "HSMC_GXB_TX_n2",
+     "PIN_AA3",
+     "1.5-V PCML"
+    ],
+    [
+     "HSMC_GXB_TX_n3",
+     "PIN_W3",
+     "1.5-V PCML"
+    ],
+    [
+     "HSMC_RX",
+     "PIN_M12",
+     "LVDS"
+    ],
+    [
+     "HSMC_RX_p0",
+     "PIN_N12",
+     "LVDS"
+    ],
+    [
+     "HSMC_RX_p1",
+     "PIN_M11",
+     "LVDS"
+    ],
+    [
+     "HSMC_RX_p2",
+     "PIN_H18",
+     "LVDS"
+    ],
+    [
+     "HSMC_RX_p3",
+     "PIN_L12",
+     "LVDS"
+    ],
+    [
+     "HSMC_RX_p4",
+     "PIN_H15",
+     "LVDS"
+    ],
+    [
+     "HSMC_RX_p5",
+     "PIN_J12",
+     "LVDS"
+    ],
+    [
+     "HSMC_RX_p6",
+     "PIN_G16",
+     "LVDS"
+    ],
+    [
+     "HSMC_RX_p7",
+     "PIN_G12",
+     "LVDS"
+    ],
+    [
+     "HSMC_RX_p8",
+     "PIN_E18",
+     "LVDS"
+    ],
+    [
+     "HSMC_RX_p9",
+     "PIN_F16",
+     "LVDS"
+    ],
+    [
+     "HSMC_RX_p10",
+     "PIN_E13",
+     "LVDS"
+    ],
+    [
+     "HSMC_RX_p11",
+     "PIN_C14",
+     "LVDS"
+    ],
+    [
+     "HSMC_RX_p12",
+     "PIN_E16",
+     "LVDS"
+    ],
+    [
+     "HSMC_RX_p13",
+     "PIN_D18",
+     "LVDS"
+    ],
+    [
+     "HSMC_RX_p14",
+     "PIN_E20",
+     "LVDS"
+    ],
+    [
+     "HSMC_RX_p15",
+     "PIN_D21",
+     "LVDS"
+    ],
+    [
+     "HSMC_RX_p16",
+     "PIN_B24",
+     "LVDS"
+    ],
+    [
+     "HSMC_TX",
+     "PIN_E11",
+     "LVDS"
+    ],
+    [
+     "HSMC_TX_p0",
+     "PIN_E10",
+     "LVDS"
+    ],
+    [
+     "HSMC_TX_p1",
+     "PIN_C9",
+     "LVDS"
+    ],
+    [
+     "HSMC_TX_p2",
+     "PIN_D10",
+     "LVDS"
+    ],
+    [
+     "HSMC_TX_p3",
+     "PIN_A12",
+     "LVDS"
+    ],
+    [
+     "HSMC_TX_p4",
+     "PIN_B10",
+     "LVDS"
+    ],
+    [
+     "HSMC_TX_p5",
+     "PIN_C20",
+     "LVDS"
+    ],
+    [
+     "HSMC_TX_p6",
+     "PIN_B15",
+     "LVDS"
+    ],
+    [
+     "HSMC_TX_p7",
+     "PIN_B22",
+     "LVDS"
+    ],
+    [
+     "HSMC_TX_p8",
+     "PIN_C13",
+     "LVDS"
+    ],
+    [
+     "HSMC_TX_p9",
+     "PIN_A8",
+     "LVDS"
+    ],
+    [
+     "HSMC_TX_p10",
+     "PIN_B12",
+     "LVDS"
+    ],
+    [
+     "HSMC_TX_p11",
+     "PIN_C23",
+     "LVDS"
+    ],
+    [
+     "HSMC_TX_p12",
+     "PIN_A14",
+     "LVDS"
+    ],
+    [
+     "HSMC_TX_p13",
+     "PIN_A23",
+     "LVDS"
+    ],
+    [
+     "HSMC_TX_p14",
+     "PIN_C17",
+     "LVDS"
+    ],
+    [
+     "HSMC_TX_p15",
+     "PIN_C19",
+     "LVDS"
+    ],
+    [
+     "HSMC_TX_p16",
+     "PIN_B21",
+     "LVDS"
+    ]
+   ],
+   "GPIO 2x20": [
+    [
+     "GPIO0",
+     "PIN_T21",
+     "3.3-V"
+    ],
+    [
+     "GPIO1",
+     "PIN_D26",
+     "3.3-V"
+    ],
+    [
+     "GPIO2",
+     "PIN_K25",
+     "3.3-V"
+    ],
+    [
+     "GPIO3",
+     "PIN_E26",
+     "3.3-V",
+     "Arduino_IO0"
+    ],
+    [
+     "GPIO4",
+     "PIN_K26",
+     "3.3-V",
+     "Arduino_IO1"
+    ],
+    [
+     "GPIO5",
+     "PIN_M26",
+     "3.3-V",
+     "Arduino_IO2"
+    ],
+    [
+     "GPIO6",
+     "PIN_M21",
+     "3.3-V",
+     "Arduino_IO3"
+    ],
+    [
+     "GPIO7",
+     "PIN_P20",
+     "3.3-V",
+     "Arduino_IO4"
+    ],
+    [
+     "GPIO8",
+     "PIN_T22",
+     "3.3-V",
+     "Arduino_IO5"
+    ],
+    [
+     "GPIO9",
+     "PIN_T19",
+     "3.3-V",
+     "Arduino_IO6"
+    ],
+    [
+     "GPIO10",
+     "PIN_U19",
+     "3.3-V",
+     "Arduino_IO7"
+    ],
+    [
+     "GPIO11",
+     "PIN_U22",
+     "3.3-V",
+     "Arduino_IO8"
+    ],
+    [
+     "GPIO12",
+     "PIN_P8",
+     "3.3-V",
+     "Arduino_IO9"
+    ],
+    [
+     "GPIO13",
+     "PIN_R8",
+     "3.3-V",
+     "Arduino_IO10"
+    ],
+    [
+     "GPIO14",
+     "PIN_R9",
+     "3.3-V",
+     "Arduino_IO11"
+    ],
+    [
+     "GPIO15",
+     "PIN_R10",
+     "3.3-V",
+     "Arduino_IO12"
+    ],
+    [
+     "GPIO16",
+     "PIN_F26",
+     "3.3-V",
+     "Arduino_IO13"
+    ],
+    [
+     "GPIO17",
+     "PIN_Y9",
+     "3.3-V",
+     "Arduino_IO14"
+    ],
+    [
+     "GPIO18",
+     "PIN_G26",
+     ""
+    ],
+    [
+     "GPIO19",
+     "PIN_Y8",
+     "3.3-V"
+    ],
+    [
+     "GPIO20",
+     "PIN_AA7",
+     "3.3-V"
+    ],
+    [
+     "GPIO21",
+     "PIN_AA6",
+     "3.3-V"
+    ],
+    [
+     "GPIO22",
+     "PIN_AD7",
+     "3.3-V",
+     "HEX2_D0"
+    ],
+    [
+     "GPIO23",
+     "PIN_AD6",
+     "3.3-V",
+     "HEX2_D1"
+    ],
+    [
+     "GPIO24",
+     "PIN_U20",
+     "3.3-V",
+     "HEX2_D2"
+    ],
+    [
+     "GPIO25",
+     "PIN_V22",
+     "3.3-V",
+     "HEX2_D3"
+    ],
+    [
+     "GPIO26",
+     "PIN_V20",
+     "3.3-V",
+     "HEX2_D4"
+    ],
+    [
+     "GPIO27",
+     "PIN_W21",
+     "3.3-V",
+     "HEX2_D5"
+    ],
+    [
+     "GPIO28",
+     "PIN_W20",
+     "3.3-V",
+     "HEX2_D6"
+    ],
+    [
+     "GPIO29",
+     "PIN_Y24",
+     "3.3-V",
+     "HEX3_D0"
+    ],
+    [
+     "GPIO30",
+     "PIN_Y23",
+     "3.3-V",
+     "HEX3_D1"
+    ],
+    [
+     "GPIO31",
+     "PIN_AA23",
+     "3.3-V",
+     "HEX3_D2"
+    ],
+    [
+     "GPIO32",
+     "PIN_AA22",
+     "3.3-V",
+     "HEX3_D3"
+    ],
+    [
+     "GPIO33",
+     "PIN_AC24",
+     "3.3-V",
+     "HEX3_D4"
+    ],
+    [
+     "GPIO34",
+     "PIN_AC23",
+     "3.3-V",
+     "HEX3_D5"
+    ],
+    [
+     "GPIO35",
+     "PIN_AC22",
+     "3.3-V",
+     "HEX3_D6"
+    ]
+   ],
+   "Arduino": [
+    [
+     "Arduino_IO0",
+     "PIN_E26",
+     "3.3-V"
+    ],
+    [
+     "Arduino_IO1",
+     "PIN_K26",
+     "3.3-V"
+    ],
+    [
+     "Arduino_IO2",
+     "PIN_M26",
+     "3.3-V"
+    ],
+    [
+     "Arduino_IO3",
+     "PIN_M21",
+     "3.3-V"
+    ],
+    [
+     "Arduino_IO4",
+     "PIN_P20",
+     "3.3-V"
+    ],
+    [
+     "Arduino_IO5",
+     "PIN_T22",
+     "3.3-V"
+    ],
+    [
+     "Arduino_IO6",
+     "PIN_T19",
+     "3.3-V"
+    ],
+    [
+     "Arduino_IO7",
+     "PIN_U19",
+     "3.3-V"
+    ],
+    [
+     "Arduino_IO8",
+     "PIN_U22",
+     "3.3-V"
+    ],
+    [
+     "Arduino_IO9",
+     "PIN_P8",
+     "3.3-V"
+    ],
+    [
+     "Arduino_IO10",
+     "PIN_R8",
+     "3.3-V"
+    ],
+    [
+     "Arduino_IO11",
+     "PIN_R9",
+     "3.3-V"
+    ],
+    [
+     "Arduino_IO12",
+     "PIN_R10",
+     "3.3-V"
+    ],
+    [
+     "Arduino_IO13",
+     "PIN_F26",
+     "3.3-V"
+    ],
+    [
+     "Arduino_IO14",
+     "PIN_Y9",
+     "3.3-V"
+    ],
+    [
+     "Arduino_IO15",
+     "PIN_G26",
+     "3.3-V"
+    ],
+    [
+     "Arduino_Reset_n",
+     "PIN_AB24",
+     "3.3-V"
+    ]
+   ]
+  },
+  "groups": {
+   "sw": [
+    [
+     "Switches"
+    ]
+   ],
+   "key": [
+    [
+     "Push buttons",
+     "^KEY"
+    ]
+   ],
+   "cpu_reset": [
+    [
+     "Push buttons",
+     "^CPU_RESET_n$"
+    ]
+   ],
+   "ledr": [
+    [
+     "LEDs",
+     "^LEDR"
+    ]
+   ],
+   "ledg": [
+    [
+     "LEDs",
+     "^LEDG"
+    ]
+   ],
+   "hex": [
+    [
+     "7-segment displays"
+    ]
+   ],
+   "clock": [
+    [
+     "Clocks",
+     "^CLOCK_50_B[56]"
+    ]
+   ],
+   "si5338": [
+    [
+     "Clocks",
+     "^(?!CLOCK_50_B[56])"
+    ],
+    [
+     "Si5338 control"
+    ]
+   ],
+   "uart": [
+    [
+     "UART (FT232R)"
+    ]
+   ],
+   "ftdi": [
+    [
+     "UART (FT232R)"
+    ]
+   ],
+   "sram": [
+    [
+     "SRAM"
+    ]
+   ],
+   "lpddr2": [
+    [
+     "LPDDR2"
+    ]
+   ],
+   "sd": [
+    [
+     "Micro SD card"
+    ]
+   ],
+   "hdmi": [
+    [
+     "HDMI (ADV7513)"
+    ]
+   ],
+   "hdmi_tx": [
+    [
+     "HDMI (ADV7513)"
+    ]
+   ],
+   "audio": [
+    [
+     "Audio codec (SSM2603)"
+    ]
+   ],
+   "codec": [
+    [
+     "Audio codec (SSM2603)"
+    ]
+   ],
+   "hsmc": [
+    [
+     "HSMC"
+    ]
+   ],
+   "gpio": [
+    [
+     "GPIO 2x20"
+    ]
+   ],
+   "gpio_verso": [
+    [
+     "GPIO 2x20"
+    ]
+   ],
+   "arduino": [
+    [
+     "Arduino"
+    ]
+   ],
+   "arduino2": [
+    [
+     "Arduino"
+    ]
+   ],
+   "dip": [
+    [
+     "7-segment displays",
+     "^HEX[23]"
+    ]
+   ]
+  },
+  "blocks": [
+   [
+    "Switches",
+    20,
+    30,
+    "SW[9:0]"
+   ],
+   [
+    "Push buttons",
+    20,
+    90,
+    "KEY[3:0], CPU_RESET_n"
+   ],
+   [
+    "LEDs",
+    20,
+    150,
+    "LEDR[9:0], LEDG[7:0]"
+   ],
+   [
+    "7-segment displays",
+    20,
+    210,
+    "HEX0..HEX3"
+   ],
+   [
+    "UART (FT232R)",
+    20,
+    270,
+    "UART_TX, UART_RX"
+   ],
+   [
+    "Micro SD card",
+    20,
+    330,
+    "SD_CLK, SD_CMD, SD_DAT[3:0]"
+   ],
+   [
+    "Audio codec (SSM2603)",
+    20,
+    390,
+    "AUD_*, I2C"
+   ],
+   [
+    "Clocks",
+    700,
+    30,
+    "X2 50 MHz, Si5338 U20"
+   ],
+   [
+    "Si5338 control",
+    700,
+    90,
+    "I2C_SCL, I2C_SDA"
+   ],
+   [
+    "HDMI (ADV7513)",
+    700,
+    150,
+    "HDMI_TX_*, I2C"
+   ],
+   [
+    "SRAM",
+    700,
+    210,
+    "IS61WV25616"
+   ],
+   [
+    "LPDDR2",
+    700,
+    270,
+    "DDR2LP_*"
+   ],
+   [
+    "HSMC",
+    700,
+    330,
+    "HSMC_*"
+   ],
+   [
+    "GPIO 2x20",
+    700,
+    390,
+    "GPIO[35:0]"
+   ],
+   [
+    "Arduino",
+    360,
+    470,
+    "Arduino_IO[15:0]"
+   ]
+  ],
+  "notes": [
+   [
+    40,
+    "Shared I2C: Si5338, ADV7513 and SSM2603 (I2C_SCL PIN_B7, I2C_SDA PIN_G11)"
+   ],
+   [
+    530,
+    "GPIO3 to GPIO18 are shared with Arduino_IO0 to IO15; GPIO22 to GPIO35 are shared with HEX2 and HEX3, enabled by S1 and S2"
+   ]
+  ]
+ },
+ "pads": {
+  "PIN_R20": [
+   635,
+   642
+  ],
+  "PIN_AC9": [
+   511.8,
+   768
+  ],
+  "PIN_AE10": [
+   466.6,
+   768
+  ],
+  "PIN_AD13": [
+   421.4,
+   768
+  ],
+  "PIN_AC8": [
+   376.2,
+   768
+  ],
+  "PIN_W11": [
+   331,
+   768
+  ],
+  "PIN_AB10": [
+   285.8,
+   768
+  ],
+  "PIN_V10": [
+   240.6,
+   768
+  ],
+  "PIN_AC10": [
+   195.4,
+   768
+  ],
+  "PIN_Y11": [
+   150.2,
+   768
+  ],
+  "PIN_AE19": [
+   105,
+   768
+  ],
+  "PIN_P11": [
+   857,
+   768
+  ],
+  "PIN_P12": [
+   769,
+   768
+  ],
+  "PIN_Y15": [
+   681,
+   768
+  ],
+  "PIN_Y16": [
+   593,
+   768
+  ],
+  "PIN_AB24": [
+   53,
+   718
+  ],
+  "PIN_F7": [
+   516.1,
+   669
+  ],
+  "PIN_F6": [
+   470.7,
+   669
+  ],
+  "PIN_G6": [
+   425.3,
+   669
+  ],
+  "PIN_G7": [
+   379.9,
+   669
+  ],
+  "PIN_J8": [
+   334.5,
+   669
+  ],
+  "PIN_J7": [
+   289.1,
+   669
+  ],
+  "PIN_K10": [
+   243.7,
+   669
+  ],
+  "PIN_K8": [
+   198.3,
+   669
+  ],
+  "PIN_H7": [
+   152.9,
+   669
+  ],
+  "PIN_J10": [
+   107.5,
+   669
+  ],
+  "PIN_L7": [
+   879.3,
+   669
+  ],
+  "PIN_K6": [
+   833.9,
+   669
+  ],
+  "PIN_D8": [
+   788.5,
+   669
+  ],
+  "PIN_E9": [
+   743.1,
+   669
+  ],
+  "PIN_A5": [
+   697.7,
+   669
+  ],
+  "PIN_B6": [
+   652.3,
+   669
+  ],
+  "PIN_H8": [
+   606.9,
+   669
+  ],
+  "PIN_H9": [
+   561.5,
+   669
+  ],
+  "PIN_V19": [
+   272.5,
+   632
+  ],
+  "PIN_V18": [
+   277.9,
+   632
+  ],
+  "PIN_V17": [
+   283.3,
+   632
+  ],
+  "PIN_W18": [
+   288.7,
+   632
+  ],
+  "PIN_Y20": [
+   294.1,
+   632
+  ],
+  "PIN_Y19": [
+   299.5,
+   632
+  ],
+  "PIN_Y18": [
+   304.9,
+   632
+  ],
+  "PIN_AA18": [
+   221,
+   632
+  ],
+  "PIN_AD26": [
+   226.4,
+   632
+  ],
+  "PIN_AB19": [
+   231.8,
+   632
+  ],
+  "PIN_AE26": [
+   237.2,
+   632
+  ],
+  "PIN_AE25": [
+   242.6,
+   632
+  ],
+  "PIN_AC19": [
+   248,
+   632
+  ],
+  "PIN_AF24": [
+   253.4,
+   632
+  ],
+  "PIN_AD7": [
+   169.5,
+   632
+  ],
+  "PIN_AD6": [
+   174.9,
+   632
+  ],
+  "PIN_U20": [
+   180.3,
+   632
+  ],
+  "PIN_V22": [
+   185.7,
+   632
+  ],
+  "PIN_V20": [
+   191.1,
+   632
+  ],
+  "PIN_W21": [
+   196.5,
+   632
+  ],
+  "PIN_W20": [
+   201.9,
+   632
+  ],
+  "PIN_Y24": [
+   118,
+   632
+  ],
+  "PIN_Y23": [
+   123.4,
+   632
+  ],
+  "PIN_AA23": [
+   128.8,
+   632
+  ],
+  "PIN_AA22": [
+   134.2,
+   632
+  ],
+  "PIN_AC24": [
+   139.6,
+   632
+  ],
+  "PIN_AC23": [
+   145,
+   632
+  ],
+  "PIN_AC22": [
+   150.4,
+   632
+  ]
+ },
+ "licence": {
+  "data": "Pin assignments and part data are facts taken from the Terasic C5G user manual; datasheets are linked, not bundled.",
+  "art": "Board art and 3D blocks are original drawings by the SiliconBench authors, traced for position only. Logos appear as plain silkscreen text; trademarks belong to their owners.",
+  "notes": "No vendor photos, CAD files or datasheets are distributed with this package."
+ }
+}

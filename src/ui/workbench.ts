@@ -1,0 +1,779 @@
+import { inputCount, outputPins, type BoardPackage, type ComponentDef, type InputDef } from "../core/board.ts";
+import { bitOffset, type Port } from "../core/netlist.ts";
+import type { ProjectPackage } from "../core/project.ts";
+import type { EngineInfo, Frame } from "../engine/engine.ts";
+import { createHost, type EngineHost } from "../engine/host.ts";
+import { BoardView, type Touch } from "./board-view.ts";
+import { $, download, esc, h, storage, svg } from "./dom.ts";
+import { t } from "./i18n.ts";
+import { icon, type IconName } from "./icons.ts";
+import { miniViewer } from "./models3d.ts";
+import { loadThree, View3D, type BoardPoint } from "./view3d.ts";
+import { boardDiagram, componentDiagram, connectionsOf, groupTable } from "./wiring.ts";
+
+export type ViewId = "top" | "bottom" | "3d" | "wiring" | "components" | "electronics" | "analyser" | "layers";
+const VIEWS: [ViewId, string, IconName][] = [
+  ["top", "Top", "front"], ["bottom", "Bottom", "back"], ["3d", "3D", "cube"], ["wiring", "Wiring", "wiring"],
+  ["components", "Components", "list"], ["electronics", "Electronics", "chip"], ["analyser", "Logic analyser", "wave"], ["layers", "Layers", "layers"]
+];
+type Tree = number | ["row" | "col", Tree, Tree];
+const LAYOUTS: Record<string, Tree> = { "1": 0, "2v": ["row", 0, 1], "2h": ["col", 0, 1], "3": ["row", 0, ["col", 1, 2]], "4": ["col", ["row", 0, 1], ["row", 2, 3]] };
+const leaves = (n: Tree): number => (typeof n === "number" ? 1 : leaves(n[1]) + leaves(n[2]));
+interface Layout { layout: string; views: ViewId[]; ratios: Record<string, number>; layers: Record<string, boolean> }
+const DEFAULT_LAYOUT: Layout = { layout: "2v", views: ["top", "electronics", "analyser", "3d"], ratios: {}, layers: {} };
+const LAYERS: [string, string, boolean][] = [
+  ["layer-main", "Main components and connectors", true], ["layer-passive", "Passive and support parts", true], ["layer-silk", "Silkscreen", true],
+  ["layer-nets", "Nets with live logic levels", false], ["layer-used", "Highlight parts used by the project", false], ["layer-cover", "Acrylic cover (3D)", true]
+];
+
+export interface WorkbenchOptions { mainThread?: boolean; onError?: (m: string) => void }
+
+export class Workbench {
+  readonly root: HTMLElement;
+  readonly board: BoardPackage;
+  readonly project: ProjectPackage;
+  readonly host: EngineHost;
+  info: EngineInfo | null = null;
+  readonly ready: Promise<void>;
+  private resolveReady!: () => void;
+  frame: Frame | null = null;
+  private readonly front: BoardView;
+  private readonly back: BoardView | null;
+  private view3d: View3D | null = null;
+  private loading3d: Promise<void> | null = null;
+  private magnifier = false;
+  private layout: Layout;
+  private focus = 0;
+  private maximised: number | null = null;
+  private readonly listeners: (() => void)[] = [];
+  private readonly interactions: (() => void)[] = [];
+  private readonly history: Record<string, [number, string][]> = {};
+  private frozen = false;
+  private frozenAt = 0;
+  private readonly held = new Set<string>();
+  private resumeOnShow = false;
+  private windowS = 5;
+  private lastWaves = 0;
+  private lastPorts = 0;
+  private nets: { pin: string; signal: string; el: SVGGElement; id: string }[] = [];
+  private mini: { close(): void } | null = null;
+  private readonly onKeyDown: (e: KeyboardEvent) => void;
+  private readonly onKeyUp: (e: KeyboardEvent) => void;
+
+  constructor(root: HTMLElement, board: BoardPackage, project: ProjectPackage, opt: WorkbenchOptions = {}) {
+    this.root = root;
+    this.board = board;
+    this.project = project;
+    const def = board.def;
+    root.classList.add("sb-workbench");
+    root.innerHTML = this.template();
+    this.front = new BoardView(board.front, "front", def.name);
+    this.back = board.back ? new BoardView(board.back, "back", t("Board bottom")) : null;
+    $(root, '[data-v="top"] .sb-board-frame').appendChild(this.front.svg);
+    if (this.back) $(root, '[data-v="bottom"] .sb-board-frame').appendChild(this.back.svg);
+    else root.querySelector('[data-view="bottom"]')?.remove();
+    const saved = (() => { try { return JSON.parse(storage.get("layout:" + def.id) ?? "null") as Layout | null; } catch { return null; } })();
+    this.layout = saved && LAYOUTS[saved.layout] && Array.isArray(saved.views) ? saved : structuredClone(DEFAULT_LAYOUT);
+    this.layout.views = this.layout.views.map((v) => (this.views().includes(v) ? v : "top"));
+    while (this.layout.views.length < 4) this.layout.views.push(this.views()[this.layout.views.length % this.views().length]);
+    this.layout.layers ??= {};
+
+    this.ready = new Promise((ok) => { this.resolveReady = ok; });
+    this.host = createHost(!opt.mainThread);
+    this.host.onReply((r) => {
+      if (r.type === "error") { opt.onError?.(r.message); this.toast(r.message); return; }
+      if (r.type === "ready") { this.info = r.info; this.setup(); this.apply(r.frame); this.resolveReady(); return; }
+      this.apply(r.frame);
+    });
+    this.host.send({ type: "init", board: def, project });
+    this.wireControls();
+    this.wireBoards();
+    this.onKeyDown = (e) => this.key(e, true);
+    this.onKeyUp = (e) => this.key(e, false);
+    document.addEventListener("keydown", this.onKeyDown);
+    document.addEventListener("keyup", this.onKeyUp);
+    window.addEventListener("blur", () => this.releaseHeld());
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) this.releaseHeld();
+      if (document.hidden) { this.resumeOnShow = !!this.frame?.running; if (this.resumeOnShow) this.host.send({ type: "running", value: false }); }
+      else if (this.resumeOnShow) { this.resumeOnShow = false; this.host.send({ type: "running", value: true }); }
+    });
+  }
+
+  private views(): ViewId[] { return VIEWS.map((v) => v[0]).filter((v) => v !== "bottom" || !!this.back); }
+
+  private template(): string {
+    const def = this.board.def;
+    const back = def.inputs.filter((i) => i.side === "back");
+    return `
+    <div class="sb-toolbar" role="toolbar" aria-label="${t("Simulator")}">
+      <div class="sb-group">
+        <button class="sb-btn sb-primary" data-act="run" title="${t("Run or pause")} (Space)">${icon("pause")}<span>${t("Pause")}</span></button>
+        <button class="sb-btn" data-act="reset" title="${t("Power cycle")}">${icon("restart")}<span>${t("Power cycle")}</span></button>
+        <button class="sb-btn" data-act="power" aria-pressed="true" title="${t("Power")}">${icon("power")}<span>${t("Power")}</span></button>
+      </div>
+      <div class="sb-group">
+        <label class="sb-field">${t("Speed")}<select class="sb-select" data-act="speed" data-acao="velocidade"><option value="0.25">0.25×</option><option value="1" selected>1×</option><option value="4">4×</option><option value="10">10×</option></select></label>
+      </div>
+      <div class="sb-group">
+        <button class="sb-btn" data-act="zoom" aria-pressed="false" title="${t("Magnifier")}">${icon("zoom")}<span>${t("Magnifier")}</span></button>
+        <button class="sb-btn" data-act="real" aria-pressed="false" title="${t("Real size")}">${icon("ruler")}<span>${t("Real size")}</span></button>
+      </div>
+      <div class="sb-group">
+        <label class="sb-field">${icon("layout")}<select class="sb-select" data-act="layout" aria-label="${t("Layout")}"><option value="1">${t("1 pane")}</option><option value="2v">${t("2 side by side")}</option><option value="2h">${t("2 stacked")}</option><option value="3">${t("3 panes")}</option><option value="4">${t("4 panes")}</option></select></label>
+        <button class="sb-btn sb-ghost sb-icon-only" data-act="default-layout" title="${t("Reset layout")}" aria-label="${t("Reset layout")}">${icon("restart")}</button>
+      </div>
+      <div class="sb-status" aria-live="polite"><span class="sb-dot"></span><span data-field="status" data-campo="status">${t("Running")}</span><span>·</span><span data-field="time">0.000 s</span></div>
+    </div>
+    <nav class="sb-viewbar" aria-label="${t("Views")}">${VIEWS.map(([id, name, ic]) => `<button data-view="${id}" title="${t("Show")} ${t(name)} ${t("in the focused pane")}">${icon(ic)}<span>${t(name)}</span></button>`).join("")}</nav>
+    <div class="sb-area"></div>
+    <div class="sb-stash">
+      <div class="sb-view" data-v="top"><div class="sb-board-frame"></div></div>
+      <div class="sb-view" data-v="bottom"><div class="sb-board-frame"></div></div>
+      <div class="sb-view" data-v="3d"><div class="sb-3d"></div></div>
+      <div class="sb-view sb-scroll" data-v="wiring">
+        <div class="sb-list-head"><div><h2>${t("Wiring")} <span class="sb-tag">${t("Reconstructed")}</span></h2><p>${esc(def.wiring?.note ?? "")} ${t("Click a block to list its pins.")}</p></div>
+          <div class="sb-filters"><label class="sb-btn">${icon("doc")}<span>${t("Open the official schematic (PDF)")}</span><input type="file" accept="application/pdf,.pdf" class="sb-visually-hidden" data-schematic></label>${def.docs?.schematic ? `<a class="sb-btn sb-ghost" href="${esc(def.docs.schematic.url)}" target="_blank" rel="noopener noreferrer">${icon("external")}<span>${esc(def.docs.schematic.label)}</span></a>` : ""}</div></div>
+        <p class="sb-note" data-schematic-note>${esc(def.docs?.schematic?.note ?? t("The official schematic is not bundled. Open your own copy to view it here; it stays on this device."))}</p>
+        <iframe class="sb-schematic" data-schematic-frame title="${t("Official schematic")}" hidden></iframe>
+        <div data-field="diagram"></div><div data-field="group"></div></div>
+      <div class="sb-view sb-scroll" data-v="components"><div data-field="library"></div></div>
+      <div class="sb-view sb-scroll" data-v="electronics"><div class="sb-cards">
+        <section class="sb-panel"><h3>${icon("info")}${t("Project")}</h3><dl data-field="project"></dl></section>
+        <section class="sb-panel"><h3>${icon("pin")}${t("Top-level ports")}</h3><div data-field="ports"></div></section>
+        ${back.map((i) => `<section class="sb-panel"><h3>${icon("switch")}${esc(i.title ?? i.label)}</h3><div class="sb-dips">${Array.from({ length: inputCount(i) }, (_, k) => `<button class="sb-btn" data-toggle="${esc(i.id)}" data-index="${k}" aria-pressed="${i.initial ? "true" : "false"}">${esc(i.labels?.[k] ?? `${i.label}${k}`)}</button>`).join("")}</div></section>`).join("")}
+        <section class="sb-panel" data-field="warnings-card" hidden><h3>${icon("warning")}${t("Warnings")}</h3><ul class="sb-warnings" data-field="warnings"></ul></section>
+      </div></div>
+      <div class="sb-view sb-analyzer" data-v="analyser">
+        <div class="sb-analyzer-bar"><label class="sb-field">${t("Window")}<select class="sb-select" data-an="window"><option value="1">1 s</option><option value="2">2 s</option><option value="5" selected>5 s</option><option value="10">10 s</option></select></label>
+          <button class="sb-btn" data-an="freeze" aria-pressed="false">${icon("snow")}<span>${t("Freeze")}</span></button><button class="sb-btn sb-ghost" data-an="clear">${icon("trash")}<span>${t("Clear")}</span></button>
+          <span class="sb-note">${t("Sampled every clock cycle while this view is open.")}</span></div>
+        <canvas class="sb-waves"></canvas>
+        <div class="sb-scroll"><table class="sb-table"><thead><tr><th>${t("Port")}</th><th>${t("Dir.")}</th><th>${t("Width")}</th><th>${t("Value")}</th><th>${t("Transitions")}</th></tr></thead><tbody data-an="table"></tbody></table></div>
+      </div>
+      <div class="sb-view sb-scroll" data-v="layers"><div class="sb-layers">
+        ${LAYERS.filter(([c]) => c !== "layer-cover" || def.model3d?.cover).map(([c, name, on]) => `<label><input type="checkbox" data-layer="${c}"${on ? " checked" : ""}> ${t(name)}</label>`).join("")}
+        <p class="sb-note">${t("Each net links a peripheral pin to its FPGA pin, from the pin tables and the constraints. Yellow is 1, blue is 0, dashed grey has no driver. Routing is reconstructed because the real PCB layout is not public. Layers apply to the top, bottom and 3D views.")}</p>
+      </div></div>
+    </div>
+    <div class="sb-loupe" hidden><svg class="sb-lens" viewBox="0 0 140 87"><use href="#art-front"></use></svg><div class="sb-loupe-info"></div></div>
+    <div class="sb-card" hidden role="dialog" aria-modal="false"></div>
+    <div class="sb-tip" hidden></div>`;
+  }
+
+  private setup() {
+    const info = this.info!, def = this.board.def, p = this.project;
+    const rows: [string, string][] = [
+      [t("Project"), p.name || info.top], [t("Top entity"), info.top], [t("Board"), def.name],
+      [t("Simulated clock"), `${p.clockHz.toLocaleString()} Hz · ${def.clock.pin}`], [t("Netlist"), `${info.registers} ${t("registers")}, ${info.signals} ${t("signals")}`],
+      [t("Constraint pins"), String(Object.keys(info.pins).length)], [t("Engine"), this.host.mode === "worker" ? t("Web Worker") : t("main thread")]
+    ];
+    $(this.root, "[data-field=project]").innerHTML = rows.concat(p.details ?? []).map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join("");
+    if (info.warnings.length) { $(this.root, "[data-field=warnings-card]").hidden = false; $(this.root, "[data-field=warnings]").innerHTML = info.warnings.map((w) => `<li>${esc(w)}</li>`).join(""); }
+    $(this.root, "[data-field=ports]").innerHTML = this.ports().map((x) => `<div class="sb-port"><span class="sb-dir ${x.dir === "input" ? "in" : "out"}">${x.dir === "input" ? "IN" : "OUT"}</span><code>${esc(x.name)}${x.width > 1 ? `[${x.left}:${x.right}]` : ""}</code><code class="sb-value" data-port="${esc(x.name)}"></code></div>`).join("");
+    for (const x of this.ports()) this.history[x.name] = [[0, "0"]];
+    this.buildNets();
+    this.buildLibrary($(this.root, "[data-field=library]"));
+    const tab = document.querySelector<HTMLElement>("[data-components]");
+    if (tab) this.buildLibrary(tab);
+    this.mount();
+    for (const [c] of LAYERS) { const el = this.root.querySelector<HTMLInputElement>(`[data-layer="${c}"]`); if (!el) continue; if (c in this.layout.layers) el.checked = this.layout.layers[c]; this.setLayer(c, el.checked); }
+    this.listeners.forEach((f) => f());
+  }
+
+  private ports(): Port[] { return (this.info?.ports ?? []).filter((x) => x.name !== this.info?.clockPort); }
+
+  private apply(f: Frame) {
+    for (const k in f.lit) { this.front.setIo(k, f.lit[k]); this.back?.setIo(k, f.lit[k]); }
+    for (const id in f.inputs) f.inputs[id].forEach((v, i) => {
+      const key = `${id}:${i}:0`;
+      (this.back?.hasIo(key) ? this.back : this.front).setIo(key, !!v);
+      this.root.querySelectorAll<HTMLElement>(`[data-toggle="${id}"][data-index="${i}"]`).forEach((b) => b.setAttribute("aria-pressed", String(!!v)));
+    });
+    if (this.frame && f.cycles < this.frame.cycles && !this.frozen) for (const x of this.ports()) this.history[x.name] = [[f.cycles, f.ports[x.name] ?? "0"]];
+    if (f.trace && !this.frozen) for (const n in f.trace) { const h = this.history[n]; if (!h) continue; for (const e of f.trace[n]) if (h[h.length - 1][1] !== e[1]) h.push(e); }
+    this.frame = f;
+    const tb = this.root.querySelector(".sb-toolbar")!;
+    tb.classList.toggle("sb-paused", !f.running);
+    tb.classList.toggle("sb-off", !f.powered);
+    $(this.root, "[data-field=status]").textContent = !f.powered ? t("Off") : f.running ? t("Running") : t("Paused");
+    const run = $(this.root, "[data-act=run]");
+    const label = f.running ? t("Pause") : t("Run");
+    if (run.dataset.state !== label) { run.dataset.state = label; run.innerHTML = `${icon(f.running ? "pause" : "play")}<span>${label}</span>`; }
+    $(this.root, "[data-act=power]").setAttribute("aria-pressed", String(f.powered));
+    const hz = this.project.clockHz;
+    $(this.root, "[data-field=time]").textContent = `${(f.cycles / hz).toFixed(3)} s` + (f.running && f.powered && f.ratio < 0.95 ? ` · ${Math.round(f.ratio * 100)}% ${t("of real time")}` : "");
+    const now = performance.now();
+    if (now - this.lastPorts > 100) { this.lastPorts = now; this.updatePorts(); this.updateNets(); }
+    this.drawWaves();
+    this.listeners.forEach((g) => g());
+  }
+
+  private portBit(pin: string): number | null {
+    const f = this.frame, info = this.info;
+    if (!f || !info) return null;
+    const l = info.pins[pin];
+    const port = l && info.ports.find((x) => x.name === l.port);
+    if (!port || port.dir !== "output") return null;
+    return Number((BigInt(f.ports[port.name] ?? "0") >> BigInt(l.bit === null ? 0 : bitOffset(port, l.bit))) & 1n);
+  }
+
+  private inputLevel(pin: string): number | null {
+    for (const i of this.board.def.inputs) { const k = i.pins?.indexOf(pin) ?? -1; if (k >= 0 && this.frame) return this.frame.inputs[i.id][k] ? (i.active ?? 1) : 1 - (i.active ?? 1); }
+    return null;
+  }
+
+  private updatePorts() {
+    if (!this.frame) return;
+    this.root.querySelectorAll<HTMLElement>("[data-port]").forEach((e) => {
+      const p = this.info!.ports.find((x) => x.name === e.dataset.port)!;
+      const txt = BigInt(this.frame!.ports[p.name] ?? "0").toString(2).padStart(p.width, "0");
+      if (e.textContent !== txt) e.textContent = txt;
+    });
+  }
+
+  private buildNets() {
+    const def = this.board.def, info = this.info!;
+    const pads = def.pads ?? {};
+    const fpga = def.components.find((c) => c.category === "fpga");
+    const used = svg("g", { class: "layer-used" });
+    for (const c of def.components) {
+      if (c.passive || c === fpga) continue;
+      const rows = connectionsOf(def, c.id);
+      if (!rows?.some((r) => info.pins[r[1]])) continue;
+      const [x, y, w, hh] = c.rect;
+      svg("rect", { x: x - 3, y: y - 3, width: w + 6, height: hh + 6, rx: 5, fill: "rgba(255,216,77,0.12)", stroke: "#ffd84d", "stroke-width": 2 }, used);
+    }
+    this.front.root.appendChild(used);
+    const signal: Record<string, string> = {};
+    for (const g in def.wiring?.tables ?? {}) for (const r of def.wiring!.tables[g]) signal[r[1]] ??= r[0];
+    const list = Object.entries(pads).map(([pin, pos]) => ({ pin, pos })).sort((a, b) => a.pos[0] - b.pos[0]);
+    const g = svg("g", { class: "layer-nets" });
+    if (fpga && list.length) {
+      const [fx, fy, fw, fh] = fpga.rect, bottom = fy + fh;
+      list.forEach((r, n) => {
+        const ex = fx + 8 + ((n + 0.5) * (fw - 16)) / list.length, lane = bottom + 10 + (n % 24) * 2.6;
+        const [px, py] = r.pos;
+        const net = svg("g", { class: "sb-net sb-live" }, g);
+        svg("path", { d: `M${px} ${py} V${lane} H${ex} V${bottom - 2}`, stroke: "#6b7280", "stroke-dasharray": "3 3" }, net);
+        svg("circle", { cx: px, cy: py, r: 2.6, fill: "#c9a24b", stroke: "#6b5320", "stroke-width": 0.6 }, net);
+        svg("circle", { cx: ex, cy: bottom - 2, r: 1.6, fill: "#c9a24b" }, net);
+        this.nets.push({ pin: r.pin, signal: signal[r.pin] ?? r.pin, el: net, id: r.pin === def.clock.pin ? "clock" : "" });
+      });
+    }
+    this.front.root.appendChild(g);
+    const tip = $(this.root, ".sb-tip");
+    for (const n of this.nets) {
+      n.el.addEventListener("pointermove", (e) => {
+        const lv = n.el.dataset.level, u = info.pins[n.pin];
+        tip.innerHTML = `<b>${esc(n.signal)}</b> · ${esc(n.pin)}<br>${lv === "1" ? "1 (high)" : lv === "0" ? "0 (low)" : "—"}${u ? `<br>${t("Project port")}: <code>${esc(u.port)}${u.bit === null ? "" : `[${u.bit}]`}</code>` : ""}`;
+        tip.hidden = false; tip.style.left = `${e.clientX + 14}px`; tip.style.top = `${e.clientY + 14}px`;
+      });
+      n.el.addEventListener("pointerleave", () => { tip.hidden = true; });
+    }
+  }
+
+  private updateNets() {
+    if (this.layout.layers["layer-nets"] === false || !this.nets.length) return;
+    for (const n of this.nets) {
+      let v = this.inputLevel(n.pin);
+      if (v === null) v = this.portBit(n.pin);
+      if (v === null && n.id === "clock") v = this.frame?.powered ? 1 : 0;
+      const k = v === null ? "x" : String(v);
+      if (n.el.dataset.level === k) continue;
+      n.el.dataset.level = k;
+      const [path, a, b] = n.el.children;
+      path.setAttribute("stroke", k === "1" ? "#ffd84d" : k === "0" ? "#3a7bd5" : "#6b7280");
+      path.setAttribute("stroke-dasharray", k === "x" ? "3 3" : "none");
+      for (const c of [a, b]) c.setAttribute("fill", k === "1" ? "#ffe98a" : "#c9a24b");
+    }
+  }
+
+  private wireControls() {
+    const r = this.root;
+    $(r, "[data-act=run]").onclick = () => { this.fire(); this.host.send({ type: "running", value: !(this.frame?.running ?? true) }); };
+    $(r, "[data-act=reset]").onclick = () => { this.fire(); this.powerCycle(); };
+    $(r, "[data-act=power]").onclick = () => { this.fire(); this.host.send({ type: "power", value: !(this.frame?.powered ?? true) }); };
+    $<HTMLSelectElement>(r, "[data-act=speed]").onchange = (e) => this.host.send({ type: "speed", value: Number((e.target as HTMLSelectElement).value) });
+    const zoom = $(r, "[data-act=zoom]");
+    zoom.onclick = () => { this.magnifier = !this.magnifier; zoom.setAttribute("aria-pressed", String(this.magnifier)); for (const v of [this.front, this.back]) v?.svg.classList.toggle("sb-zoom", this.magnifier); if (!this.magnifier) $(r, ".sb-loupe").hidden = true; };
+    const real = $(r, "[data-act=real]");
+    real.onclick = () => { const on = r.classList.toggle("sb-real"); real.setAttribute("aria-pressed", String(on)); r.style.setProperty("--sb-real-width", `${(this.board.def.units.width * this.board.def.units.mmPerUnit).toFixed(1)}mm`); };
+    $<HTMLSelectElement>(r, "[data-act=layout]").onchange = (e) => { this.layout.layout = (e.target as HTMLSelectElement).value; this.maximised = null; this.mount(); };
+    $(r, "[data-act=default-layout]").onclick = () => {
+      this.layout = structuredClone(DEFAULT_LAYOUT); this.maximised = null; this.focus = 0;
+      r.querySelectorAll<HTMLInputElement>("[data-layer]").forEach((c) => { const on = LAYERS.find((l) => l[0] === c.dataset.layer)![2]; c.checked = on; this.setLayer(c.dataset.layer!, on); });
+      this.mount();
+    };
+    r.querySelectorAll<HTMLElement>("[data-view]").forEach((b) => { b.onclick = () => this.choose(this.focus, b.dataset.view as ViewId); });
+    r.querySelectorAll<HTMLElement>("[data-toggle]").forEach((b) => { b.onclick = () => this.toggleInput(b.dataset.toggle!, Number(b.dataset.index)); });
+    r.querySelectorAll<HTMLInputElement>("[data-layer]").forEach((c) => { c.onchange = () => { this.setLayer(c.dataset.layer!, c.checked); this.save(); }; });
+    $<HTMLSelectElement>(r, "[data-an=window]").onchange = (e) => { this.windowS = Number((e.target as HTMLSelectElement).value); };
+    const freeze = $(r, "[data-an=freeze]");
+    freeze.onclick = () => { this.frozen = !this.frozen; this.frozenAt = this.frame?.cycles ?? 0; freeze.setAttribute("aria-pressed", String(this.frozen)); freeze.querySelector("span")!.textContent = this.frozen ? t("Resume") : t("Freeze"); if (!this.frozen) this.clearHistory(); };
+    $(r, "[data-an=clear]").onclick = () => this.clearHistory();
+    const schematic = $<HTMLInputElement>(r, "[data-schematic]");
+    schematic.onchange = () => {
+      const f = schematic.files?.[0];
+      if (!f) return;
+      const frame = $<HTMLIFrameElement>(r, "[data-schematic-frame]");
+      if (frame.src) URL.revokeObjectURL(frame.src);
+      frame.src = URL.createObjectURL(f.type ? f : new Blob([f], { type: "application/pdf" }));
+      frame.hidden = false;
+      $(r, "[data-schematic-note]").textContent = `${f.name} · ${t("local file, not uploaded")}`;
+    };
+    const card = $(r, ".sb-card");
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !card.hidden) this.closeCard(); });
+  }
+
+  private clearHistory() { const c = this.frame?.cycles ?? 0; for (const x of this.ports()) this.history[x.name] = [[c, this.frame?.ports[x.name] ?? "0"]]; }
+
+  powerCycle() { this.host.send({ type: "reset" }); }
+
+  private fire() { this.interactions.forEach((f) => f()); }
+
+  private inputDef(id: string): InputDef | undefined { return this.board.def.inputs.find((i) => i.id === id); }
+
+  setInput(id: string, index: number, value: number) { this.fire(); this.host.send({ type: "input", id, index, value }); }
+  toggleInput(id: string, index: number) { this.setInput(id, index, this.frame?.inputs[id]?.[index] ? 0 : 1); }
+
+  private press(tch: Touch, down: boolean) { this.setInput(tch.id, tch.index, down ? 1 : 0); }
+
+  private wireBoards() {
+    for (const v of [this.front, this.back]) {
+      if (!v) continue;
+      for (const tch of v.touches) {
+        const def = this.inputDef(tch.id);
+        if (!def) continue;
+        if (def.mode === "toggle") tch.el.addEventListener("click", (e) => { if (this.magnifier) return; e.stopPropagation(); this.toggleInput(tch.id, tch.index); });
+        else {
+          const up = () => this.press(tch, false);
+          tch.el.addEventListener("pointerdown", (e) => { if (this.magnifier) return; e.preventDefault(); try { tch.el.setPointerCapture(e.pointerId); } catch { /* capture unsupported */ } this.press(tch, true); });
+          tch.el.addEventListener("pointerup", up);
+          tch.el.addEventListener("pointercancel", up);
+        }
+        tch.el.setAttribute("tabindex", "0");
+        tch.el.setAttribute("role", def.mode === "toggle" ? "switch" : "button");
+        tch.el.setAttribute("aria-label", tch.el.querySelector("title")?.textContent ?? `${def.label}${tch.index}`);
+        tch.el.addEventListener("keydown", (e) => {
+          if (e.key !== " " && e.key !== "Enter") return;
+          e.preventDefault(); e.stopPropagation();
+          if (def.mode === "toggle") { if (!e.repeat) this.toggleInput(tch.id, tch.index); } else if (!e.repeat) this.press(tch, true);
+        });
+        tch.el.addEventListener("keyup", (e) => { if ((e.key === " " || e.key === "Enter") && def.mode === "momentary") { e.stopPropagation(); this.press(tch, false); } });
+        tch.el.addEventListener("blur", () => { if (def.mode === "momentary" && this.frame?.inputs[tch.id]?.[tch.index]) this.press(tch, false); });
+      }
+      v.svg.addEventListener("pointermove", (e) => { if (this.magnifier) { const p = v.toBoard(e.clientX, e.clientY); this.showLoupe({ ...p, back: v.side === "back" }, e.clientX, e.clientY); } });
+      v.svg.addEventListener("pointerleave", () => { $(this.root, ".sb-loupe").hidden = true; });
+      v.svg.addEventListener("click", (e) => { if (!this.magnifier) return; const p = v.toBoard(e.clientX, e.clientY); this.openCard(this.componentAt({ ...p, back: v.side === "back" })); });
+    }
+  }
+
+  private key(e: KeyboardEvent, down: boolean) {
+    const k = e.key.toLowerCase();
+    if (!down) {
+      for (const i of this.board.def.inputs) { const n = (i.keys ?? "").indexOf(k); const id = `${i.id}:${n}`; if (n >= 0 && i.mode === "momentary" && this.held.delete(id)) this.setInput(i.id, n, 0); }
+      return;
+    }
+    if (e.ctrlKey || e.altKey || e.metaKey || !this.root.offsetParent) return;
+    const active = document.activeElement as HTMLElement | null;
+    if (active && active !== document.body && active.closest("input, select, textarea, button, a, [role=button], [role=switch], [role=menuitem], [contenteditable]")) return;
+    if (k === " ") { e.preventDefault(); this.host.send({ type: "running", value: !(this.frame?.running ?? true) }); return; }
+    for (const i of this.board.def.inputs) {
+      const n = (i.keys ?? "").indexOf(k);
+      if (n < 0 || e.repeat) continue;
+      if (i.mode === "toggle") this.toggleInput(i.id, n);
+      else { this.held.add(`${i.id}:${n}`); this.setInput(i.id, n, 1); }
+    }
+  }
+
+  private releaseHeld() {
+    for (const id of this.held) { const [input, n] = id.split(":"); this.setInput(input, Number(n), 0); }
+    this.held.clear();
+  }
+
+  private componentAt(p: BoardPoint): ComponentDef | undefined {
+    const list = p.back ? this.board.def.componentsBack ?? [] : this.board.def.components;
+    const pad = (c: ComponentDef) => (c.passive ? 2 : 0);
+    return list.filter((c) => p.x >= c.rect[0] - pad(c) && p.x <= c.rect[0] + c.rect[2] + pad(c) && p.y >= c.rect[1] - pad(c) && p.y <= c.rect[1] + c.rect[3] + pad(c)).sort((a, b) => a.rect[2] * a.rect[3] - b.rect[2] * b.rect[3])[0];
+  }
+
+  private pinsOf(c: ComponentDef): string {
+    const def = this.board.def, pins = this.info?.pins ?? {};
+    let list: [string, string][] = [];
+    if (c.id === "clock") list = [[def.clock.name, def.clock.pin]];
+    const i = def.inputs.find((x) => x.id === c.id), o = def.outputs.find((x) => x.id === c.id);
+    if (i?.pins) list = i.pins.map((p, k) => [i.pins!.length > 1 ? `${i.label}${k}` : i.label, p]);
+    if (o) list = o.kind === "segments" ? (o.groups ?? []).flatMap((g, hh) => g.map((p, k): [string, string] => [`${o.label}${hh}[${k}]`, p])) : outputPins(o).map((p, k) => [`${o.label}${k}`, p]);
+    if (!list.length) return "";
+    const used = list.filter(([, p]) => pins[p]);
+    if (!used.length) return `<p class="sb-note">${t("No pin of this part is used by the project.")}</p>`;
+    return `<div class="sb-pins">${used.slice(0, 10).map(([n, p]) => { const u = pins[p]; return `<span><b>${esc(n)}</b> ${esc(p)} → ${esc(u.port)}${u.bit === null ? "" : `[${u.bit}]`}</span>`; }).join("")}${used.length > 10 ? `<span>${t("and {n} more", { n: used.length - 10 })}</span>` : ""}</div>`;
+  }
+
+  private role(c: ComponentDef) {
+    const r = this.project.roles?.[c.id];
+    return r ? `<p class="sb-role"><b>${esc(this.project.roleLabel ?? t("In the project"))}:</b> ${esc(r)}</p>` : "";
+  }
+
+  private showLoupe(p: BoardPoint, cx: number, cy: number) {
+    const loupe = $(this.root, ".sb-loupe"), lens = $<SVGSVGElement>(this.root, ".sb-lens"), info = $(this.root, ".sb-loupe-info");
+    const c = this.componentAt(p), z = 70;
+    lens.querySelector("use")!.setAttribute("href", p.back ? "#art-back" : "#art-front");
+    lens.style.transform = p.back ? "scaleX(-1)" : "";
+    lens.setAttribute("viewBox", `${p.x - z} ${p.y - z * 0.62} ${2 * z} ${2 * z * 0.62}`);
+    const cat = (c && this.board.def.categories[c.category]) || null;
+    info.innerHTML = c
+      ? `<div class="sb-card-head"><span class="sb-badge-icon">${icon(cat?.icon ?? "chip")}</span><b>${esc(c.name)}</b></div><p>${esc(c.description)}</p>${this.pinsOf(c)}${this.role(c)}<p class="sb-note">${t("Click for the component card and datasheet.")}</p>`
+      : `<div class="sb-card-head"><span class="sb-badge-icon">${icon("zoom")}</span><b>${p.back ? t("Board bottom") : t("Printed circuit board")}</b></div><p>${t("Move over a component.")}</p>`;
+    loupe.hidden = false;
+    let x = cx + 18, y = cy + 18;
+    if (x + loupe.offsetWidth > innerWidth - 8) x = cx - loupe.offsetWidth - 18;
+    if (y + loupe.offsetHeight > innerHeight - 8) y = Math.max(8, cy - loupe.offsetHeight - 18);
+    loupe.style.left = `${Math.max(8, x)}px`;
+    loupe.style.top = `${y}px`;
+  }
+
+  private closeCard() { $(this.root, ".sb-card").hidden = true; this.mini?.close(); this.mini = null; }
+
+  openCard(c: ComponentDef | undefined) {
+    if (!c) return;
+    const def = this.board.def, card = $(this.root, ".sb-card");
+    const doc = def.docs?.components?.[c.id], cat = def.categories[c.category];
+    const diagram = this.info ? componentDiagram(def, c, this.info.pins) : "";
+    card.innerHTML = `<header><span class="sb-badge-icon">${icon(cat?.icon ?? "chip")}</span><b>${esc(c.name)}</b><button class="sb-btn sb-ghost sb-icon-only" data-close title="${t("Close")}">${icon("close")}</button></header>
+      <div class="sb-card-body"><div class="sb-mini3d"><span class="sb-hint">${t("Drag to rotate")}</span></div><p>${esc(c.description)}</p>
+      ${diagram ? `<h4>${t("Connections to the FPGA")}${def.wiring ? ` · ${esc(def.wiring.source)}` : ""}</h4>${diagram}` : ""}${this.pinsOf(c)}${this.role(c)}
+      <div class="sb-links">${doc ? `<a class="sb-btn sb-primary" href="${esc(doc)}" target="_blank" rel="noopener noreferrer">${icon("doc")}<span>${t("Datasheet")}</span></a>` : ""}${def.docs?.manual ? `<a class="sb-btn" href="${esc(def.docs.manual.url)}" target="_blank" rel="noopener noreferrer">${icon("external")}<span>${esc(def.docs.manual.label)}</span></a>` : ""}</div></div>`;
+    card.hidden = false;
+    $(card, "[data-close]").onclick = () => this.closeCard();
+    this.mini?.close();
+    const box = $(card, ".sb-mini3d");
+    loadThree().then((THREE) => { if (box.isConnected && !card.hidden) this.mini = miniViewer(THREE, box, c); }).catch(() => box.remove());
+  }
+
+  private ensure3d() {
+    if (this.view3d) { this.view3d.show(true); return; }
+    if (this.loading3d) return;
+    const box = $(this.root, ".sb-3d");
+    box.innerHTML = `<div class="sb-loading"><div><div class="sb-spinner"></div>${t("Loading 3D view")}</div></div>`;
+    this.loading3d = loadThree().then((THREE) => {
+      box.innerHTML = "";
+      this.view3d = new View3D(THREE, box, this.board.def, this.front, this.back, {
+        magnifier: () => this.magnifier,
+        hover: (p, e) => this.showLoupe(p, e.clientX, e.clientY),
+        leave: () => { $(this.root, ".sb-loupe").hidden = true; },
+        pick: (p) => this.openCard(this.componentAt(p)),
+        press: (tch, down) => this.press(tch, down),
+        toggle: (tch) => this.toggleInput(tch.id, tch.index),
+        isToggle: (tch) => this.inputDef(tch.id)?.mode === "toggle"
+      });
+      this.view3d.setBlocks(this.layout.layers["layer-main"] !== false);
+      this.view3d.setCover(this.layout.layers["layer-cover"] !== false);
+      this.view3d.show(this.mountedViews().includes("3d"));
+    }).catch(() => { box.innerHTML = `<div class="sb-loading">${t("The 3D library could not be loaded.")}</div>`; this.loading3d = null; });
+  }
+
+  private setLayer(cls: string, on: boolean) {
+    this.layout.layers[cls] = on;
+    if (cls === "layer-cover") { this.view3d?.setCover(on); return; }
+    this.front.setLayer(cls, on);
+    this.back?.setLayer(cls, on);
+    if (cls === "layer-main") this.view3d?.setBlocks(on);
+    if (cls === "layer-nets" && on) this.updateNets();
+    this.view3d?.invalidate();
+  }
+
+  private save() { storage.set("layout:" + this.board.def.id, JSON.stringify(this.layout)); }
+
+  private mountedViews(): ViewId[] { return [...this.root.querySelectorAll<HTMLElement>(".sb-area .sb-view")].map((e) => e.dataset.v as ViewId); }
+
+  private shown(id: ViewId, on: boolean) {
+    if (id === "3d") { if (on) this.ensure3d(); else this.view3d?.show(false); }
+    if (id === "wiring" && on) this.drawWiring();
+    if (id === "analyser") { this.host.send({ type: "trace", value: on }); if (on) { this.clearHistory(); this.lastWaves = 0; } }
+  }
+
+  private mount() {
+    const area = $(this.root, ".sb-area"), stash = $(this.root, ".sb-stash");
+    const before = this.mountedViews();
+    area.querySelectorAll(".sb-view").forEach((e) => stash.appendChild(e));
+    area.innerHTML = "";
+    const total = leaves(LAYOUTS[this.layout.layout]);
+    const seen = new Set<ViewId>();
+    for (let k = 0; k < total; k++) {
+      if (seen.has(this.layout.views[k])) { const free = this.views().find((v) => !seen.has(v) && !this.layout.views.slice(0, total).includes(v)); if (free) this.layout.views[k] = free; }
+      seen.add(this.layout.views[k]);
+    }
+    const options = this.views().map((v) => `<option value="${v}">${t(VIEWS.find((x) => x[0] === v)![1])}</option>`).join("");
+    let leaf = 0;
+    const pane = (): HTMLElement => {
+      const k = leaf++;
+      const el = h("section", { class: `sb-pane${k === this.focus ? " sb-focus" : ""}${this.maximised === k ? " sb-max" : ""}`, "data-k": k });
+      el.innerHTML = `<header><select class="sb-select" aria-label="${t("Pane view")}">${options}</select><button class="sb-btn sb-ghost sb-icon-only" data-max title="${this.maximised === k ? t("Restore") : t("Maximise")}">${icon(this.maximised === k ? "restore" : "maximize")}</button></header><div class="sb-pane-body"></div>`;
+      const sel = el.querySelector("select")!;
+      sel.value = this.layout.views[k];
+      sel.onchange = () => this.choose(k, sel.value as ViewId);
+      $(el, "[data-max]").onclick = () => { this.maximised = this.maximised === k ? null : k; this.mount(); };
+      el.addEventListener("pointerdown", () => { if (this.focus !== k) { this.focus = k; area.querySelectorAll(".sb-pane").forEach((p) => p.classList.toggle("sb-focus", Number((p as HTMLElement).dataset.k) === k)); this.markView(); } }, true);
+      const v = this.root.querySelector(`.sb-stash [data-v="${this.layout.views[k]}"]`);
+      if (v) $(el, ".sb-pane-body").appendChild(v);
+      return el;
+    };
+    const branch = (node: Tree, path: string): HTMLElement => {
+      if (typeof node === "number") return pane();
+      const [dir, a, b] = node;
+      const el = h("div", { class: `sb-split sb-${dir}` });
+      const ratio = this.layout.ratios[path] ?? 0.5;
+      const ea = branch(a, path + "0"), eb = branch(b, path + "1");
+      ea.style.flex = `${ratio} 1 0`; eb.style.flex = `${1 - ratio} 1 0`;
+      const div = h("div", { class: "sb-divider", role: "separator", "aria-orientation": dir === "row" ? "vertical" : "horizontal" });
+      div.addEventListener("pointerdown", (e) => {
+        e.preventDefault(); div.setPointerCapture(e.pointerId);
+        const box = el.getBoundingClientRect();
+        const span = dir === "row" ? box.width : box.height, min = Math.min(0.45, (dir === "row" ? 280 : 200) / span);
+        const move = (ev: PointerEvent) => { const q = Math.min(1 - min, Math.max(min, dir === "row" ? (ev.clientX - box.left) / box.width : (ev.clientY - box.top) / box.height)); this.layout.ratios[path] = q; ea.style.flex = `${q} 1 0`; eb.style.flex = `${1 - q} 1 0`; };
+        const end = () => { div.removeEventListener("pointermove", move); div.removeEventListener("pointerup", end); this.save(); };
+        div.addEventListener("pointermove", move); div.addEventListener("pointerup", end);
+      });
+      div.title = t("Double-click for equal sizes");
+      div.addEventListener("dblclick", () => { delete this.layout.ratios[path]; ea.style.flex = "0.5 1 0"; eb.style.flex = "0.5 1 0"; this.save(); });
+      el.append(ea, div, eb);
+      return el;
+    };
+    area.appendChild(branch(LAYOUTS[this.layout.layout], ""));
+    area.classList.toggle("sb-has-max", this.maximised !== null);
+    area.dataset.layout = this.maximised !== null ? "1" : this.layout.layout;
+    const now = this.mountedViews();
+    before.filter((v) => !now.includes(v)).forEach((v) => this.shown(v, false));
+    now.filter((v) => !before.includes(v)).forEach((v) => this.shown(v, true));
+    if (now.includes("3d")) this.view3d?.show(true);
+    $<HTMLSelectElement>(this.root, "[data-act=layout]").value = this.layout.layout;
+    if (this.focus >= total) this.focus = 0;
+    this.markView();
+    this.save();
+  }
+
+  private markView() { this.root.querySelectorAll<HTMLElement>("[data-view]").forEach((b) => b.setAttribute("aria-current", String(b.dataset.view === this.layout.views[this.focus]))); }
+
+  private choose(k: number, id: ViewId) {
+    const total = leaves(LAYOUTS[this.layout.layout]), other = this.layout.views.slice(0, total).indexOf(id);
+    if (other >= 0 && other !== k) this.layout.views[other] = this.layout.views[k];
+    this.layout.views[k] = id;
+    this.focus = k;
+    this.mount();
+  }
+
+  showView(id: ViewId) {
+    const total = leaves(LAYOUTS[this.layout.layout]), k = this.layout.views.slice(0, total).indexOf(id);
+    if (k >= 0) { this.focus = k; this.markView(); } else this.choose(this.focus, id);
+  }
+
+  focusedView(): ViewId { return this.layout.views[this.focus]; }
+
+  private drawWiring() {
+    const box = $(this.root, '[data-v="wiring"]');
+    if (box.dataset.ready || !this.info) return;
+    box.dataset.ready = "1";
+    $(box, "[data-field=diagram]").innerHTML = boardDiagram(this.board.def, this.info.pins);
+    box.querySelectorAll<SVGGElement>(".d-block").forEach((b) => {
+      const open = () => { box.querySelectorAll(".d-block").forEach((o) => o.classList.toggle("active", o === b)); $(box, "[data-field=group]").innerHTML = `<h4>${esc(b.dataset.group)}</h4>` + groupTable(this.board.def, b.dataset.group!, this.info!.pins); };
+      b.addEventListener("click", open);
+      b.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
+    });
+  }
+
+  private buildLibrary(el: HTMLElement) {
+    const def = this.board.def, pins = this.info?.pins ?? {};
+    const items = def.components.map((c) => ({ c, back: false })).concat((def.componentsBack ?? []).map((c) => ({ c, back: true })));
+    const main = items.filter((i) => !i.c.passive).length;
+    const row = ({ c, back }: { c: ComponentDef; back: boolean }, k: number) => {
+      const conn = connectionsOf(def, c.id), used = conn ? conn.filter((r) => pins[r[1]]).length : 0;
+      const cat = def.categories[c.category];
+      return `<tr data-k="${k}" tabindex="0"><td><span class="sb-badge-icon">${icon(cat?.icon ?? "chip")}</span></td><td><b>${esc(c.name)}</b>${back ? ` <span class="sb-tag">${t("bottom")}</span>` : ""}</td><td>${esc(c.passive ? t("Passives") : cat?.label ?? c.category)}</td><td>${conn ? conn.length : ""}</td><td>${used ? `<span class="sb-tag sb-used">${used}</span>` : ""}</td><td>${def.docs?.components?.[c.id] ? `<a href="${esc(def.docs.components[c.id])}" target="_blank" rel="noopener noreferrer">${t("datasheet")}</a>` : ""}</td></tr>`;
+    };
+    el.innerHTML = `<div class="sb-list-head"><div><h2>${t("Board components")}</h2><p>${esc(def.name)} · ${main} ${t("Main").toLowerCase()} · ${items.length - main} ${t("Passives").toLowerCase()}</p></div>
+      <div class="sb-filters"><input class="sb-input" type="search" placeholder="${t("Search name, designator or type")}" data-search aria-label="${t("Search name, designator or type")}">
+      <div class="sb-seg">${["All", "Main", "Passives"].map((f, i) => `<button class="sb-btn" data-filter="${f}" aria-pressed="${i === 0}">${t(f)}</button>`).join("")}</div>
+      <label class="sb-field"><input type="checkbox" data-used> ${t("Used by the project only")}</label></div></div>
+      <table class="sb-table"><thead><tr><th></th><th>${t("Component")}</th><th>${t("Type")}</th><th>${t("FPGA pins")}</th><th>${t("Used")}</th><th>${t("Docs")}</th></tr></thead><tbody>${items.map(row).join("")}</tbody></table>`;
+    let filter = "All";
+    const apply = () => {
+      const q = el.querySelector<HTMLInputElement>("[data-search]")!.value.trim().toLowerCase(), only = el.querySelector<HTMLInputElement>("[data-used]")!.checked;
+      el.querySelectorAll<HTMLTableRowElement>("tbody tr").forEach((tr) => {
+        const { c } = items[Number(tr.dataset.k)];
+        const group = c.passive ? "Passives" : "Main";
+        tr.hidden = !((filter === "All" || filter === group) && (!q || (tr.textContent + " " + c.description).toLowerCase().includes(q)) && (!only || tr.querySelector(".sb-used")));
+      });
+    };
+    el.querySelector("[data-search]")!.addEventListener("input", apply);
+    el.querySelector("[data-used]")!.addEventListener("change", apply);
+    el.querySelectorAll<HTMLElement>("[data-filter]").forEach((b) => { b.onclick = () => { filter = b.dataset.filter!; el.querySelectorAll("[data-filter]").forEach((o) => o.setAttribute("aria-pressed", String(o === b))); apply(); }; });
+    const open = (tr: HTMLTableRowElement) => {
+      const { c, back } = items[Number(tr.dataset.k)];
+      document.dispatchEvent(new CustomEvent("siliconbench:show-simulator"));
+      this.showView(back ? "bottom" : "top");
+      (back ? this.back : this.front)?.highlight(c.rect);
+      this.openCard(c);
+    };
+    el.querySelectorAll<HTMLTableRowElement>("tbody tr").forEach((tr) => {
+      tr.addEventListener("click", (e) => { if (!(e.target as Element).closest("a")) open(tr); });
+      tr.addEventListener("keydown", (e) => { if (e.key === "Enter") open(tr); });
+    });
+  }
+
+  private drawWaves() {
+    const an = this.root.querySelector<HTMLElement>('.sb-area [data-v="analyser"]');
+    const now = performance.now();
+    if (!an || now - this.lastWaves < 66 || !this.frame) return;
+    this.lastWaves = now;
+    const canvas = $<HTMLCanvasElement>(an, "canvas"), ports = this.ports(), hz = this.project.clockHz, end = this.frozen ? this.frozenAt : this.frame.cycles, startT = end - this.windowS * hz;
+    if (!this.frozen) for (const n in this.history) { const hs = this.history[n]; let k = 0; while (k < hs.length - 1 && hs[k + 1][0] < end - this.windowS * hz * 2) k++; if (k) hs.splice(0, k); }
+    const dpr = Math.min(2, devicePixelRatio || 1), W = canvas.clientWidth, L = 26, H = ports.length * L + 24;
+    if (!W) return;
+    canvas.style.height = `${H}px`;
+    if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) { canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr); }
+    const g = canvas.getContext("2d")!;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const cs = getComputedStyle(this.root), col = (n: string, d: string) => cs.getPropertyValue(n).trim() || d;
+    const text = col("--sb-text", "#e6ebf2"), muted = col("--sb-text-3", "#7b889b"), accent = col("--sb-accent", "#5b8cff"), line = col("--sb-border", "#252f3d");
+    g.clearRect(0, 0, W, H);
+    const x0 = 130, span = W - x0 - 10, xOf = (c: number) => x0 + ((c - startT) / (end - startT)) * span;
+    g.font = "11px ui-monospace, Consolas, monospace";
+    g.strokeStyle = line; g.fillStyle = muted; g.lineWidth = 1;
+    for (let k = 0; k <= this.windowS; k++) { const x = xOf(startT + k * hz); g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H - 18); g.stroke(); g.fillText(`${((startT + k * hz) / hz).toFixed(0)} s`, x + 2, H - 6); }
+    ports.forEach((p, k) => {
+      const y = k * L + 4, hs = this.history[p.name] ?? [[0, "0"]];
+      g.fillStyle = text; g.fillText(p.name.length > 16 ? p.name.slice(0, 15) + "…" : p.name, 8, y + 15);
+      g.strokeStyle = p.width === 1 ? accent : text; g.lineWidth = 1.5;
+      const pts = hs.filter((_, i) => i === hs.length - 1 || hs[i + 1][0] >= startT);
+      if (p.width === 1) {
+        g.beginPath();
+        pts.forEach(([c, v], i) => { const xa = Math.max(x0, xOf(c)), xb = i + 1 < pts.length ? xOf(pts[i + 1][0]) : x0 + span, yy = v === "1" ? y + 3 : y + L - 7; if (i === 0) g.moveTo(xa, yy); else g.lineTo(xa, yy); g.lineTo(xb, yy); });
+        g.stroke();
+      } else pts.forEach(([c, v], i) => {
+        const xa = Math.max(x0, xOf(c)), xb = i + 1 < pts.length ? xOf(pts[i + 1][0]) : x0 + span;
+        g.beginPath(); g.moveTo(xa + 2, y + 3); g.lineTo(xb - 2, y + 3); g.lineTo(xb, y + L / 2 - 2); g.lineTo(xb - 2, y + L - 7); g.lineTo(xa + 2, y + L - 7); g.lineTo(xa, y + L / 2 - 2); g.closePath(); g.stroke();
+        const label = BigInt(v).toString(16).toUpperCase();
+        if (xb - xa > label.length * 7 + 8) { g.fillStyle = text; g.fillText(label, xa + 5, y + L / 2 + 2); }
+      });
+    });
+    $(an, "[data-an=table]").innerHTML = ports.map((p) => {
+      const hs = this.history[p.name] ?? [], v = BigInt(this.frame!.ports[p.name] ?? "0");
+      const n = hs.filter(([c]) => c >= startT).length - (hs[0] && hs[0][0] >= startT ? 1 : 0);
+      return `<tr><td><code>${esc(p.name)}</code></td><td>${p.dir === "input" ? "IN" : "OUT"}</td><td>${p.width}</td><td><code>${p.width > 4 ? "0x" + v.toString(16).toUpperCase() : v.toString(2).padStart(p.width, "0")}</code></td><td>${Math.max(0, n)}</td></tr>`;
+    }).join("");
+  }
+
+  toast(message: string) {
+    const el = h("div", { class: "sb-toast", role: "status" });
+    el.textContent = message;
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 3000);
+  }
+
+  async rasterBoard(view: BoardView, scale = 2): Promise<HTMLCanvasElement> {
+    const c = document.createElement("canvas");
+    c.width = view.width * scale; c.height = view.height * scale;
+    const img = new Image();
+    const url = URL.createObjectURL(new Blob([view.serialize()], { type: "image/svg+xml" }));
+    await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = url; });
+    URL.revokeObjectURL(url);
+    const g = c.getContext("2d")!;
+    if (view.side === "back") { g.translate(c.width, 0); g.scale(-1, 1); }
+    g.drawImage(img, 0, 0, c.width, c.height);
+    return c;
+  }
+
+  async exportAs(kind: "png" | "svg" | "components" | "pins" | "layout") {
+    const def = this.board.def, base = (this.project.name || def.id).replace(/[^\w.-]+/g, "_");
+    const csv = (rows: (string | number)[][]) => rows.map((r) => r.map((x) => `"${String(x).replace(/"/g, '""')}"`).join(",")).join("\r\n") + "\r\n";
+    const view = this.focusedView();
+    if (kind === "png") {
+      if (view === "3d" && this.view3d) { download(`${base}_3d.png`, await (await fetch(this.view3d.snapshot())).blob()); return; }
+      if (view === "analyser") { const c = this.root.querySelector<HTMLCanvasElement>(".sb-area .sb-waves"); if (c) c.toBlob((b) => b && download(`${base}_analyser.png`, b)); return; }
+      const v = view === "bottom" && this.back ? this.back : this.front;
+      (await this.rasterBoard(v)).toBlob((b) => b && download(`${base}_${v.side}.png`, b));
+    } else if (kind === "svg") download(`${base}_${view === "bottom" && this.back ? "bottom" : "top"}.svg`, (view === "bottom" && this.back ? this.back : this.front).serialize(), "image/svg+xml");
+    else if (kind === "components") {
+      const items = def.components.map((c) => ({ c, side: "top" })).concat((def.componentsBack ?? []).map((c) => ({ c, side: "bottom" })));
+      download(`${base}_components.csv`, csv([["name", "category", "side", "x", "y", "w", "h", "fpga_pins", "used", "datasheet"], ...items.map(({ c, side }) => { const conn = connectionsOf(def, c.id) ?? []; return [c.name, c.category, side, ...c.rect, conn.length, conn.filter((r) => this.info?.pins[r[1]]).length, def.docs?.components?.[c.id] ?? ""]; })]), "text/csv");
+    } else if (kind === "pins") {
+      const rows: (string | number)[][] = [["group", "signal", "pin", "standard", "shared", "port"]];
+      for (const g in def.wiring?.tables ?? {}) for (const r of def.wiring!.tables[g]) { const u = this.info?.pins[r[1]]; rows.push([g, r[0], r[1], r[2] ?? "", r[3] ?? "", u ? `${u.port}${u.bit === null ? "" : `[${u.bit}]`}` : ""]); }
+      download(`${base}_pins.csv`, csv(rows), "text/csv");
+    } else download(`${base}_layout.json`, JSON.stringify(this.layout, null, 2), "application/json");
+  }
+
+  async capture(on?: boolean) {
+    const active = on ?? !document.body.classList.contains("sb-capturing");
+    document.body.classList.toggle("sb-capturing", active);
+    document.querySelector(".sb-capture-bar")?.remove();
+    if (!active) { this.stopRecording(); return; }
+    const bar = h("div", { class: "sb-capture-bar" });
+    bar.innerHTML = `<button class="sb-btn" data-c="png">${icon("camera")}<span>${t("Save PNG")}</span></button><button class="sb-btn" data-c="rec">${icon("record")}<span>${t("Record video")}</span></button><button class="sb-btn sb-ghost" data-c="exit">${icon("close")}<span>${t("Exit")}</span></button>`;
+    document.body.appendChild(bar);
+    $(bar, '[data-c="png"]').onclick = () => void this.exportAs("png");
+    $(bar, '[data-c="exit"]').onclick = () => void this.capture(false);
+    const rec = $(bar, '[data-c="rec"]');
+    rec.onclick = () => { if (this.recorder) { this.stopRecording(); rec.innerHTML = `${icon("record")}<span>${t("Record video")}</span>`; } else if (this.startRecording()) rec.innerHTML = `${icon("record", "sb-icon sb-rec")}<span>${t("Stop recording")}</span>`; };
+    const esc2 = (e: KeyboardEvent) => { if (e.key === "Escape") { document.removeEventListener("keydown", esc2); void this.capture(false); } };
+    document.addEventListener("keydown", esc2);
+  }
+
+  private recorder: MediaRecorder | null = null;
+  private recordTimer = 0;
+
+  private startRecording(): boolean {
+    if (typeof MediaRecorder === "undefined") { this.toast("MediaRecorder unavailable"); return false; }
+    const view = this.focusedView();
+    let source: HTMLCanvasElement | null = view === "3d" && this.view3d ? this.view3d.canvas : view === "analyser" ? this.root.querySelector<HTMLCanvasElement>(".sb-area .sb-waves") : null;
+    if (!source) {
+      const v = view === "bottom" && this.back ? this.back : this.front;
+      source = document.createElement("canvas");
+      source.width = v.width * 1.5; source.height = v.height * 1.5;
+      const target = source, g = target.getContext("2d")!;
+      const paint = () => void this.rasterBoard(v, 1.5).then((c) => { g.clearRect(0, 0, target.width, target.height); g.drawImage(c, 0, 0); });
+      paint();
+      this.recordTimer = window.setInterval(paint, 120);
+    }
+    const type = MediaRecorder.isTypeSupported("video/webm;codecs=vp9") ? "video/webm;codecs=vp9" : "video/webm";
+    const chunks: Blob[] = [];
+    this.recorder = new MediaRecorder(source.captureStream(30), { mimeType: type });
+    this.recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+    this.recorder.onstop = () => download(`${(this.project.name || "siliconbench").replace(/[^\w.-]+/g, "_")}_${view}.webm`, new Blob(chunks, { type: "video/webm" }));
+    this.recorder.start(500);
+    this.toast(t("Recording"));
+    return true;
+  }
+
+  private stopRecording() {
+    if (this.recordTimer) clearInterval(this.recordTimer);
+    this.recordTimer = 0;
+    this.recorder?.stop();
+    this.recorder = null;
+  }
+
+  onUpdate(f: () => void) { this.listeners.push(f); }
+  onInteract(f: () => void) { this.interactions.push(f); }
+
+  pinLevel(pin: string): number | null {
+    const e = this.host.engine();
+    return e ? e.pinLevel(pin) : this.portBit(pin);
+  }
+
+  redraw() {
+    const e = this.host.engine();
+    if (e) this.apply(e.frame(true));
+    else this.host.send({ type: "frame" });
+  }
+
+  dispose() {
+    this.host.close();
+    this.mini?.close();
+    this.view3d?.show(false);
+    document.removeEventListener("keydown", this.onKeyDown);
+    document.removeEventListener("keyup", this.onKeyUp);
+    this.root.innerHTML = "";
+  }
+}

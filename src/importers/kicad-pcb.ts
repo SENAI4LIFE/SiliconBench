@@ -1,0 +1,207 @@
+import { BOARD_FORMAT, BOARD_FORMAT_VERSION, type BoardDef, type BoardPackage, type ComponentDef } from "../core/board.ts";
+import { child, children, num, parseSExpr, str, type SExpr } from "./sexpr.ts";
+import type { BoardGeometry, Footprint, Importer, Pad, Track } from "./types.ts";
+
+type Pt = [number, number];
+
+const rotate = (x: number, y: number, deg: number): Pt => {
+  if (!deg) return [x, y];
+  const a = (deg * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+  return [x * c + y * s, -x * s + y * c];
+};
+const xy = (e: SExpr[] | undefined): Pt => [num(e, 1), num(e, 2)];
+const layerOf = (e: SExpr[]): string => str(child(e, "layer"), 1) ?? "";
+const arcPoints = (a: Pt, m: Pt, b: Pt, steps = 16): Pt[] => {
+  const d = 2 * (a[0] * (m[1] - b[1]) + m[0] * (b[1] - a[1]) + b[0] * (a[1] - m[1]));
+  if (Math.abs(d) < 1e-12) return [a, b];
+  const sq = (p: Pt) => p[0] * p[0] + p[1] * p[1];
+  const cx = (sq(a) * (m[1] - b[1]) + sq(m) * (b[1] - a[1]) + sq(b) * (a[1] - m[1])) / d;
+  const cy = (sq(a) * (b[0] - m[0]) + sq(m) * (a[0] - b[0]) + sq(b) * (m[0] - a[0])) / d;
+  const r = Math.hypot(a[0] - cx, a[1] - cy);
+  const ang = (p: Pt) => Math.atan2(p[1] - cy, p[0] - cx);
+  const wrap = (t: number) => ((t % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+  const t0 = ang(a), toMid = wrap(ang(m) - t0), toEnd = wrap(ang(b) - t0);
+  const sweep = toMid <= toEnd ? toEnd : toEnd - 2 * Math.PI;
+  const out: Pt[] = [];
+  for (let k = 0; k <= steps; k++) { const t = t0 + (sweep * k) / steps; out.push([cx + r * Math.cos(t), cy + r * Math.sin(t)]); }
+  return out;
+};
+
+function shapePoints(e: SExpr[]): Pt[] | null {
+  const kind = String(e[0]).replace(/^(gr|fp)_/, "");
+  if (kind === "line") return [xy(child(e, "start")), xy(child(e, "end"))];
+  if (kind === "rect") { const [x1, y1] = xy(child(e, "start")), [x2, y2] = xy(child(e, "end")); return [[x1, y1], [x2, y1], [x2, y2], [x1, y2], [x1, y1]]; }
+  if (kind === "circle") {
+    const c = xy(child(e, "center")), p = xy(child(e, "end")), r = Math.hypot(p[0] - c[0], p[1] - c[1]);
+    return Array.from({ length: 33 }, (_, k): Pt => [c[0] + r * Math.cos((k * Math.PI) / 16), c[1] + r * Math.sin((k * Math.PI) / 16)]);
+  }
+  if (kind === "arc") {
+    const mid = child(e, "mid");
+    if (mid) return arcPoints(xy(child(e, "start")), xy(mid), xy(child(e, "end")));
+    const c = xy(child(e, "start")), p = xy(child(e, "end")), sweep = num(child(e, "angle"), 1);
+    const r = Math.hypot(p[0] - c[0], p[1] - c[1]), t0 = Math.atan2(p[1] - c[1], p[0] - c[0]);
+    return Array.from({ length: 17 }, (_, k): Pt => { const t = t0 + ((sweep * Math.PI) / 180) * (k / 16); return [c[0] + r * Math.cos(t), c[1] + r * Math.sin(t)]; });
+  }
+  if (kind === "poly") return (child(e, "pts") ?? []).filter((p): p is SExpr[] => Array.isArray(p) && p[0] === "xy").map(xy);
+  return null;
+}
+
+const bboxOf = (pts: Pt[]): [number, number, number, number] => {
+  if (!pts.length) return [0, 0, 0, 0];
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [x, y] of pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  return [x0, y0, x1 - x0, y1 - y0];
+};
+
+export function parseKicadPcb(text: string): BoardGeometry {
+  const root = parseSExpr(text).find((e) => Array.isArray(e) && e[0] === "kicad_pcb") as SExpr[] | undefined;
+  if (!root) throw new Error("Not a KiCad PCB file: no (kicad_pcb ...) root");
+  const netNames: Record<string, string> = {};
+  for (const n of children(root, "net")) netNames[String(n[1])] = String(n[2] ?? n[1]);
+  const netOf = (e: SExpr[]): string | undefined => {
+    const n = child(e, "net");
+    if (!n) return undefined;
+    if (n.length >= 3) return String(n[2]) || undefined;
+    const k = String(n[1]);
+    return (k in netNames ? netNames[k] : k) || undefined;
+  };
+  const outline: Pt[][] = [];
+  const silk: BoardGeometry["silk"] = [];
+  for (const e of root) {
+    if (!Array.isArray(e) || typeof e[0] !== "string") continue;
+    if (/^gr_(line|rect|circle|arc|poly)$/.test(e[0]) && layerOf(e) === "Edge.Cuts") { const p = shapePoints(e); if (p) outline.push(p); }
+    if (e[0] === "gr_text" && /SilkS$/.test(layerOf(e))) {
+      const at = child(e, "at"), size = child(child(child(e, "effects") ?? [], "font") ?? [], "size");
+      silk.push({ x: num(at, 1), y: num(at, 2), text: String(e[1]), size: num(size, 1, 1), side: layerOf(e).startsWith("B.") ? "back" : "front" });
+    }
+  }
+  const footprints: Footprint[] = [];
+  for (const f of root.filter((e): e is SExpr[] => Array.isArray(e) && (e[0] === "footprint" || e[0] === "module"))) {
+    const at = child(f, "at"), fx = num(at, 1), fy = num(at, 2), frot = num(at, 3);
+    const toBoard = (x: number, y: number): Pt => { const [rx, ry] = rotate(x, y, frot); return [fx + rx, fy + ry]; };
+    const prop = (name: string) => {
+      for (const p of children(f, "property")) if (p[1] === name) return String(p[2] ?? "");
+      for (const t of children(f, "fp_text")) if (t[1] === name.toLowerCase()) return String(t[2] ?? "");
+      return "";
+    };
+    const pads: Pad[] = [];
+    const pts: Pt[] = [];
+    for (const p of children(f, "pad")) {
+      const pa = child(p, "at"), size = child(p, "size");
+      const [x, y] = toBoard(num(pa, 1), num(pa, 2));
+      const pad: Pad = { number: String(p[1]), x, y, width: num(size, 1), height: num(size, 2, num(size, 1)), rotation: num(pa, 3, frot), shape: String(p[3] ?? "rect") };
+      const net = netOf(p);
+      if (net) pad.net = net;
+      pads.push(pad);
+      const r = Math.hypot(pad.width, pad.height) / 2;
+      pts.push([x - r, y - r], [x + r, y + r]);
+    }
+    let body: Pt[] = [];
+    for (const g of f.filter((e): e is SExpr[] => Array.isArray(e) && /^fp_(line|rect|circle|arc|poly)$/.test(String(e[0])))) {
+      if (!/(CrtYd|Fab)$/.test(layerOf(g))) continue;
+      body = body.concat((shapePoints(g) ?? []).map(([x, y]) => toBoard(x, y)));
+    }
+    const layer = str(child(f, "layer"), 1) ?? "F.Cu";
+    footprints.push({
+      reference: prop("Reference"), value: prop("Value"), library: String(f[1] ?? ""),
+      x: fx, y: fy, rotation: frot, side: layer.startsWith("B.") ? "back" : "front", pads,
+      bbox: bboxOf(body.length ? body : pts.length ? pts : [[fx - 0.5, fy - 0.5], [fx + 0.5, fy + 0.5]])
+    });
+  }
+  const tracks: Track[] = [];
+  for (const s of children(root, "segment")) {
+    const [x1, y1] = xy(child(s, "start")), [x2, y2] = xy(child(s, "end"));
+    const t: Track = { x1, y1, x2, y2, width: num(child(s, "width"), 1, 0.2), layer: layerOf(s) };
+    const net = netOf(s);
+    if (net) t.net = net;
+    tracks.push(t);
+  }
+  const all = outline.flat();
+  const bbox = all.length ? bboxOf(all) : bboxOf(footprints.flatMap((f): Pt[] => [[f.bbox[0], f.bbox[1]], [f.bbox[0] + f.bbox[2], f.bbox[1] + f.bbox[3]]]));
+  return {
+    units: "mm",
+    thickness: num(child(child(root, "general") ?? [], "thickness"), 1, 1.6),
+    outline, bbox, footprints, tracks,
+    nets: Object.values(netNames).filter(Boolean),
+    silk
+  };
+}
+
+const CATEGORY: [RegExp, string][] = [[/^(U|IC)\d/, "chip"], [/^(LED|D)\d/, "led"], [/^(SW|S|BTN|KEY)\d/, "switch"], [/^(Y|X)\d/, "clock"], [/^JP\d/, "jumper"], [/^(J|P|CN|CON)\d/, "connector"], [/^(BT|F|PS)\d/, "power"]];
+const ICONS: Record<string, string> = {
+  chip: "M7 7h10v10H7zM9 3v4M12 3v4M15 3v4M9 17v4M12 17v4M15 17v4M3 9h4M3 12h4M3 15h4M17 9h4M17 12h4M17 15h4",
+  passive: "M2 12h5l2-4 3 8 3-8 2 4h5",
+  led: "M9 18h6M10 21h4M12 2a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 2z",
+  switch: "M3 9h18v6H3zM13 9v6M15 11h3v2h-3z",
+  clock: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2",
+  jumper: "M6 8h12v8H6zM9 8V5M15 8V5M9 16v3M15 16v3",
+  connector: "M5 4h14v16H5zM8 7h2v2H8zM14 7h2v2h-2zM8 11h2v2H8zM14 11h2v2h-2zM8 15h2v2H8zM14 15h2v2h-2z",
+  power: "M13 2L4 14h7l-1 8 9-12h-7z"
+};
+const LABELS: Record<string, string> = { chip: "Integrated circuit", passive: "Passive", led: "LED", switch: "Switch", clock: "Clock", jumper: "Jumper", connector: "Connector", power: "Power" };
+const escXml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+
+export function geometryToBoard(g: BoardGeometry, meta: { id: string; name: string; vendor?: string; unitsPerMm?: number }): BoardPackage {
+  const k = meta.unitsPerMm ?? 10, margin = 2;
+  const [bx, by, bw, bh] = g.bbox;
+  const X = (x: number) => +((x - bx + margin) * k).toFixed(2), Y = (y: number) => +((y - by + margin) * k).toFixed(2);
+  const width = Math.ceil((bw + 2 * margin) * k), height = Math.ceil((bh + 2 * margin) * k);
+  const comp = (f: Footprint, i: number): ComponentDef => {
+    const ref = f.reference || `FP${i + 1}`;
+    const category = CATEGORY.find(([re]) => re.test(ref))?.[1] ?? (/^(R|C|L|FB|RN)\d/.test(ref) ? "passive" : "chip");
+    const x = Math.max(0, X(f.bbox[0])), y = Math.max(0, Y(f.bbox[1]));
+    const w = Math.max(1, Math.min(width - x, f.bbox[2] * k)), h = Math.max(1, Math.min(height - y, f.bbox[3] * k));
+    return { id: ref.toLowerCase().replace(/[^a-z0-9]+/g, "_"), name: f.value ? `${ref} ${f.value}` : ref, category, rect: [x, y, +w.toFixed(2), +h.toFixed(2)], description: `${f.library || "Footprint"} with ${f.pads.length} pads, imported from KiCad.`, passive: category === "passive" };
+  };
+  const side = (s: "front" | "back") => {
+    const parts: string[] = [];
+    const flip = s === "back" ? ` transform="translate(${width} 0) scale(-1 1)"` : "";
+    parts.push(`<path class="layer-main" d="${g.outline.map((p) => "M" + p.map(([x, y]) => `${X(x)} ${Y(y)}`).join(" L")).join(" ")}" fill="#1d5e3a" stroke="#0e3320" stroke-width="2"/>`);
+    const cu = s === "front" ? "F.Cu" : "B.Cu";
+    for (const t of g.tracks.filter((t) => t.layer === cu)) parts.push(`<line class="layer-tracks" x1="${X(t.x1)}" y1="${Y(t.y1)}" x2="${X(t.x2)}" y2="${Y(t.y2)}" stroke="#c98b3a" stroke-opacity="0.7" stroke-width="${(t.width * k).toFixed(2)}" stroke-linecap="round"/>`);
+    for (const f of g.footprints.filter((f) => f.side === s)) {
+      const [x, y, w, h] = f.bbox;
+      parts.push(`<rect class="layer-main" x="${X(x)}" y="${Y(y)}" width="${(w * k).toFixed(2)}" height="${(h * k).toFixed(2)}" fill="#202326" fill-opacity="0.55" rx="1"/>`);
+      for (const p of f.pads) {
+        const pw = p.width * k, ph = p.height * k;
+        const shape = p.shape === "circle" ? `<circle cx="${X(p.x)}" cy="${Y(p.y)}" r="${(pw / 2).toFixed(2)}"` : `<rect x="${(X(p.x) - pw / 2).toFixed(2)}" y="${(Y(p.y) - ph / 2).toFixed(2)}" width="${pw.toFixed(2)}" height="${ph.toFixed(2)}" transform="rotate(${-p.rotation} ${X(p.x)} ${Y(p.y)})"${p.shape === "roundrect" || p.shape === "oval" ? ` rx="${(Math.min(pw, ph) / 2).toFixed(2)}"` : ""}`;
+        parts.push(`${shape} class="layer-passive" fill="#d8b25a"/>`);
+      }
+      if (f.reference) parts.push(`<text class="layer-silk" x="${X(f.x)}" y="${Y(f.y)}" font-size="${(1 * k).toFixed(1)}" fill="#f0f0f0" text-anchor="middle" font-family="Arial, Helvetica, sans-serif"${s === "back" ? ` transform="translate(${2 * X(f.x)} 0) scale(-1 1)"` : ""}>${escXml(f.reference)}</text>`);
+    }
+    for (const t of g.silk.filter((t) => t.side === s)) parts.push(`<text class="layer-silk" x="${X(t.x)}" y="${Y(t.y)}" font-size="${(t.size * k).toFixed(1)}" fill="#f0f0f0" text-anchor="middle" font-family="Arial, Helvetica, sans-serif">${escXml(t.text)}</text>`);
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}"><g id="art-${s}"${flip}>${parts.join("")}</g></svg>\n`;
+  };
+  const front = g.footprints.filter((f) => f.side === "front"), back = g.footprints.filter((f) => f.side === "back");
+  const hasBack = back.length > 0 || g.tracks.some((t) => t.layer === "B.Cu") || g.silk.some((t) => t.side === "back");
+  const def: BoardDef = {
+    format: BOARD_FORMAT,
+    formatVersion: BOARD_FORMAT_VERSION,
+    id: meta.id,
+    version: "0.1.0",
+    name: meta.name,
+    vendor: meta.vendor ?? "",
+    units: { width, height, mmPerUnit: 1 / k },
+    pcb: [X(bx), Y(by), +(bw * k).toFixed(2), +(bh * k).toFixed(2)],
+    art: { front: "front.svg", ...(hasBack ? { back: "back.svg" } : {}) },
+    clock: { pin: "", name: "" },
+    inputs: [],
+    outputs: [],
+    categories: Object.fromEntries(Object.keys(ICONS).map((c) => [c, { label: LABELS[c], icon: ICONS[c] }])),
+    components: front.map(comp),
+    componentsBack: back.map((f, i) => comp(f, front.length + i)),
+    model3d: { blocks: front.filter((f) => !/^(R|C|L|FB)\d/.test(f.reference)).map((f) => ({ rect: comp(f, 0).rect, heightMm: /^(J|P|CN|SW)\d/.test(f.reference) ? 6 : 1.2, finish: /^(J|P|CN)\d/.test(f.reference) ? "black" : /^SW\d/.test(f.reference) ? "metal" : "black" })) }
+  };
+  return { def, front: side("front"), ...(hasBack ? { back: side("back") } : {}) };
+}
+
+export const kicadPcbImporter: Importer = {
+  id: "kicad-pcb",
+  label: "KiCad PCB",
+  extensions: [".kicad_pcb"],
+  status: "ready",
+  notes: "Board outline (Edge.Cuts), footprints with pads and nets, tracks and board text. KiCad 5 to 9 files.",
+  async import(file) {
+    return { kind: "board-geometry", geometry: parseKicadPcb(new TextDecoder().decode(file.data)) };
+  }
+};

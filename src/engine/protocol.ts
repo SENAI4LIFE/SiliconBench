@@ -1,0 +1,19 @@
+import type { BoardDef } from "../core/board.ts";
+import type { ProjectPackage } from "../core/project.ts";
+import type { EngineInfo, Frame } from "./engine.ts";
+
+export type Command =
+  | { type: "init"; board: BoardDef; project: ProjectPackage }
+  | { type: "input"; id: string; index: number; value: number }
+  | { type: "running"; value: boolean }
+  | { type: "speed"; value: number }
+  | { type: "power"; value: boolean }
+  | { type: "trace"; value: boolean }
+  | { type: "reset" }
+  | { type: "run"; cycles: number }
+  | { type: "frame" };
+
+export type Reply =
+  | { type: "ready"; info: EngineInfo; frame: Frame }
+  | { type: "frame"; frame: Frame }
+  | { type: "error"; message: string };
