@@ -140,6 +140,7 @@ async function start() {
         <label>${t("Clock (Hz)")}<input class="sb-input" type="number" min="1" value="1000" data-hz></label>
         <label>${t("Top entity (optional)")}<input class="sb-input" type="text" placeholder="${t("from the constraints")}" data-top-entity></label>
       </div>
+      ${embedded ? "" : `<p><button class="sb-btn sb-primary" data-example>${icon("play")}<span>${t("Open the counter example")}</span></button></p>`}
       <p class="sb-note" data-loading hidden><span class="sb-spinner" style="display:inline-block;width:12px;height:12px;margin:0 6px -2px 0"></span>${t("Starting simulation")}</p>
       <div class="sb-error" data-error hidden></div></div>
     <div class="sb-panel"><h3>${icon("chip")}${t("Create a package")}</h3><p class="sb-note">${t("Synthesise the VHDL sources with GHDL and package the netlist, pins and clock:")}</p>
@@ -159,6 +160,12 @@ async function start() {
       if (!v || !c) { error(t("Choose the netlist and its constraints file together.")); return; }
       await open({ format: PROJECT_FORMAT, formatVersion: PROJECT_FORMAT_VERSION, name: v.name.replace(/\.v$/i, ""), board: $<HTMLSelectElement>(welcome, "[data-board]").value, clockHz: Number($<HTMLInputElement>(welcome, "[data-hz]").value) || 1000, top: $<HTMLInputElement>(welcome, "[data-top-entity]").value.trim() || undefined, netlist: await readText(v), constraints: { name: c.name, text: await readText(c) } });
     } catch (e) { error(`${t("Could not load the project:")}\n${e instanceof Error ? e.message : String(e)}`); }
+  };
+  const example = welcome.querySelector<HTMLElement>("[data-example]");
+  if (example) example.onclick = async () => {
+    try { const r = await fetch(`${import.meta.env.BASE_URL}examples/counter/counter.json`); if (!r.ok) throw new Error(String(r.status)); await open(normalizeProject(await r.json())); }
+    catch (e) { error(`${t("Could not load the project:")}
+${e instanceof Error ? e.message : String(e)}`); }
   };
   const drop = $(welcome, "[data-drop]");
   $<HTMLInputElement>(welcome, "[data-file]").onchange = (e) => void files([...((e.target as HTMLInputElement).files ?? [])]);

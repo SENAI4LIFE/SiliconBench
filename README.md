@@ -1,93 +1,226 @@
-<p align="center"><img src="public/icon.svg" width="96" height="96" alt="SiliconBench"></p>
-
 # SiliconBench
 
-SiliconBench runs synthesised FPGA designs on virtual boards, cycle by cycle, in the browser. It is a static web app that can be hosted on GitHub Pages, and it can also produce one self-contained HTML file with a board and a project already loaded.
+Simulator of synthesised FPGA designs on virtual boards, run cycle by cycle in the browser. It has interactive 2D and 3D board views, a logic analyser, component cards with datasheet links, and the board wiring. Board definitions are versioned JSON packages, and the simulation engine runs in a Web Worker. It ships as a static site for GitHub Pages or as one self-contained HTML file with a board and a project preloaded.
 
-## Setup
+![Node.js 22.18+](https://img.shields.io/badge/Node.js-22.18%2B-339933?logo=node.js)
+![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white)
+![Vite](https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white)
+![three.js](https://img.shields.io/badge/3D-three.js-000000?logo=threedotjs)
+![Web Worker](https://img.shields.io/badge/Engine-Web%20Worker-0A66C2)
+![GHDL](https://img.shields.io/badge/Synthesis-GHDL%20%C2%B7%20Yosys-6E4C9E)
+![KiCad](https://img.shields.io/badge/Import-KiCad%20%C2%B7%20glTF-314CB0?logo=kicad&logoColor=white)
+![PWA](https://img.shields.io/badge/PWA-Installable-5A0FC8?logo=pwa)
+![Mobile](https://img.shields.io/badge/Desktop%20%C2%B7%20Tablet%20%C2%B7%20Phone-Responsive-2EA44F)
 
-You need Node.js 22.18 or newer. To package VHDL projects you also need Python 3 and GHDL.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme-assets/screenshots/workbench-dark.png">
+    <img src="docs/readme-assets/screenshots/workbench-light.png" width="800" alt="SiliconBench workbench with the counter example on the Cyclone V GX Starter Kit: the top of the board on the left with switches SW0, SW2, SW4, SW6 and SW7 up, red LEDs mirroring them, green LEDs and the four 7-segment displays showing 01AC; on the right, the project card and the top-level ports with their live binary values.">
+  </picture>
+</p>
+<p align="center">
+  <img src="docs/readme-assets/screenshots/3d-analyser.png" width="800" alt="3D view of the same board under its acrylic cover, with the USB and power cables plugged in, next to the logic analyser showing the transitions of sw, key, ledr, ledg and hex0 to hex3 over five seconds.">
+</p>
+
+## Quick start
+
+**Node.js 22.18+** has to be installed (`node --version` answers when it is):
+
+Windows PowerShell:
+
+```powershell
+winget install --id OpenJS.NodeJS.LTS -e
+```
+
+Linux (Debian, Ubuntu, Raspberry Pi OS):
+
+```bash
+sudo apt update && sudo apt install -y nodejs npm
+```
+
+Get the code and install the dependencies:
+
+```bash
+git clone https://github.com/SENAI4LIFE/SiliconBench.git
+```
+
+```bash
+cd SiliconBench
+```
 
 ```bash
 npm ci
+```
+
+Start the development server:
+
+```bash
 npm run dev
 ```
 
-| Command | Result |
-| --- | --- |
-| `npm run dev` | Development server with hot reload |
-| `npm run typecheck` | TypeScript check |
-| `npm test` | Unit tests (`node --test`, no extra test runner) |
-| `npm run build` | Static site in `dist/`, ready for GitHub Pages |
-| `npm run build:single` | `dist-single/siliconbench.html`, one file with no project loaded |
+It opens at **`http://localhost:5173`**. Click **Open the counter example** to load a design right away, or drop a project package, or drop a netlist (`.v`) together with its constraints (`.qsf`, `.xdc` or `.pcf`).
 
-Package a Quartus project (it reads `VHDL_FILE`, `VHDL_INPUT_VERSION` and `TOP_LEVEL_ENTITY` from the `.qsf`, then synthesises with `ghdl --synth --out=verilog`):
+Build the static site (`dist/`, ready for GitHub Pages) and the single-file page (`dist-single/siliconbench.html`):
 
 ```bash
-python tools/package_project.py path/to/project.qsf -g CLK_HZ=1000 --clock-hz 1000 --board c5g
+npm run build
 ```
-
-Build a single page with that project preloaded:
 
 ```bash
 npm run build:single
-node tools/build-single.mjs --project path/to/siliconbench_project.json --out project.html --title "SiliconBench · Project"
 ```
 
-`--extension snippet.html` adds HTML and scripts that run once the app is ready. `--legacy-api` also exposes the `window.simulador` API that older extensions use, and runs the engine on the main thread so that those calls stay synchronous.
+## Quick access
 
-To check the compiled netlist against a GHDL waveform:
+| I need to… | Go to |
+|---|---|
+| run it locally | [Quick start](#quick-start) |
+| package my VHDL project | [Project packages](#project-packages) |
+| ship one HTML file with my project inside | [Single-file build](#single-file-build) |
+| add a new board | [Board format](#board-format) |
+| import a KiCad PCB or a 3D model | [Importers](#importers) |
+| understand how the simulation works | [Architecture](#architecture) |
+| check a netlist against a GHDL waveform | [Tests and CI](#tests-and-ci) |
 
-```bash
-node tools/equivalence.ts netlist.v simulation.vcd map.json
-```
+## Contents
+
+- [Quick start](#quick-start)
+- [Overview](#overview)
+- [Architecture](#architecture)
+- [Board format](#board-format)
+- [Project packages](#project-packages)
+- [Single-file build](#single-file-build)
+- [Importers](#importers)
+- [Tests and CI](#tests-and-ci)
+- [Folder structure](#folder-structure)
+
+## Overview
+
+- **Simulation.** The synthesised Verilog netlist of the design runs cycle by cycle. Each top-level port is tied to a switch, button, LED or 7-segment display of the board through the pin constraints, exactly as the vendor tools tie them.
+- **Workbench.** Panes dock side by side or stacked (1, 2, 3 or 4) and open at equal sizes. A double-click on a divider makes the split equal again. There are eight views: top, bottom, 3D, wiring, components, electronics, logic analyser and layers. On phones it switches to one pane with a view bar and a bottom toolbar.
+- **Inspection.** The magnifier identifies each part. Its card shows a small 3D model, the connections to the FPGA, the pins used by the project and the official datasheet link. Nets can show their live logic level on the board.
+- **3D.** The board is textured from its own artwork, with component blocks, standoffs, an optional acrylic cover with screws, and cables that are plugged in only while the board is powered.
+- **Interface.** It is English-first, with Portuguese available. It has light and dark themes, keyboard and touch input, and export to PNG, SVG, CSV and JSON. Capture mode records video of a view.
 
 ## Architecture
 
 ```
 src/core/       netlist compiler, constraint readers (.qsf, .xdc, .pcf), board and project formats, loaders
-src/engine/     Engine (inputs, outputs, clock pacing, trace), runner, Web Worker and main-thread host
+src/engine/     Engine (inputs, outputs, clock pacing, trace), runner, Web Worker host with main-thread fallback
 src/importers/  importer plugin interface and importers
-src/ui/         workbench: board views, 3D view, view cube, magnifier, component cards, wiring, analyser, panes
+src/ui/         workbench, board views, 3D view, view cube, magnifier, cards, wiring, analyser, panes, i18n
 public/boards/  board packages, one folder per board, listed in index.json
+public/examples counter example (Verilog netlist, .qsf and project package)
 tools/          project packaging, single-file build, equivalence check
 tests/          node --test suites
 ```
 
-- **Netlist engine.** `core/netlist.ts` parses structural Verilog (GHDL or Yosys output), flattens the hierarchy, orders combinational logic by bit ranges, and generates JavaScript for settle and clock-edge steps. It uses BigInt for signals wider than 32 bits, and it rejects combinational loops, multiple clocks and falling-edge registers.
-- **Engine.** `engine/engine.ts` maps board pins to top-level ports through the constraints. It applies active levels and enables, enforces a minimum press time on momentary inputs, paces cycles to the simulated clock rate, and records port transitions for the logic analyser. `engine/host.ts` runs it in a Web Worker and falls back to the main thread when no worker can be started.
-- **UI.** `ui/workbench.ts` builds dockable panes (1, 2 side by side, 2 stacked, 3 or 4) with eight views: top, bottom, 3D, wiring, components, electronics, logic analyser and layers. Board art is plain SVG. The 3D view (three.js, loaded on demand) textures the PCB from that SVG and adds component blocks, standoffs and the cover.
-- **Importers.** Each importer implements `Importer` from `importers/types.ts`. Working: KiCad PCB (`.kicad_pcb` to board geometry and a draft board package), glTF/GLB models, and Verilog netlists. Planned behind the same interface: KiCad schematic, STEP/VRML (through occt-import-js), Gerber and drill, STL/OBJ, and Yosys JSON.
+- **Netlist engine.** `core/netlist.ts` parses structural Verilog (GHDL or Yosys output, ANSI or not) and flattens the hierarchy. It orders combinational logic by bit ranges and generates JavaScript for the settle and clock-edge steps. Signals wider than 32 bits use BigInt. It rejects combinational loops, multiple clocks and falling-edge registers.
+- **Engine.** `engine/engine.ts` maps board pins to ports through the constraints, applies active levels and display enables, and enforces a minimum press time on momentary inputs. It paces cycles to the simulated clock rate and records port transitions for the logic analyser. `engine/host.ts` runs it in a Web Worker and falls back to the main thread when no worker can start.
+- **UI.** Board art is plain SVG, sanitised on load. The 3D view loads three.js on demand and lowers its resolution, shadow and texture sizes on low-end devices.
 
 ## Board format
 
-A board package is a folder in `public/boards/<id>/` with `board.json` and its SVG art. `public/boards/index.json` lists the folders. A package can also be passed around as one JSON object, `{ "def": …, "front": "<svg…>", "back": "<svg…>" }`, which is what the importer downloads and what the single-file build embeds.
+A board package is a folder in `public/boards/<id>/` with `board.json` and its SVG art. `public/boards/index.json` lists the folders. A package can also travel as one JSON object, `{ "def": …, "front": "<svg…>", "back": "<svg…>" }`. That is what the importer downloads and what the single-file build embeds.
 
 `board.json` (`format: "siliconbench-board"`, `formatVersion: 1`, semver `version`):
 
 | Field | Content |
-| --- | --- |
+|---|---|
 | `id`, `name`, `vendor`, `device` | Identity; `id` is lowercase letters, digits and dashes |
 | `units` | Drawing size (`width`, `height`) and `mmPerUnit` |
-| `pcb` | PCB outline rectangle `[x, y, w, h]` in drawing units |
+| `pcb` | PCB rectangle `[x, y, w, h]` in drawing units |
 | `art` | `front` and optional `back` SVG file names |
 | `clock` | Board clock `pin` and signal `name` |
 | `inputs` | `id`, `mode` (`toggle` or `momentary`), `pins` with `active` level (or `count` for board-only switches), `label`, `labels`, `keys`, `side`, `initial` |
-| `outputs` | `id`, `kind` (`led` or `segments`), `active` level, `pins` or `groups`, `label`, and `enable` (group index to `[inputId, index]`) |
+| `outputs` | `id`, `kind` (`led` or `segments`), `active` level, `pins` or `groups`, `label`, `enable` (group index to `[inputId, index]`) |
 | `categories` | Component categories with a label and an SVG icon path |
-| `components`, `componentsBack` | `id`, `name`, `category`, `rect`, `description`, optional `shape` (3D card model), `heightMm`, `passive` |
-| `docs` | Board manual, schematic source and per-component datasheet links; links only, nothing bundled |
-| `model3d` | `blocks` (`rect`, `heightMm`, `finish`), `standoffs`, and `cover` (`outline` polygon, `heightMm`, `thicknessMm`, `standoffs`, `holeRadius`) |
+| `components`, `componentsBack` | `id`, `name`, `category`, `rect`, `description`, optional `shape` (card 3D model), `heightMm`, `passive` |
+| `docs` | Manual, schematic source and per-component datasheet links; links only, nothing bundled |
+| `model3d` | `blocks` (`rect`, `heightMm`, `finish`), `standoffs`, `cover` (`outline`, `heightMm`, `thicknessMm`, `standoffs`, `holeRadius`), `cables` (`kind`, `at`, `dir`, `heightMm`, `color`) |
 | `wiring` | Pin `tables` per group (`[signal, pin, standard, shared]`), component `groups`, diagram `blocks` and `notes` |
 | `pads` | Pin to pad position, used for nets with live logic levels |
 | `licence` | Where the data and the art come from |
 
-The art is static SVG. The workbench drives it through three kinds of attributes:
+The workbench drives the static SVG art through attributes:
 
-- `data-io="<id>:<i>:<j>"` together with `data-on` and `data-off`, which are JSON maps of the attributes to set in each state (`null` removes an attribute). The keys are `power:0:0`, `<led>:<k>:0`, `<segments>:<group>:<segment>` and `<input>:<k>:0`.
-- `data-touch="<input>:<k>"` on the clickable area of each input.
-- The classes `layer-main`, `layer-passive` and `layer-silk`, which the layers view toggles.
+- `data-io="<id>:<i>:<j>"`, together with `data-on` and `data-off`, which are JSON maps of the attributes to set in each state (`null` removes an attribute). The keys are `power:0:0`, `<led>:<k>:0`, `<segments>:<group>:<segment>` and `<input>:<k>:0`.
+- `data-touch="<input>:<k>"` marks the clickable area of each input.
+- The classes `layer-main`, `layer-passive` and `layer-silk` are toggled from the layers view.
 
-The art is sanitised on load: scripts, event handlers and external references are removed. `npm test` validates every board in the index. It checks the schema, unique pins, that components fit on the board, that every input and output state is in the art, that pads and cover standoffs are placed correctly, and that passive footprints do not overlap.
+`npm test` validates every board in the index. It checks the schema, unique pins, that components fit on the board, that every input and output state exists in the art, that pads and cover standoffs are inside the board, and that passive footprints do not overlap.
 
-Project packages (`format: "siliconbench-project"`) carry `name`, `board`, `top`, `clockHz`, the netlist, the constraints file (`name` and `text`), and optional `details`, `roles` and `roleLabel`. Packages written by the earlier Simulador C5G tools are converted when they are loaded.
+## Project packages
+
+`tools/package_project.py` reads `VHDL_FILE`, `VHDL_INPUT_VERSION` and `TOP_LEVEL_ENTITY` from a Quartus `.qsf`, synthesises with `ghdl --synth --out=verilog` and writes a package. It needs Python 3 and GHDL (`--ghdl` or the `GHDL` variable):
+
+```bash
+python tools/package_project.py path/to/project.qsf -g CLK_HZ=1000 --clock-hz 1000 --board c5g
+```
+
+A browser runs a few million cycles per second, well below a 50 MHz board clock. Synthesise with reduced timing generics and pass the same rate to `--clock-hz`, so that times on screen match the real board.
+
+A package (`format: "siliconbench-project"`) carries `name`, `board`, `top`, `clockHz`, the netlist, the constraints file (`name` and `text`), and optional `details`, `roles` and `roleLabel`. Packages from the earlier Simulador C5G tools are converted when they load.
+
+## Single-file build
+
+```bash
+npm run build:single
+```
+
+```bash
+node tools/build-single.mjs --project path/to/siliconbench_project.json --out project.html --title "SiliconBench · Project"
+```
+
+The page embeds the board, the project and the app, all compressed, and opens from disk with no server. `--extension snippet.html` adds HTML and scripts that run once the app is ready; they can use `window.siliconbench` and `window.SiliconBenchI18n.add(lang, strings)`. `--legacy-api` exposes the `window.simulador` API of older extensions and runs the engine on the main thread, so that those calls stay synchronous. `package_project.py --html out.html` runs the same build in one step.
+
+## Importers
+
+Each importer implements `Importer` from `src/importers/types.ts` and appears in the **Import** tab.
+
+| Format | Status |
+|---|---|
+| KiCad PCB (`.kicad_pcb`): outline, footprints, pads, nets, tracks and text, turned into a draft board package | ready |
+| glTF / GLB models, with the bounding box and a 3D preview | ready |
+| Verilog netlists (GHDL or Yosys) | ready |
+| KiCad schematic, STEP / VRML (occt-import-js), Gerber and drill, STL / OBJ, Yosys JSON | planned |
+
+## Tests and CI
+
+```bash
+npm run typecheck
+```
+
+```bash
+npm test
+```
+
+The tests cover the netlist compiler, the constraint readers, the engine and runner, every board package, the importers and the counter example. To compare the compiled netlist with a GHDL waveform, cycle by cycle:
+
+```bash
+node tools/equivalence.ts netlist.v simulation.vcd map.json
+```
+
+GitHub Actions (`.github/workflows/ci.yml`) runs the type check, the tests and both builds on every push and pull request. On a push to `main` it deploys `dist/` to GitHub Pages.
+
+## Folder structure
+
+```
+SiliconBench/
+├── index.html              app entry
+├── public/
+│   ├── boards/             board packages (c5g) and index.json
+│   ├── examples/counter/   example netlist, constraints and package
+│   ├── icons/              PWA and desktop icons
+│   ├── icon.svg            app icon
+│   └── manifest.webmanifest
+├── src/
+│   ├── core/               netlist, constraints, board and project formats, loader
+│   ├── engine/             engine, runner, worker host
+│   ├── importers/          KiCad PCB, glTF, Verilog and planned importers
+│   ├── ui/                 workbench and views
+│   └── main.ts             app shell
+├── tools/                  package_project.py, build-single.mjs, equivalence.ts
+├── tests/                  node --test suites
+└── docs/readme-assets/     README screenshots
+```

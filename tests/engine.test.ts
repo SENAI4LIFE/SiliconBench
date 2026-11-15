@@ -116,3 +116,15 @@ test("legacy project packages are normalised", () => {
   assert.throws(() => normalizeProject({ hello: 1 }));
   assert.equal(normalizeProject({ ...project, clockHz: 1e309 }).clockHz, 1000);
 });
+
+test("bundled counter example runs on the C5G board", () => {
+  const p = normalizeProject(JSON.parse(readFileSync(join(import.meta.dirname, "..", "public", "examples", "counter", "counter.json"), "utf8")));
+  const e = new Engine(board, p);
+  assert.deepEqual(e.info.warnings, []);
+  e.setInput("sw", 0, 1);
+  assert.equal(e.lit()["ledr:0:0"], true);
+  e.run(2000);
+  assert.equal(e.sim.signal("count"), 4);
+  assert.equal(e.lit()["hex:0:0"], false);
+  assert.equal(e.lit()["hex:0:1"], true);
+});

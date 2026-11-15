@@ -321,7 +321,8 @@ body.sb-capturing .sb-pane { border-radius: 0; }
   .sb-topbar { padding: 0 8px; gap: 6px; }
   .sb-brand b { display: none; }
   .sb-brand { flex: none; }
-  .sb-tabs { flex: 1 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; margin-left: 0; }
+  .sb-topbar { flex-wrap: wrap; height: auto; padding-top: 6px; row-gap: 4px; }
+  .sb-tabs { order: 3; flex: 1 0 100%; min-width: 0; overflow-x: auto; scrollbar-width: none; margin-left: 0; justify-content: space-between; padding-bottom: 4px; }
   .sb-tabs button { flex: none; }
   .sb-tabs button span, .sb-topbar .sb-tool span, .sb-brand .sb-sep, .sb-brand [data-subtitle] { display: none; }
   .sb-topbar .sb-tools { flex: none; }
@@ -334,7 +335,7 @@ body.sb-capturing .sb-pane { border-radius: 0; }
   .sb-viewbar { margin: 0 0 8px; }
   .sb-viewbar span { display: none; }
   .sb-viewbar button { flex: 1 0 auto; justify-content: center; }
-  .sb-area, .sb-area[data-layout] { height: calc(100dvh - 52px - 60px - 72px - 16px); min-height: 360px; }
+  .sb-area, .sb-area[data-layout] { height: calc(100dvh - 104px - 60px - 72px - 16px); min-height: 340px; }
   .sb-pane { min-width: 0; min-height: 0; }
   .sb-pane > header .sb-btn[data-max] { display: none; }
   .sb-card { left: 8px; right: 8px; top: auto; bottom: calc(68px + env(safe-area-inset-bottom)); width: auto; max-height: 72dvh; }
