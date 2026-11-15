@@ -99,6 +99,54 @@ export class BoardView {
     return { x: p.x, y: p.y };
   }
 
+  private base: [number, number, number, number] | null = null;
+
+  enablePanZoom(blocked: () => boolean) {
+    const svgEl = this.svg;
+    const vb = () => (svgEl.getAttribute("viewBox") ?? "0 0 1 1").split(/\s+/).map(Number) as [number, number, number, number];
+    this.base = vb();
+    const [bx, by, bw, bh] = this.base;
+    const set = (x: number, y: number, w: number) => {
+      const z = Math.min(1, Math.max(0.12, w / bw)), nw = bw * z, nh = bh * z;
+      const nx = Math.min(bx + bw - nw, Math.max(bx, x)), ny = Math.min(by + bh - nh, Math.max(by, y));
+      svgEl.setAttribute("viewBox", `${nx} ${ny} ${nw} ${nh}`);
+      svgEl.classList.toggle("sb-zoomed", z < 0.999);
+    };
+    const zoomAt = (clientX: number, clientY: number, factor: number) => {
+      const [x, y, w, hh] = vb(), p = this.toBoard(clientX, clientY);
+      const nw = Math.min(bw, Math.max(bw * 0.12, w * factor)), k = nw / w;
+      set(p.x - (p.x - x) * k, p.y - (p.y - y) * k, nw);
+      void hh;
+    };
+    svgEl.addEventListener("wheel", (e) => { if (!e.ctrlKey && !e.metaKey && !svgEl.classList.contains("sb-zoomed")) return; e.preventDefault(); zoomAt(e.clientX, e.clientY, e.deltaY > 0 ? 1.15 : 0.87); }, { passive: false });
+    svgEl.addEventListener("dblclick", (e) => { if ((e.target as Element).closest(".touch")) return; set(bx, by, bw); });
+    const pts = new Map<number, { x: number; y: number }>();
+    let pinch: { d: number; w: number } | null = null, pan: { x: number; y: number; vb: [number, number, number, number] } | null = null;
+    svgEl.addEventListener("pointerdown", (e) => {
+      if ((e.target as Element).closest(".touch") || blocked()) return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), w: vb()[2] }; pan = null; }
+      else if (pts.size === 1 && svgEl.classList.contains("sb-zoomed")) { pan = { x: e.clientX, y: e.clientY, vb: vb() }; try { svgEl.setPointerCapture(e.pointerId); } catch { /* capture unsupported */ } }
+    });
+    svgEl.addEventListener("pointermove", (e) => {
+      if (!pts.has(e.pointerId)) return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pinch && pts.size === 2) {
+        const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+        if (d > 0) { const [x, y, w] = vb(); const nw = Math.min(bw, Math.max(bw * 0.12, pinch.w * (pinch.d / d))); const p = this.toBoard((a.x + b.x) / 2, (a.y + b.y) / 2); set(p.x - (p.x - x) * (nw / w), p.y - (p.y - y) * (nw / w), nw); }
+      } else if (pan) {
+        const r = svgEl.getBoundingClientRect(), s = pan.vb[2] / r.width;
+        const dx = (e.clientX - pan.x) * s * (this.side === "back" ? -1 : 1), dy = (e.clientY - pan.y) * s;
+        set(pan.vb[0] - dx, pan.vb[1] - dy, pan.vb[2]);
+      }
+    });
+    const end = (e: PointerEvent) => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (!pts.size) pan = null; };
+    svgEl.addEventListener("pointerup", end);
+    svgEl.addEventListener("pointercancel", end);
+  }
+
+  resetZoom() { if (this.base) { this.svg.setAttribute("viewBox", this.base.join(" ")); this.svg.classList.remove("sb-zoomed"); } }
+
   setLayer(cls: string, visible: boolean) {
     for (const e of this.svg.querySelectorAll(`.${cls}`)) { if (visible) e.removeAttribute("display"); else e.setAttribute("display", "none"); }
   }

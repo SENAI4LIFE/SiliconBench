@@ -143,7 +143,7 @@ a:hover { text-decoration: underline; }
 .sb-row > .sb-divider::after { width: 2px; height: 32px; }
 .sb-col > .sb-divider::after { height: 2px; width: 32px; }
 .sb-divider:hover::after { opacity: 1; }
-.sb-pane { display: flex; flex-direction: column; min-width: 260px; min-height: 200px; background: var(--sb-surface); border: 1px solid var(--sb-border); border-radius: var(--sb-radius-l); box-shadow: var(--sb-shadow-1); overflow: hidden; transition: border-color var(--sb-dur); }
+.sb-pane { display: flex; flex-direction: column; min-width: min(260px, 45%); min-height: min(200px, 45%); background: var(--sb-surface); border: 1px solid var(--sb-border); border-radius: var(--sb-radius-l); box-shadow: var(--sb-shadow-1); overflow: hidden; transition: border-color var(--sb-dur); }
 .sb-pane.sb-focus { border-color: color-mix(in srgb, var(--sb-accent) 55%, var(--sb-border)); }
 .sb-pane > header { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 6px 0 10px; border-bottom: 1px solid var(--sb-border); background: var(--sb-surface-2); }
 .sb-pane > header select { border: 0; background: transparent; font-weight: 600; padding-left: 0; }
@@ -308,12 +308,42 @@ body.sb-capturing .sb-pane { border-radius: 0; }
 .sb-rec { color: var(--sb-danger); }
 .sb-toast { position: fixed; z-index: 80; left: 50%; bottom: 24px; transform: translateX(-50%); padding: 10px 14px; color: #fff; background: #111827; border-radius: var(--sb-radius-m); box-shadow: var(--sb-shadow-3); animation: sb-pop var(--sb-dur) var(--sb-ease); }
 
+.sb-board, .sb-board .touch, .sb-3d > canvas { touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; }
+.sb-board.sb-zoomed { cursor: grab; }
+@media (pointer: coarse) {
+  .sb-btn, .sb-select, .sb-input, .sb-viewbar button, .sb-tabs button, .sb-topbar .sb-tool, .sb-menu [role="menuitem"] { min-height: 44px; }
+  .sb-btn.sb-icon-only { width: 44px; }
+  .sb-cube { width: 96px; height: 96px; }
+  .sb-cube-iso { height: 30px; }
+}
 @media (max-width: 760px) {
+  .sb-main { padding: 8px 8px calc(72px + env(safe-area-inset-bottom)); }
+  .sb-topbar { padding: 0 8px; gap: 6px; }
+  .sb-brand b { display: none; }
+  .sb-brand { flex: none; }
+  .sb-tabs { flex: 1 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; margin-left: 0; }
+  .sb-tabs button { flex: none; }
+  .sb-tabs button span, .sb-topbar .sb-tool span, .sb-brand .sb-sep, .sb-brand [data-subtitle] { display: none; }
+  .sb-topbar .sb-tools { flex: none; }
+  .sb-topbar .sb-tools .sb-tool[data-top="capture"] { display: none; }
+  .sb-toolbar { position: fixed; z-index: 40; left: 0; right: 0; bottom: 0; flex-wrap: nowrap; overflow-x: auto; border-radius: 0; border-width: 1px 0 0; padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); box-shadow: var(--sb-shadow-3); scrollbar-width: none; }
+  .sb-toolbar .sb-group { flex: none; }
+  .sb-toolbar .sb-btn span, .sb-toolbar .sb-field > :not(select), .sb-toolbar [data-act="layout"], .sb-toolbar .sb-field:has([data-act="layout"]), .sb-toolbar [data-act="default-layout"] { display: none; }
+  .sb-status { margin-left: 4px; }
+  .sb-status [data-field="time"] { display: none; }
+  .sb-viewbar { margin: 0 0 8px; }
   .sb-viewbar span { display: none; }
-  .sb-area { height: auto; }
-  .sb-area > * { height: auto; }
-  .sb-split { flex-direction: column !important; }
-  .sb-divider { display: none; }
-  .sb-pane { min-height: 380px; margin-bottom: 8px; }
+  .sb-viewbar button { flex: 1 0 auto; justify-content: center; }
+  .sb-area, .sb-area[data-layout] { height: calc(100dvh - 52px - 60px - 72px - 16px); min-height: 360px; }
+  .sb-pane { min-width: 0; min-height: 0; }
+  .sb-pane > header .sb-btn[data-max] { display: none; }
+  .sb-card { left: 8px; right: 8px; top: auto; bottom: calc(68px + env(safe-area-inset-bottom)); width: auto; max-height: 72dvh; }
+  .sb-loupe { width: min(320px, calc(100vw - 16px)); }
+  .sb-welcome { margin: 8px auto; }
+  .sb-hero h1 { font-size: 22px; }
+  .sb-filters .sb-input { width: 100%; }
+  .sb-cards { grid-template-columns: 1fr; }
+  .sb-table { font-size: var(--sb-text-xs); }
+  .sb-doc { padding: var(--sb-space-4); }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

@@ -47,15 +47,17 @@ export class View3D {
     const W = def.units.width, H = def.units.height, MM = def.units.mmPerUnit;
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
 
-    renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1));
-    renderer.shadowMap.enabled = true;
+    const nav = navigator as Navigator & { deviceMemory?: number };
+    const lowEnd = matchMedia("(pointer: coarse)").matches || (nav.deviceMemory ?? 8) <= 4 || (nav.hardwareConcurrency ?? 8) <= 4;
+    renderer.setPixelRatio(Math.min(lowEnd ? 1.5 : 2, devicePixelRatio || 1));
+    renderer.shadowMap.enabled = !lowEnd || (nav.deviceMemory ?? 8) > 2;
     renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.canvas = renderer.domElement;
     host.appendChild(this.canvas);
     const hint = document.createElement("div");
     hint.className = "sb-hint";
-    hint.textContent = t("Drag to orbit · wheel to zoom · click switches and buttons");
+    hint.textContent = matchMedia("(pointer: coarse)").matches ? t("Drag to orbit · pinch to zoom · tap switches and buttons") : t("Drag to orbit · wheel to zoom · click switches and buttons");
     host.appendChild(hint);
 
     const scene = new THREE.Scene();
@@ -66,7 +68,7 @@ export class View3D {
     sun.castShadow = true;
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = 0.02;
-    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.mapSize.set(lowEnd ? 1024 : 2048, lowEnd ? 1024 : 2048);
     Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: 1, far: 40 });
     scene.add(sun);
     const under = new THREE.DirectionalLight(0xdfe8ff, 2.2);
@@ -75,7 +77,8 @@ export class View3D {
 
     const layer = (): LayerTexture => {
       const canvas = document.createElement("canvas");
-      canvas.width = 2400; canvas.height = Math.round((2400 * H) / W);
+      const tw = lowEnd ? 1600 : 2400;
+      canvas.width = tw; canvas.height = Math.round((tw * H) / W);
       const texture = new THREE.CanvasTexture(canvas);
       texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
       texture.colorSpace = THREE.SRGBColorSpace;
@@ -268,7 +271,11 @@ export class View3D {
     };
     let drag: { x: number; y: number; orbit: Orbit; point: BoardPoint | null } | null = null;
     let held: Touch | null = null;
+    const fingers = new Map<number, { x: number; y: number }>();
+    let pinch: { d: number; r: number } | null = null;
     this.canvas.addEventListener("pointerdown", (e) => {
+      fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (fingers.size === 2) { const [a, b] = [...fingers.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), r: this.radius }; drag = null; if (held) { opt.press(held, false); held = null; } return; }
       const p = pick(e);
       const tch = p && !opt.magnifier() ? touchAt(p) : undefined;
       this.canvas.setPointerCapture(e.pointerId);
@@ -280,6 +287,8 @@ export class View3D {
       this.canvas.style.cursor = "grabbing";
     });
     const release = (e: PointerEvent) => {
+      fingers.delete(e.pointerId);
+      if (fingers.size < 2) pinch = null;
       if (drag && opt.magnifier() && drag.point && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) opt.pick(drag.point);
       if (held) opt.press(held, false);
       held = null; drag = null; this.canvas.style.cursor = "";
@@ -287,6 +296,12 @@ export class View3D {
     this.canvas.addEventListener("pointerup", release);
     this.canvas.addEventListener("pointercancel", release);
     this.canvas.addEventListener("pointermove", (e) => {
+      if (fingers.has(e.pointerId)) fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pinch && fingers.size === 2) {
+        const [a, b] = [...fingers.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+        if (d > 0) { zoomed = true; this.radius = Math.min(40, Math.max(4, pinch.r * (pinch.d / d))); position(); }
+        return;
+      }
       if (drag) {
         this.orbit = [drag.orbit[0] - (e.clientX - drag.x) * 0.008, Math.min(Math.PI - 0.08, Math.max(0.08, drag.orbit[1] - (e.clientY - drag.y) * 0.006))];
         position();

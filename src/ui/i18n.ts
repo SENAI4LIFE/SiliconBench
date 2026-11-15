@@ -40,7 +40,7 @@ const PT: Record<string, string> = {
   "Show": "Mostrar", "in the focused pane": "no painel em foco", "Maximise": "Maximizar", "Restore": "Restaurar", "Pane view": "Vista do painel", "Views": "Vistas",
   "Reconstructed": "Reconstruído", "Open the official schematic (PDF)": "Abrir o esquemático oficial (PDF)", "Official schematic": "Esquemático oficial", "local file, not uploaded": "arquivo local, não enviado",
   "The official schematic is not bundled. Open your own copy to view it here; it stays on this device.": "O esquemático oficial não vem incluído. Abra a sua cópia para vê-la aqui; ela fica neste dispositivo.",
-  "Double-click for equal sizes": "Clique duas vezes para tamanhos iguais", "Copied": "Copiado", "Saved": "Salvo", "Recording": "Gravando"
+  "Drag to orbit · pinch to zoom · tap switches and buttons": "Arraste para girar · pinça para aproximar · toque nas chaves e botões", "Double-click for equal sizes": "Clique duas vezes para tamanhos iguais", "Copied": "Copiado", "Saved": "Salvo", "Recording": "Gravando"
 };
 
 let lang: Lang = storage.get("lang") === "pt" ? "pt" : "en";

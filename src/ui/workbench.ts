@@ -88,6 +88,7 @@ export class Workbench {
     this.host.send({ type: "init", board: def, project });
     this.wireControls();
     this.wireBoards();
+    this.phone.addEventListener("change", () => { if (this.info) this.mount(); });
     this.onKeyDown = (e) => this.key(e, true);
     this.onKeyUp = (e) => this.key(e, false);
     document.addEventListener("keydown", this.onKeyDown);
@@ -366,6 +367,9 @@ export class Workbench {
       }
       v.svg.addEventListener("pointermove", (e) => { if (this.magnifier) { const p = v.toBoard(e.clientX, e.clientY); this.showLoupe({ ...p, back: v.side === "back" }, e.clientX, e.clientY); } });
       v.svg.addEventListener("pointerleave", () => { $(this.root, ".sb-loupe").hidden = true; });
+      v.svg.addEventListener("pointerdown", (e) => { if (this.magnifier && e.pointerType !== "mouse") { const p = v.toBoard(e.clientX, e.clientY); this.showLoupe({ ...p, back: v.side === "back" }, e.clientX, e.clientY); } });
+      v.svg.addEventListener("contextmenu", (e) => e.preventDefault());
+      v.enablePanZoom(() => this.magnifier);
       v.svg.addEventListener("click", (e) => { if (!this.magnifier) return; const p = v.toBoard(e.clientX, e.clientY); this.openCard(this.componentAt({ ...p, back: v.side === "back" })); });
     }
   }
@@ -496,12 +500,16 @@ export class Workbench {
     if (id === "analyser") { this.host.send({ type: "trace", value: on }); if (on) { this.clearHistory(); this.lastWaves = 0; } }
   }
 
+  private readonly phone = matchMedia("(max-width: 760px)");
+
+  private activeLayout(): string { return this.phone.matches ? "1" : this.layout.layout; }
+
   private mount() {
     const area = $(this.root, ".sb-area"), stash = $(this.root, ".sb-stash");
     const before = this.mountedViews();
     area.querySelectorAll(".sb-view").forEach((e) => stash.appendChild(e));
     area.innerHTML = "";
-    const total = leaves(LAYOUTS[this.layout.layout]);
+    const total = leaves(LAYOUTS[this.activeLayout()]);
     const seen = new Set<ViewId>();
     for (let k = 0; k < total; k++) {
       if (seen.has(this.layout.views[k])) { const free = this.views().find((v) => !seen.has(v) && !this.layout.views.slice(0, total).includes(v)); if (free) this.layout.views[k] = free; }
@@ -543,9 +551,9 @@ export class Workbench {
       el.append(ea, div, eb);
       return el;
     };
-    area.appendChild(branch(LAYOUTS[this.layout.layout], ""));
+    area.appendChild(branch(LAYOUTS[this.activeLayout()], ""));
     area.classList.toggle("sb-has-max", this.maximised !== null);
-    area.dataset.layout = this.maximised !== null ? "1" : this.layout.layout;
+    area.dataset.layout = this.maximised !== null ? "1" : this.activeLayout();
     const now = this.mountedViews();
     before.filter((v) => !now.includes(v)).forEach((v) => this.shown(v, false));
     now.filter((v) => !before.includes(v)).forEach((v) => this.shown(v, true));
@@ -559,7 +567,7 @@ export class Workbench {
   private markView() { this.root.querySelectorAll<HTMLElement>("[data-view]").forEach((b) => b.setAttribute("aria-current", String(b.dataset.view === this.layout.views[this.focus]))); }
 
   private choose(k: number, id: ViewId) {
-    const total = leaves(LAYOUTS[this.layout.layout]), other = this.layout.views.slice(0, total).indexOf(id);
+    const total = leaves(LAYOUTS[this.activeLayout()]), other = this.layout.views.slice(0, total).indexOf(id);
     if (other >= 0 && other !== k) this.layout.views[other] = this.layout.views[k];
     this.layout.views[k] = id;
     this.focus = k;
@@ -567,7 +575,7 @@ export class Workbench {
   }
 
   showView(id: ViewId) {
-    const total = leaves(LAYOUTS[this.layout.layout]), k = this.layout.views.slice(0, total).indexOf(id);
+    const total = leaves(LAYOUTS[this.activeLayout()]), k = this.layout.views.slice(0, total).indexOf(id);
     if (k >= 0) { this.focus = k; this.markView(); } else this.choose(this.focus, id);
   }
 
