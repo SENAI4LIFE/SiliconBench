@@ -193,6 +193,7 @@ export class Workbench {
     if (this.frame && f.cycles < this.frame.cycles && !this.frozen) for (const x of this.ports()) this.history[x.name] = [[f.cycles, f.ports[x.name] ?? "0"]];
     if (f.trace && !this.frozen) for (const n in f.trace) { const h = this.history[n]; if (!h) continue; for (const e of f.trace[n]) if (h[h.length - 1][1] !== e[1]) h.push(e); }
     this.frame = f;
+    this.view3d?.setPowered(f.powered);
     const tb = this.root.querySelector(".sb-toolbar")!;
     tb.classList.toggle("sb-paused", !f.running);
     tb.classList.toggle("sb-off", !f.powered);
@@ -470,6 +471,7 @@ export class Workbench {
       });
       this.view3d.setBlocks(this.layout.layers["layer-main"] !== false);
       this.view3d.setCover(this.layout.layers["layer-cover"] !== false);
+      this.view3d.setPowered(this.frame?.powered ?? true);
       this.view3d.show(this.mountedViews().includes("3d"));
     }).catch(() => { box.innerHTML = `<div class="sb-loading">${t("The 3D library could not be loaded.")}</div>`; this.loading3d = null; });
   }

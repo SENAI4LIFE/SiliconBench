@@ -88,6 +88,10 @@ async function start() {
   try { embedded = await readEmbedded(); } catch (e) { console.error(e); }
   const app = shell(embedded);
   const welcome = $(app, "[data-welcome]"), mount = $(app, "[data-app]");
+  const boot = h("div", { class: "sb-loading sb-boot" }, `<div><div class="sb-spinner"></div>${t("Starting simulation")}</div>`);
+  boot.hidden = !embedded?.project;
+  welcome.hidden = !!embedded?.project;
+  welcome.before(boot);
   let bench: Workbench | null = null;
   let index: BoardIndexEntry[] = [];
   const boards = new Map<string, BoardPackage>();
@@ -110,15 +114,20 @@ async function start() {
     try {
       const board = await boardFor(project.board);
       bench?.dispose();
+      mount.hidden = true;
       bench = new Workbench(mount, board, project, { mainThread: !!embedded?.options?.mainThread || !!embedded?.options?.legacyApi, onError: error });
       await Promise.race([bench.ready, new Promise((_, fail) => bench!.host.onReply((r) => { if (r.type === "error") fail(new Error(r.message)); }))]);
       welcome.hidden = true;
+      boot.hidden = true;
+      mount.hidden = false;
       $(app, "[data-subtitle]").textContent = embedded?.options?.subtitle ?? `${project.name} · ${board.def.name}`;
       (window as unknown as { siliconbench: Workbench }).siliconbench = bench;
       if (embedded?.options?.legacyApi) installLegacyApi(bench, app);
       runExtension();
       document.dispatchEvent(new CustomEvent("siliconbench:ready", { detail: bench }));
     } catch (e) {
+      boot.hidden = true;
+      welcome.hidden = false;
       error(`${t("Could not load the project:")}\n${e instanceof Error ? e.message : String(e)}`);
     } finally { if (status) status.hidden = true; }
   };

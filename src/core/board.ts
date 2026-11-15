@@ -65,6 +65,14 @@ export interface CoverDef {
   note?: string;
 }
 
+export interface CableDef {
+  kind: "dc" | "usb-b" | "usb-mini" | "usb-micro";
+  at: [x: number, y: number];
+  dir: [dx: number, dy: number];
+  heightMm: number;
+  color?: string;
+}
+
 export interface BoardDef {
   format: typeof BOARD_FORMAT;
   formatVersion: number;
@@ -83,7 +91,7 @@ export interface BoardDef {
   components: ComponentDef[];
   componentsBack?: ComponentDef[];
   docs?: { manual?: { url: string; label: string }; schematic?: { url: string; label: string; note?: string }; components?: Record<string, string> };
-  model3d?: { blocks: Block3D[]; standoffs?: [number, number][]; cover?: CoverDef };
+  model3d?: { blocks: Block3D[]; standoffs?: [number, number][]; cover?: CoverDef; cables?: CableDef[] };
   wiring?: WiringDef;
   pads?: Record<string, [x: number, y: number]>;
   licence?: { data: string; art: string; notes?: string };

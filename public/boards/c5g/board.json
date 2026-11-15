@@ -4867,7 +4867,48 @@
    ],
    "holeRadius": 6,
    "note": "Clear acrylic cover on four standoffs. Its outline leaves the GPIO and HSMC headers, the power switch, the LEDs, switches and buttons uncovered; traced from the Terasic product photo, so dimensions are estimates."
-  }
+  },
+  "cables": [
+   {
+    "kind": "dc",
+    "at": [
+     30,
+     108
+    ],
+    "dir": [
+     -1,
+     0
+    ],
+    "heightMm": 5.5,
+    "color": "#1b1b1d"
+   },
+   {
+    "kind": "usb-b",
+    "at": [
+     231,
+     4
+    ],
+    "dir": [
+     0,
+     -1
+    ],
+    "heightMm": 5.5,
+    "color": "#2a2d33"
+   },
+   {
+    "kind": "usb-b",
+    "at": [
+     335,
+     4
+    ],
+    "dir": [
+     0,
+     -1
+    ],
+    "heightMm": 5.5,
+    "color": "#2a2d33"
+   }
+  ]
  },
  "wiring": {
   "source": "Terasic board manual",

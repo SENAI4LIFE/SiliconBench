@@ -41,6 +41,7 @@ export class View3D {
   private readonly textures: [LayerTexture, BoardView][] = [];
   private readonly cover: THREE_NS.Group | null = null;
   private readonly blocks: THREE_NS.Mesh[] = [];
+  private cables: THREE_NS.Group | null = null;
 
   constructor(THREE: Three, host: HTMLElement, def: BoardDef, front: BoardView, back: BoardView | null, opt: View3DOptions) {
     const W = def.units.width, H = def.units.height, MM = def.units.mmPerUnit;
@@ -139,6 +140,36 @@ export class View3D {
     ground.receiveShadow = true;
     scene.add(ground);
 
+    const cables = new THREE.Group();
+    for (const c of def.model3d?.cables ?? []) {
+      const mm = (v: number) => (v / MM) * E;
+      const [dx, dz] = c.dir, len = Math.hypot(dx, dz) || 1, ux = dx / len, uz = dz / len;
+      const x0 = (c.at[0] - W / 2) * E, z0 = (c.at[1] - H / 2) * E, y0 = thickness / 2 + mm(c.heightMm);
+      const yaw = Math.atan2(ux, uz);
+      const sleeve = new THREE.MeshStandardMaterial({ color: new THREE.Color(c.color ?? "#222"), roughness: 0.55, metalness: 0.05 });
+      const plugLen = c.kind === "dc" ? mm(16) : mm(20);
+      const plug = c.kind === "dc" ? new THREE.Mesh(new THREE.CylinderGeometry(mm(4.5), mm(4.5), plugLen, 24), sleeve) : new THREE.Mesh(new THREE.BoxGeometry(mm(c.kind === "usb-b" ? 12 : 8), mm(c.kind === "usb-b" ? 10.5 : 5), plugLen), sleeve);
+      if (c.kind === "dc") plug.rotation.x = Math.PI / 2;
+      const holder = new THREE.Group();
+      holder.add(plug);
+      plug.position.z = plugLen / 2;
+      const boot = new THREE.Mesh(new THREE.CylinderGeometry(mm(2.6), mm(3.6), mm(10), 16), sleeve);
+      boot.rotation.x = Math.PI / 2;
+      boot.position.z = plugLen + mm(5);
+      holder.add(boot);
+      holder.position.set(x0, y0, z0);
+      holder.rotation.y = yaw;
+      cables.add(holder);
+      const out = (d: number, h: number) => new THREE.Vector3(x0 + ux * d, h, z0 + uz * d);
+      const start = plugLen + mm(10), floor = -thickness / 2 - mm(10) + mm(2);
+      const curve = new THREE.CatmullRomCurve3([out(start, y0), out(start + mm(25), y0 - mm(1)), out(start + mm(60), (y0 + floor) / 2), out(start + mm(95), floor), out(start + mm(220), floor)]);
+      const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, mm(c.kind === "dc" ? 2.4 : 2), 10), sleeve);
+      tube.castShadow = true;
+      plug.castShadow = true;
+      cables.add(tube);
+    }
+    scene.add(cables);
+    this.cables = cables;
     const C = def.model3d?.cover;
     const matSteel = new THREE.MeshStandardMaterial({ color: 0xd9dde2, metalness: 0.9, roughness: 0.22, emissive: 0x2a2d31 });
     const matSlot = new THREE.MeshStandardMaterial({ color: 0x2b2e33, metalness: 0.6, roughness: 0.5 });
@@ -160,7 +191,7 @@ export class View3D {
       edges.position.copy(plate.position);
       group.add(edges);
       for (const [x, y] of C.standoffs) {
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(9 * E, 9 * E, alt, 6), matBrass);
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(9 * E, 9 * E, alt - (0.05 / MM) * E, 6), matBrass);
         post.position.set((x - W / 2) * E, thickness / 2 + alt / 2, (y - H / 2) * E);
         post.castShadow = true;
         group.add(post);
@@ -174,7 +205,17 @@ export class View3D {
         slotA.position.set(dome.position.x, dome.position.y + head * 0.85, dome.position.z);
         const slotB = slotA.clone();
         slotB.rotation.y = Math.PI / 2;
-        for (const m of [washer, dome, slotA, slotB]) { m.castShadow = true; m.renderOrder = 3; group.add(m); }
+        const shankR = (C.holeRadius ?? 6) * 0.8 * E, shankLen = th + (3 / MM) * E;
+        const shank = new THREE.Mesh(new THREE.CylinderGeometry(shankR, shankR, shankLen, 20), matSteel);
+        shank.position.set(washer.position.x, top - shankLen / 2, washer.position.z);
+        const parts: THREE_NS.Mesh[] = [washer, dome, slotA, slotB, shank];
+        for (let k = 1; k <= 5; k++) {
+          const ring = new THREE.Mesh(new THREE.TorusGeometry(shankR, shankR * 0.12, 6, 20), matSlot);
+          ring.rotation.x = Math.PI / 2;
+          ring.position.set(washer.position.x, top - (shankLen * k) / 6, washer.position.z);
+          parts.push(ring);
+        }
+        for (const m of parts) { m.castShadow = true; m.renderOrder = 1; group.add(m); }
       }
       scene.add(group);
       this.cover = group;
@@ -318,6 +359,7 @@ export class View3D {
   }
 
   setBlocks(visible: boolean) { this.blocks.forEach((b) => { b.visible = visible; }); this.needsRender = true; }
+  setPowered(on: boolean) { if (this.cables && this.cables.visible !== on) { this.cables.visible = on; this.needsRender = true; } }
   setCover(visible: boolean) { if (this.cover) { this.cover.visible = visible; this.needsRender = true; } }
 
   show(on: boolean) {
