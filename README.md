@@ -95,6 +95,7 @@ npm run build:single
 - [Project documentation](#project-documentation)
 - [Single-file build](#single-file-build)
 - [Importers](#importers)
+- [MCP server](#mcp-server)
 - [Tests and CI](#tests-and-ci)
 - [Folder structure](#folder-structure)
 
@@ -109,13 +110,13 @@ npm run build:single
 ## Architecture
 
 ```
-src/core/       netlist compiler, constraint readers (.qsf, .xdc, .pcf), board and project formats, loaders
-src/engine/     Engine (inputs, outputs, clock pacing, trace), runner, Web Worker host with main-thread fallback
+src/core/       netlist compiler, constraint readers (.qsf, .xdc, .pcf), board and project formats, board scaffolder, loaders
+src/engine/     Engine (inputs, outputs, clock pacing, trace), runner, Web Worker host with main-thread fallback, headless test runner
 src/importers/  importer plugin interface and importers
 src/ui/         workbench, board views, 3D view, view cube, magnifier, cards, wiring, analyser, panes, i18n
 public/boards/  board packages, one folder per board, listed in index.json
 public/examples counter example (Verilog netlist, .qsf and project package)
-tools/          project packaging, single-file build, equivalence check
+tools/          project packaging, single-file build, equivalence check, MCP server
 tests/          node --test suites
 ```
 
@@ -162,6 +163,12 @@ The workbench drives the static SVG art through attributes:
 python tools/package_project.py path/to/project.qsf -g CLK_HZ=1000 --clock-hz 1000 --board c5g
 ```
 
+Projects for boards with other toolchains use the pin file itself, a Vivado `.xdc` or an icestorm `.pcf`, with the top entity and the sources given on the command line:
+
+```bash
+python tools/package_project.py path/to/pins.xdc --top top --source pkg.vhd --source top.vhd --board my-board
+```
+
 A browser runs a few million cycles per second, well below a 50 MHz board clock. Synthesise with reduced timing generics and pass the same rate to `--clock-hz`, so that times on screen match the real board.
 
 A package (`format: "siliconbench-project"`) carries `name`, `board`, `top`, `clockHz`, the netlist, the constraints file (`name` and `text`), and optional `details`, `roles` and `roleLabel`. Packages from the earlier Simulador C5G tools are converted when they load.
@@ -175,6 +182,8 @@ A project can carry test suites in `tests`. They run from the **Tests** view, wh
 - **Expectations** compare a `port` or `pin` value (number, `0b…` or `0x…`), a 7-segment `display` as text (`"012A"`, most significant digit first), or `leds` as a bit string for the listed indices.
 
 The suites can be exported and imported as `tests.json`, and `package_project.py --tests` and `build-single.mjs --tests` add them to a package. The counter example ships with one step suite and one replay suite.
+
+In a replay scenario a check at time *t* reads the outputs after every clock cycle before *t* and before the stimulus entries at *t* are applied, as a testbench that samples and then drives would. The stimulus up to and including `from` sets the inputs the scenario starts with. Every scenario starts from power-on with the inputs at their board defaults, in the app and in the headless runner alike.
 
 ## Project documentation
 
@@ -215,6 +224,31 @@ Each importer implements `Importer` from `src/importers/types.ts` and appears in
 | Verilog netlists (GHDL or Yosys) | ready |
 | KiCad schematic, STEP / VRML (occt-import-js), Gerber and drill, STL / OBJ, Yosys JSON | planned |
 
+## MCP server
+
+`tools/mcp/server.ts` is a [Model Context Protocol](https://modelcontextprotocol.io) server over stdio, with no dependencies beyond Node. It gives an MCP client the same building blocks the app uses, to add a board or develop a project without a browser:
+
+```bash
+npm run mcp
+```
+
+| Tool | Use |
+|---|---|
+| `list_boards`, `describe_board` | Boards in `public/boards`, with their inputs, outputs, clock and pins |
+| `scaffold_board` | Create a valid board package (`board.json` and a generated `front.svg`) from its switches, buttons, LEDs and 7-segment displays |
+| `validate_board` | Schema, pin and art checks for a board folder |
+| `check_constraints` | Compare a `.qsf`, `.xdc` or `.pcf` with a board: ports per peripheral, pins outside the board, peripherals left unused |
+| `package_project` | Run `package_project.py` (GHDL synthesis, optional single-file page) |
+| `inspect_project` | Top entity, ports, registers, pin connections, warnings, docs and tests of a package |
+| `simulate` | Apply switch, button and clock steps and read the displays, LEDs and ports after each one |
+| `run_tests` | Run the test suites of a package, or a separate `tests.json`, on the engine |
+| `validate_files` | Check a `docs.json` or `tests.json` before packaging |
+| `format_reference` | The sections of this README that describe each format |
+
+The server reads and writes files only inside the SiliconBench folder and the folders given with `--allow <folder>`. It never uses the network, and a call is limited to 200 million clock cycles (`simulate` also to 500 steps). `.mcp.json` registers it for clients that read that file; for others, the command is `node tools/mcp/server.ts --allow <project folder>` with the SiliconBench folder as working directory or an absolute path to `server.ts`.
+
+`src/engine/headless.ts` holds the runner behind `simulate` and `run_tests`: `runTests(board, project)` returns one report per scenario and can be called from any Node script or CI job.
+
 ## Tests and CI
 
 ```bash
@@ -225,7 +259,7 @@ npm run typecheck
 npm test
 ```
 
-The tests cover the netlist compiler, the constraint readers, the engine and runner, every board package, the importers, the documentation format and the counter example with its scenario. To compare the compiled netlist with a GHDL waveform, cycle by cycle:
+The tests cover the netlist compiler, the constraint readers, the engine and runner, every board package, the importers, the documentation format, the counter example with its scenario, the headless runner, the board scaffolder and the MCP server. To compare the compiled netlist with a GHDL waveform, cycle by cycle:
 
 ```bash
 node tools/equivalence.ts netlist.v simulation.vcd map.json
@@ -245,12 +279,13 @@ SiliconBench/
 │   ├── icon.svg            app icon
 │   └── manifest.webmanifest
 ├── src/
-│   ├── core/               netlist, constraints, board and project formats, loader
-│   ├── engine/             engine, runner, worker host
+│   ├── core/               netlist, constraints, board and project formats, scaffolder, loader
+│   ├── engine/             engine, runner, worker host, headless test runner
 │   ├── importers/          KiCad PCB, glTF, Verilog and planned importers
 │   ├── ui/                 workbench and views
 │   └── main.ts             app shell
 ├── tools/                  package_project.py, build-single.mjs, equivalence.ts
+│   └── mcp/                MCP server (server.ts) and its tools (tools.ts)
 ├── tests/                  node --test suites
 └── docs/readme-assets/     README screenshots
 ```

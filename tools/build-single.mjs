@@ -52,14 +52,16 @@ if (a.docs) { if (!project) throw new Error("--docs needs --project"); project.d
 const boardId = a.board ?? project?.board ?? project?.placa ?? JSON.parse(readFileSync(join(root, "public", "boards", "index.json"), "utf8"))[0]?.id;
 if (a["board-file"]) data.board = JSON.parse(readFileSync(a["board-file"], "utf8"));
 else if (boardId) {
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(String(boardId))) throw new Error(`Board id ${boardId} must be lowercase letters, digits and dashes`);
   const dir = join(root, "public", "boards", boardId);
   if (!existsSync(join(dir, "board.json"))) throw new Error(`Unknown board ${boardId}. Boards: ${readdirSync(join(root, "public", "boards"), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).join(", ")}`);
   const def = JSON.parse(readFileSync(join(dir, "board.json"), "utf8"));
-  data.board = { def, front: readFileSync(join(dir, def.art.front), "utf8"), ...(def.art.back ? { back: readFileSync(join(dir, def.art.back), "utf8") } : {}) };
+  const art = (name) => { if (typeof name !== "string" || !/^[\w][\w.-]*\.svg$/.test(name)) throw new Error(`Board ${boardId}: art file ${name} must be an .svg file name without folders`); return readFileSync(join(dir, name), "utf8"); };
+  data.board = { def, front: art(def.art.front), ...(def.art.back ? { back: art(def.art.back) } : {}) };
 }
 if (a.title) html = html.replace(/<title>[^<]*<\/title>/, `<title>${escAttr(a.title)}</title>`);
 
-const boot = `<script>(function(){var el=document.getElementById("siliconbench-app");var bin=Uint8Array.from(atob(el.textContent),function(c){return c.charCodeAt(0)});new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream("gzip"))).text().then(function(code){var s=document.createElement("script");s.textContent=code;document.body.appendChild(s)})})();</script>`;
+const boot = `<script>(function(){var el=document.getElementById("siliconbench-app");if(typeof DecompressionStream==="undefined"){document.body.insertAdjacentHTML("beforeend","<p style=\\"font:16px sans-serif;margin:2em\\">This page needs a newer browser: Chrome or Edge 80, Firefox 113 or Safari 16.4.</p>");return}var bin=Uint8Array.from(atob(el.textContent),function(c){return c.charCodeAt(0)});new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream("gzip"))).text().then(function(code){var s=document.createElement("script");s.textContent=code;document.body.appendChild(s)})})();</script>`;
 const extension = a.extension ? `<template id="siliconbench-extension">\n${readFileSync(a.extension, "utf8")}\n</template>\n` : "";
 const body = `${extension}<script type="application/gzip+base64" id="siliconbench-data">${pack(JSON.stringify(data))}</script>
 <script type="application/gzip+base64" id="siliconbench-app">${pack(scripts.join("\n;\n"))}</script>

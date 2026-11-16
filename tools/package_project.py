@@ -11,9 +11,10 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STANDARDS = {"VHDL_1987": "87", "VHDL_1993": "93c", "VHDL_2008": "08"}
 STANDARD_NAMES = {"87": "VHDL-1987", "93c": "VHDL-1993", "08": "VHDL-2008"}
+STANDARD_FLAGS = {"87": "87", "93": "93c", "08": "08"}
 
 
-def read_qsf(path):
+def read_qsf(path, given_sources=(), given_top=None):
     text = open(path, encoding="utf-8", errors="replace").read()
     folder = os.path.dirname(os.path.abspath(path))
     sources, top, version = [], None, None
@@ -25,18 +26,33 @@ def read_qsf(path):
             continue
         name, value = m.group(1).upper(), (m.group(2) or m.group(3) or m.group(4) or "").strip()
         if name == "VHDL_FILE":
-            sources.append(os.path.normpath(os.path.join(folder, value)))
+            sources.append(os.path.normpath(os.path.join(folder, value.replace("\\", "/"))))
         elif name in ("VERILOG_FILE", "SYSTEMVERILOG_FILE"):
             sys.exit(f"Verilog source in the project ({value}): only VHDL sources are supported")
         elif name == "TOP_LEVEL_ENTITY":
             top = value
         elif name == "VHDL_INPUT_VERSION":
             version = value
+    if given_sources:
+        sources = [os.path.abspath(s) for s in given_sources]
+    top = given_top or top
     if not sources:
-        sys.exit(f"No VHDL_FILE in {path}")
+        sys.exit(f"No VHDL_FILE in {path}: add the sources or pass --source")
     if not top:
-        sys.exit(f"TOP_LEVEL_ENTITY missing in {path}")
+        sys.exit(f"TOP_LEVEL_ENTITY missing in {path}: add it or pass --top")
     return text, sources, top, STANDARDS.get(version or "VHDL_1993", "93c")
+
+
+def read_plain(path, sources, top, std):
+    if not sources:
+        sys.exit(f"{os.path.basename(path)} does not list sources: pass --source for each VHDL file")
+    if not top:
+        sys.exit(f"{os.path.basename(path)} does not name the top entity: pass --top")
+    missing = [s for s in sources if not os.path.isfile(s)]
+    if missing:
+        sys.exit(f"Source not found: {missing[0]}")
+    text = open(path, encoding="utf-8", errors="replace").read()
+    return text, [os.path.abspath(s) for s in sources], top, STANDARD_FLAGS[std or "08"]
 
 
 def find_ghdl(given):
@@ -61,8 +77,11 @@ def synthesise(ghdl, sources, top, std, generics):
 
 
 def main():
-    p = argparse.ArgumentParser(description="Package a Quartus project for SiliconBench")
-    p.add_argument("qsf", help="Quartus .qsf project file")
+    p = argparse.ArgumentParser(description="Package a VHDL project for SiliconBench")
+    p.add_argument("qsf", metavar="constraints", help="Quartus .qsf project file, or a .xdc or .pcf pin file used with --top and --source")
+    p.add_argument("--top", help="top entity (read from the .qsf when omitted)")
+    p.add_argument("--source", action="append", default=[], help="VHDL source in analysis order; repeat for each file (read from the .qsf when omitted)")
+    p.add_argument("--std", choices=sorted(STANDARD_FLAGS), help="VHDL standard (read from the .qsf, else 08)")
     p.add_argument("-g", "--generic", action="append", default=[], help="top-level generic, NAME=VALUE")
     p.add_argument("--clock-hz", type=float, default=50_000_000, help="clock rate the synthesised design assumes")
     p.add_argument("--ghdl", help="path to the GHDL executable")
@@ -78,10 +97,16 @@ def main():
     p.add_argument("--title")
     p.add_argument("--subtitle")
     a = p.parse_args()
-    if not os.path.isfile(os.path.join(ROOT, "public", "boards", a.board, "board.json")):
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", a.board) or not os.path.isfile(os.path.join(ROOT, "public", "boards", a.board, "board.json")):
         boards = sorted(d for d in os.listdir(os.path.join(ROOT, "public", "boards")) if os.path.isdir(os.path.join(ROOT, "public", "boards", d)))
         sys.exit(f"Unknown board {a.board}. Boards: {', '.join(boards)}")
-    qsf, sources, top, std = read_qsf(a.qsf)
+    if not os.path.isfile(a.qsf):
+        sys.exit(f"Constraints file not found: {a.qsf}")
+    if a.qsf.lower().endswith((".xdc", ".pcf")):
+        qsf, sources, top, std = read_plain(a.qsf, a.source, a.top, a.std)
+    else:
+        qsf, sources, top, std = read_qsf(a.qsf, a.source, a.top)
+        std = STANDARD_FLAGS[a.std] if a.std else std
     netlist = synthesise(find_ghdl(a.ghdl), sources, top, std, a.generic)
     project = {
         "format": "siliconbench-project",

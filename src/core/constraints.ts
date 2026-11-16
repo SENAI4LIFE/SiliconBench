@@ -38,11 +38,11 @@ export function parseQsf(text: string): Constraints {
 
 export function parseXdc(text: string): Constraints {
   const pins: Record<string, PinAssignment> = {};
-  const re = /set_property\s+(?:-dict\s+\{[^}]*?PACKAGE_PIN\s+(\S+)[^}]*\}|PACKAGE_PIN\s+(\S+))\s+\[get_ports\s+(?:\{\s*([^}]+?)\s*\}|([^\s\]]+))\s*\]/g;
+  const re = /set_property\s+(?:-dict\s+\{[^}]*?PACKAGE_PIN\s+(\S+)[^}]*\}|PACKAGE_PIN\s+(\S+))\s+\[get_ports\s+(?:\{\s*([^}]+?)\s*\}|"([^"]+)"|([^\s\]]+))\s*\]/g;
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.replace(/#.*$/, "");
     for (const m of line.matchAll(re)) {
-      const t = target(m[3] ?? m[4]);
+      const t = target(m[3] ?? m[4] ?? m[5]);
       if (t) pins[m[1] ?? m[2]] = t;
     }
   }

@@ -101,12 +101,12 @@ export class Workbench {
     this.onKeyUp = (e) => this.key(e, false);
     document.addEventListener("keydown", this.onKeyDown);
     document.addEventListener("keyup", this.onKeyUp);
-    window.addEventListener("blur", () => this.releaseHeld());
+    window.addEventListener("blur", () => this.releaseHeld(), { signal: this.disposer.signal });
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) this.releaseHeld();
       if (document.hidden) { this.resumeOnShow = !!this.frame?.running; if (this.resumeOnShow) this.host.send({ type: "running", value: false }); }
       else if (this.resumeOnShow) { this.resumeOnShow = false; this.host.send({ type: "running", value: true }); }
-    });
+    }, { signal: this.disposer.signal });
   }
 
   private views(): ViewId[] { return VIEWS.map((v) => v[0]).filter((v) => v !== "bottom" || !!this.back); }
@@ -763,12 +763,20 @@ export class Workbench {
       paint();
       this.recordTimer = window.setInterval(paint, 120);
     }
-    const type = MediaRecorder.isTypeSupported("video/webm;codecs=vp9") ? "video/webm;codecs=vp9" : "video/webm";
+    const type = typeof MediaRecorder === "undefined" || typeof source.captureStream !== "function" ? undefined : ["video/webm;codecs=vp9", "video/webm", "video/mp4"].find((m) => MediaRecorder.isTypeSupported(m));
     const chunks: Blob[] = [];
-    this.recorder = new MediaRecorder(source.captureStream(30), { mimeType: type });
-    this.recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
-    this.recorder.onstop = () => download(`${(this.project.name || "siliconbench").replace(/[^\w.-]+/g, "_")}_${view}.webm`, new Blob(chunks, { type: "video/webm" }));
-    this.recorder.start(500);
+    try {
+      if (!type) throw new Error("unsupported");
+      this.recorder = new MediaRecorder(source.captureStream(30), { mimeType: type });
+      const kind = type.split(";")[0];
+      this.recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+      this.recorder.onstop = () => download(`${(this.project.name || "siliconbench").replace(/[^\w.-]+/g, "_")}_${view}.${kind === "video/mp4" ? "mp4" : "webm"}`, new Blob(chunks, { type: kind }));
+      this.recorder.start(500);
+    } catch {
+      this.stopRecording();
+      this.toast(t("This browser cannot record video."));
+      return false;
+    }
     this.toast(t("Recording"));
     return true;
   }
@@ -776,7 +784,7 @@ export class Workbench {
   private stopRecording() {
     if (this.recordTimer) clearInterval(this.recordTimer);
     this.recordTimer = 0;
-    this.recorder?.stop();
+    try { if (this.recorder && this.recorder.state !== "inactive") this.recorder.stop(); } catch { /* already stopped */ }
     this.recorder = null;
   }
 
@@ -795,6 +803,7 @@ export class Workbench {
       this.host.send({ type: "frame", seq: id });
     });
   }
+  private readonly disposer = new AbortController();
   private readonly cancels = new Set<(why: string) => void>();
   private readonly acks = new Set<(r: { type: string; ack?: number }) => void>();
   onInteract(f: () => void) { this.interactions.push(f); }
@@ -815,6 +824,8 @@ export class Workbench {
   }
 
   dispose() {
+    this.disposer.abort();
+    this.stopRecording();
     this.cancels.forEach((c) => c("The project was closed"));
     this.host.close();
     this.mini?.close();

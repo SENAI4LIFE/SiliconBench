@@ -1,5 +1,4 @@
 import { validateBoard, type BoardDef, type BoardIndexEntry, type BoardPackage } from "./board.ts";
-import { normalizeProject, type ProjectPackage } from "./project.ts";
 
 export interface Embedded {
   board?: BoardPackage;
@@ -35,8 +34,4 @@ export async function readEmbedded(doc: Document = document): Promise<Embedded |
   if (!el?.textContent?.trim()) return null;
   const text = el.getAttribute("type") === "application/gzip+base64" ? await gunzipBase64(el.textContent) : el.textContent;
   return JSON.parse(text) as Embedded;
-}
-
-export function projectFrom(raw: unknown): ProjectPackage {
-  return normalizeProject(raw);
 }

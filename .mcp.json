@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "siliconbench": {
+      "command": "node",
+      "args": [
+        "tools/mcp/server.ts"
+      ]
+    }
+  }
+}

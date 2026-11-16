@@ -222,7 +222,7 @@ function buildImport(el: HTMLElement, addBoard: (b: BoardPackage) => void) {
         if (!validateBoard(b.def).filter((x) => x !== "clock.pin is not set").length && b.def.components.length) addBoard(b);
       } else if (r.kind === "model3d") {
         const m = r.model, size = m.bbox ? m.bbox.max.map((v, i) => (v - m.bbox!.min[i]).toFixed(2)).join(" × ") : "—";
-        out.innerHTML = `<div class="sb-panel"><h3>${icon("cube")}${t("Model loaded")} · ${esc(f.name)}</h3><p>${m.meshes} ${t("meshes")} · ${m.nodes} ${t("nodes")} · ${t("size")} ${size}</p><div class="sb-mini3d" style="height:320px"></div></div>`;
+        out.innerHTML = `<div class="sb-panel"><h3>${icon("cube")}${t("Model loaded")} · ${esc(f.name)}</h3><p>${Number(m.meshes) || 0} ${t("meshes")} · ${Number(m.nodes) || 0} ${t("nodes")} · ${t("size")} ${esc(size)}</p><div class="sb-mini3d" style="height:320px"></div></div>`;
         const box = $(out, ".sb-mini3d");
         const [THREE, { GLTFLoader }] = await Promise.all([loadThree(), import("three/examples/jsm/loaders/GLTFLoader.js")]);
         const manager = new THREE.LoadingManager();

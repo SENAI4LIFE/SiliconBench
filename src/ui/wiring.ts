@@ -1,4 +1,4 @@
-import type { BoardDef, ComponentDef, WiringRow } from "../core/board.ts";
+import { safeFilter, type BoardDef, type ComponentDef, type WiringRow } from "../core/board.ts";
 import type { PinAssignment } from "../core/constraints.ts";
 import { esc } from "./dom.ts";
 import { t } from "./i18n.ts";
@@ -10,7 +10,7 @@ export function connectionsOf(def: BoardDef, id: string): WiringRow[] | null {
   const W = def.wiring, rules = W?.groups[id];
   if (!W || !rules) return null;
   const out: WiringRow[] = [];
-  for (const [g, filter] of rules) { const re = filter ? new RegExp(filter) : null; for (const row of W.tables[g] ?? []) if (!re || re.test(row[0])) out.push(row); }
+  for (const [g, filter] of rules) { const re = filter && safeFilter(filter) ? new RegExp(filter) : null; for (const row of W.tables[g] ?? []) if (!re || re.test(String(row[0]).slice(0, 128))) out.push(row); }
   return out;
 }
 

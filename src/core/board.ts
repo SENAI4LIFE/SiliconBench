@@ -117,8 +117,16 @@ export function inputCount(i: InputDef): number {
   return i.count ?? i.pins?.length ?? 0;
 }
 
+export function safeFilter(filter: unknown): filter is string {
+  if (typeof filter !== "string" || filter.length > 80 || /\)\s*[*+{]|\\[1-9]/.test(filter) || (filter.match(/[*+]|\{\d/g) ?? []).length > 2) return false;
+  try { new RegExp(filter); return true; } catch { return false; }
+}
+
+const isRect = (r: unknown): r is Rect => Array.isArray(r) && r.length === 4 && r.every(Number.isFinite);
+
 export function validateBoard(def: BoardDef): string[] {
   const errors: string[] = [];
+  if (!def || typeof def !== "object" || Array.isArray(def)) return ["board definition must be an object"];
   const fail = (m: string) => errors.push(m);
   if (def.format !== BOARD_FORMAT) fail(`format must be "${BOARD_FORMAT}"`);
   if (def.formatVersion !== BOARD_FORMAT_VERSION) fail(`unsupported formatVersion ${def.formatVersion}`);
@@ -127,18 +135,47 @@ export function validateBoard(def: BoardDef): string[] {
   const missing = (["name", "vendor", "units", "pcb", "art", "clock", "inputs", "outputs", "categories", "components"] as const).filter((k) => def[k] === undefined);
   missing.forEach((k) => fail(`missing ${k}`));
   if (missing.length) return errors;
+  const object = (v: unknown) => !!v && typeof v === "object" && !Array.isArray(v);
+  const shapes = (["units", "art", "clock", "categories"] as const).filter((k) => !object(def[k]));
+  shapes.forEach((k) => fail(`${k} must be an object`));
+  if (shapes.length) return errors;
+  if (typeof def.art.front !== "string" || !def.art.front) fail("art.front is required");
+  if (typeof def.clock.pin !== "string" || typeof def.clock.name !== "string") fail("clock needs a pin and a name");
+  const list = (["inputs", "outputs", "components"] as const).filter((k) => !Array.isArray(def[k]));
+  list.forEach((k) => fail(`${k} must be an array`));
+  if (def.componentsBack !== undefined && !Array.isArray(def.componentsBack)) fail("componentsBack must be an array");
+  const { width, height, mmPerUnit } = def.units;
+  if (![width, height, mmPerUnit].every((v) => Number.isFinite(v) && v > 0)) fail("units need positive width, height and mmPerUnit");
+  if (!isRect(def.pcb)) fail("pcb must be [x, y, w, h]");
+  for (const name of [def.art.front, def.art.back]) if (name !== undefined && !/^[\w][\w.-]*\.svg$/.test(String(name))) fail(`art file ${String(name)} must be an .svg file name without folders`);
+  let malformed = list.length > 0;
+  for (const k of ["inputs", "outputs", "components", "componentsBack"] as const) if (Array.isArray(def[k]) && !(def[k] as unknown[]).every(object)) { fail(`${k} entries must be objects`); malformed = true; }
+  if (malformed || errors.some((e) => /^(units|clock|art\.front)/.test(e))) return errors;
   if (!def.clock.pin) fail("clock.pin is not set");
-  const { width, height } = def.units;
+  const link = (url: unknown, where: string) => { if (typeof url !== "string" || !/^https:\/\/[^\s"'<>]+$/.test(url)) fail(`${where} must be an https URL`); };
+  if (def.docs?.manual) link(def.docs.manual.url, "docs.manual.url");
+  if (def.docs?.schematic) link(def.docs.schematic.url, "docs.schematic.url");
+  for (const k in def.docs?.components ?? {}) link(def.docs!.components![k], `docs.components.${k}`);
   const seen = new Map<string, string>();
   const pin = (p: string, owner: string) => {
     if (seen.has(p)) fail(`pin ${p} used by ${seen.get(p)} and ${owner}`);
     seen.set(p, owner);
   };
   pin(def.clock.pin, "clock");
-  const inputIds = new Set<string>();
+  const inputIds = new Set<string>(), sizes = new Map<string, number>(), ids = new Set<string>(["power"]);
+  const pinList = (v: unknown) => Array.isArray(v) && v.length > 0 && v.every((p) => typeof p === "string" && !!p);
+  const name = (id: unknown, what: string) => {
+    if (typeof id !== "string" || !/^[A-Za-z][\w-]*$/.test(id)) { fail(`${what} id ${String(id)} must be letters, digits, dashes or underscores, starting with a letter`); return false; }
+    if (ids.has(id)) fail(`duplicate id ${id}`);
+    ids.add(id);
+    return true;
+  };
   for (const i of def.inputs) {
-    if (inputIds.has(i.id)) fail(`duplicate input ${i.id}`);
+    if (!name(i.id, "input")) continue;
+    if (i.pins !== undefined && !pinList(i.pins)) { fail(`${i.id}: pins must be a non-empty list of pin names`); continue; }
+    if (i.pins && i.count !== undefined && i.count !== i.pins.length) fail(`${i.id}: count must match the number of pins`);
     inputIds.add(i.id);
+    sizes.set(i.id, inputCount(i));
     if (i.mode !== "toggle" && i.mode !== "momentary") fail(`${i.id}: mode must be toggle or momentary`);
     if (i.count !== undefined && !(Number.isInteger(i.count) && i.count > 0 && i.count <= 1024)) fail(`${i.id}: count must be a positive integer`);
     else if (!inputCount(i)) fail(`${i.id}: needs pins or count`);
@@ -146,11 +183,21 @@ export function validateBoard(def: BoardDef): string[] {
     (i.pins ?? []).forEach((p) => pin(p, i.id));
   }
   for (const o of def.outputs) {
-    if (o.kind !== "led" && o.kind !== "segments") fail(`${o.id}: kind must be led or segments`);
+    if (!name(o.id, "output")) continue;
+    if (o.kind !== "led" && o.kind !== "segments") { fail(`${o.id}: kind must be led or segments`); continue; }
+    if (o.active !== 0 && o.active !== 1) fail(`${o.id}: active must be 0 or 1`);
+    if (o.kind === "led" ? !pinList(o.pins) : !(Array.isArray(o.groups) && o.groups.length > 0 && o.groups.every((g) => pinList(g) && g.length >= 7 && g.length <= 8))) { fail(`${o.id}: ${o.kind === "led" ? "pins must be a non-empty list of pin names" : "groups must list 7 or 8 pins per digit"}`); continue; }
     outputPins(o).forEach((p) => pin(p, o.id));
-    for (const g in o.enable ?? {}) if (!inputIds.has(o.enable![g][0])) fail(`${o.id}: enable refers to unknown input ${o.enable![g][0]}`);
+    const groups = o.kind === "segments" ? o.groups!.length : 1;
+    for (const g in o.enable ?? {}) {
+      const e = o.enable![g];
+      if (!/^\d+$/.test(g) || Number(g) >= groups) fail(`${o.id}: enable group ${g} does not exist`);
+      if (!Array.isArray(e) || !inputIds.has(e[0])) fail(`${o.id}: enable refers to unknown input ${String(e?.[0])}`);
+      else if (!Number.isInteger(e[1]) || e[1] < 0 || e[1] >= sizes.get(e[0])!) fail(`${o.id}: enable refers to ${e[0]}[${String(e[1])}], which does not exist`);
+    }
   }
   for (const c of def.components.concat(def.componentsBack ?? [])) {
+    if (!isRect(c.rect)) { fail(`${c.id}: rect must be [x, y, w, h]`); continue; }
     const [x, y, w, h] = c.rect;
     if (!(w > 0 && h > 0 && x >= 0 && y >= 0 && x + w <= width && y + h <= height)) fail(`${c.id} ${c.name}: rect outside the board`);
     if (!def.categories[c.category]) fail(`${c.id}: unknown category ${c.category}`);
@@ -159,7 +206,7 @@ export function validateBoard(def: BoardDef): string[] {
     const W = def.wiring;
     for (const comp in W.groups) for (const [g, filter] of W.groups[comp]) {
       if (!W.tables[g]) fail(`wiring: ${comp} refers to unknown table ${g}`);
-      if (filter) try { new RegExp(filter); } catch { fail(`wiring: bad filter ${filter}`); }
+      if (filter !== undefined && !safeFilter(filter)) fail(`wiring: filter ${String(filter)} must be a short pattern without repeated groups`);
     }
     for (const [g, x, y, summary] of W.blocks) {
       if (!W.tables[g]) fail(`wiring: block ${g} has no table`);
@@ -167,6 +214,24 @@ export function validateBoard(def: BoardDef): string[] {
     }
     for (const n of W.notes ?? []) if (!Number.isFinite(n[0]) || typeof n[1] !== "string") fail("wiring: notes must be [y, text]");
   }
-  for (const b of def.model3d?.blocks ?? []) if (!b.rect.every(Number.isFinite) || !Number.isFinite(b.heightMm)) fail(`model3d block ${b.rect}`);
+  for (const b of def.model3d?.blocks ?? []) if (!isRect(b.rect) || !Number.isFinite(b.heightMm)) fail(`model3d block ${String(b.rect)}`);
+  for (const c of def.model3d?.cables ?? []) if (c.color !== undefined && !/^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20})$/.test(String(c.color))) fail(`model3d cable colour ${String(c.color)} must be a hex colour or a colour name`);
+  for (const pin in def.pads ?? {}) { const p = def.pads![pin]; if (!Array.isArray(p) || p.length !== 2 || !p.every(Number.isFinite)) fail(`pad ${pin} must be [x, y]`); }
+  return errors;
+}
+
+export function validateArt(def: BoardDef, front: string, back = ""): string[] {
+  const errors: string[] = [];
+  if (!/^\s*(<\?xml[^>]*>\s*)?<svg[\s>]/.test(front)) errors.push("front art is not SVG");
+  if (def.art.back && !/^\s*(<\?xml[^>]*>\s*)?<svg[\s>]/.test(back)) errors.push("back art is not SVG");
+  const art = front + back;
+  if (/<script|\son[a-z]+\s*=/i.test(art)) errors.push("art must not contain scripts or event handlers");
+  const io = new Set([...art.matchAll(/data-io="([^"]+)"/g)].map((m) => m[1]));
+  for (const o of def.outputs) {
+    const groups = o.kind === "segments" ? o.groups ?? [] : [o.pins ?? []];
+    groups.forEach((g, h) => g.forEach((_, k) => { const key = o.kind === "segments" ? `${o.id}:${h}:${k}` : `${o.id}:${k}:0`; if (!io.has(key)) errors.push(`art has no data-io="${key}"`); }));
+  }
+  const touch = new Set([...art.matchAll(/data-touch="([^"]+)"/g)].map((m) => m[1]));
+  for (const i of def.inputs) for (let k = 0; k < inputCount(i); k++) if (!touch.has(`${i.id}:${k}`)) errors.push(`art has no data-touch="${i.id}:${k}"`);
   return errors;
 }

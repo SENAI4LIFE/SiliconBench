@@ -12,7 +12,8 @@
     "build:single": "vite build --mode single && node tools/build-single.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/*.test.ts"
+    "test": "node --test tests/*.test.ts",
+    "mcp": "node tools/mcp/server.ts"
   },
   "dependencies": {
     "three": "0.186.1"

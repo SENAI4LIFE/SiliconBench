@@ -59,3 +59,12 @@ test("the counter example scenario passes on the engine", () => {
     for (const x of s.expect ?? []) assert.equal(BigInt(e.sim.read(x.port!)), expectedValue(x.value), s.label);
   }
 });
+
+test("project packages with malformed fields are rejected", () => {
+  const base = { format: "siliconbench-project", formatVersion: 1, name: "p", board: "c5g", clockHz: 1000, netlist: "module t; endmodule", constraints: { name: "p.qsf", text: "" } };
+  assert.equal(normalizeProject(base).name, "p");
+  assert.throws(() => normalizeProject({ ...base, board: 5 }), /name and a board/);
+  assert.throws(() => normalizeProject({ ...base, details: [["a", { toString: 1 }]] }), /details/);
+  assert.throws(() => normalizeProject({ ...base, roles: ["x"] }), /roles/);
+  assert.throws(() => normalizeProject({ ...base, constraints: { text: "" } }), /constraints/);
+});

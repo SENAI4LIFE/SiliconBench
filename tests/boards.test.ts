@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { outputPins, validateBoard, type BoardDef } from "../src/core/board.ts";
+import { outputPins, validateArt, validateBoard, type BoardDef } from "../src/core/board.ts";
 import { overlaps, passiveLabels, type Box } from "./silk.ts";
 
 const root = join(import.meta.dirname, "..", "public", "boards");
@@ -23,16 +23,8 @@ for (const entry of index) {
   test(`${entry.id}: art files exist and expose every I/O state`, () => {
     const front = readFileSync(join(dir, def.art.front), "utf8");
     const back = def.art.back ? readFileSync(join(dir, def.art.back), "utf8") : "";
-    assert.ok(front.startsWith("<svg"), "front art is SVG");
     if (def.art.back) assert.ok(existsSync(join(dir, def.art.back)));
-    const io = new Set([...(front + back).matchAll(/data-io="([^"]+)"/g)].map((m) => m[1]));
-    for (const o of def.outputs) {
-      const groups = o.kind === "segments" ? o.groups! : [o.pins!];
-      groups.forEach((g, h) => g.forEach((_, k) => assert.ok(io.has(o.kind === "segments" ? `${o.id}:${h}:${k}` : `${o.id}:${k}:0`), `${o.id} ${h} ${k}`)));
-    }
-    const touch = new Set([...(front + back).matchAll(/data-touch="([^"]+)"/g)].map((m) => m[1]));
-    for (const i of def.inputs) for (let k = 0; k < (i.count ?? i.pins!.length); k++) assert.ok(touch.has(`${i.id}:${k}`), `touch ${i.id}:${k}`);
-    assert.doesNotMatch(front + back, /<script|on[a-z]+="/i, "art has no scripts or handlers");
+    assert.deepEqual(validateArt(def, front, back), []);
   });
   test(`${entry.id}: passive footprints and 3D blocks do not overlap`, () => {
     const parts = def.components.filter((c) => c.passive).map((c) => ({ name: c.name, r: c.rect as number[] }))
@@ -83,4 +75,19 @@ test("validator reports structural mistakes", () => {
   wired.wiring = { ...wired.wiring!, blocks: [[wired.wiring!.blocks[0][0], '0"/><image onerror="x"' as unknown as number, 1, "s"]] };
   assert.match(validateBoard(wired).join(), /numeric x and y/);
   assert.match(validateBoard({ ...bad, inputs: [{ id: "k", mode: "momentary", count: -1, label: "K" }] } as BoardDef).join(), /positive integer/);
+});
+
+test("validator rejects unsafe links, art paths and malformed shapes", () => {
+  const good = JSON.parse(readFileSync(join(root, "c5g", "board.json"), "utf8")) as BoardDef;
+  const errors = (patch: object) => validateBoard({ ...good, ...patch } as BoardDef).join("\n");
+  assert.match(errors({ docs: { manual: { url: "javascript:alert(1)", label: "x" } } }), /docs.manual.url must be an https URL/);
+  assert.match(errors({ docs: { components: { fpga: "http://example.com" } } }), /docs.components.fpga must be an https URL/);
+  assert.match(errors({ art: { front: "../front.svg" } }), /without folders/);
+  assert.match(errors({ art: { front: "https://example.com/a.svg" } }), /without folders/);
+  assert.match(errors({ inputs: {} }), /inputs must be an array/);
+  assert.match(errors({ units: { width: 0, height: 10, mmPerUnit: 1 } }), /positive width/);
+  assert.match(errors({ components: [{ ...good.components[0], rect: [1, 2, 3] }] }), /rect must be/);
+  assert.match(errors({ pads: { PIN_X: ["a", 1] } }), /pad PIN_X/);
+  assert.match(errors({ model3d: { blocks: [], cables: [{ kind: "dc", at: [0, 0], dir: [1, 0], heightMm: 1, color: "url(#x)" }] } }), /hex colour or a colour name/);
+  assert.deepEqual(validateBoard(null as unknown as BoardDef), ["board definition must be an object"]);
 });

@@ -26,6 +26,21 @@ export class Notebook {
   private live: (() => void)[] = [];
   private urls: string[] = [];
 
+  private template(kind: string): DocBlock {
+    const b = structuredClone(TEMPLATES[kind]), bench = this.bench();
+    if (!bench) return b;
+    const inputs = bench.board.def.inputs, toggle = inputs.find((i) => i.mode === "toggle"), button = inputs.find((i) => i.mode === "momentary");
+    const port = bench.info?.ports.find((p) => p.dir === "output")?.name;
+    const name = (i: { label: string; labels?: string[] }) => i.labels?.[0] ?? `${i.label}0`;
+    if (b.type === "signals") b.items = port ? [{ label: port, port, format: "bin" }] : [];
+    if (b.type === "controls") b.items = [...(toggle ? [{ label: name(toggle), input: toggle.id, index: 0, action: "toggle" as const }] : []), ...(button ? [{ label: name(button), input: button.id, index: 0, action: "press" as const }] : [])];
+    if (b.type === "scenario") {
+      const first = toggle ?? button;
+      b.steps = [{ label: first ? name(first) : "Run", ...(toggle ? { set: [[toggle.id, 0, 1]] } : button ? { press: [button.id, 0] } : {}), run: 1000, ...(port ? { expect: [{ port, value: "0b0" }] } : {}) }];
+    }
+    return b;
+  }
+
   constructor(root: HTMLElement, projectName: string, pages: DocPage[] | undefined, bench: () => Workbench | null, compact = false) {
     this.root = root;
     this.bench = bench;
@@ -125,7 +140,7 @@ export class Notebook {
     $<HTMLSelectElement>(body, "[data-ed=add]").onchange = (e) => {
       const k = (e.target as HTMLSelectElement).value;
       if (!k) return;
-      page.blocks.push(structuredClone(TEMPLATES[k]));
+      page.blocks.push(this.template(k));
       area.value = JSON.stringify(page.blocks, null, 2);
       (e.target as HTMLSelectElement).value = "";
       apply();

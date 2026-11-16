@@ -5,7 +5,7 @@ export class NetlistError extends Error {
 type Token =
   | { k: "id"; v: string }
   | { k: "op"; v: string }
-  | { k: "num"; v?: undefined; w: number; base: string; d: string }
+  | { k: "num"; v?: undefined; w: number; base: string; d: string; s?: boolean }
   | { k: "end"; v?: undefined };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -21,6 +21,12 @@ export interface Port {
   left: number;
   right: number;
 }
+
+export const MAX_NETLIST_CHARS = 16 * 1024 * 1024;
+export const MAX_WIDTH = 65536;
+export const MAX_SIGNALS = 1_000_000;
+const dict = <T>(): Record<string, T> => Object.create(null) as Record<string, T>;
+const bounded = (w: number, what: string) => { if (!Number.isInteger(w) || w < 1 || w > MAX_WIDTH) throw new NetlistError(`${what} must be between 1 and ${MAX_WIDTH} bits`); return w; };
 
 export const bitOffset = (p: { left: number; right: number }, bit: number) => (p.left >= p.right ? bit - p.right : p.right - bit);
 
@@ -60,10 +66,13 @@ function tokenize(text: string): Token[] {
     if (/[0-9]/.test(c)) {
       let j = i; while (j < n && /[0-9_]/.test(text[j])) j++;
       if (text[j] === "'") {
-        let k = j + 1; if (/[sS]/.test(text[k])) k++;
-        const base = text[k].toLowerCase(); k++;
+        let k = j + 1;
+        const signed = /[sS]/.test(text[k] ?? "");
+        if (signed) k++;
+        const base = (text[k] ?? "").toLowerCase(); k++;
+        if (!"bodh".includes(base) || !base) throw new NetlistError(`Unknown number base near "${text.slice(i, k)}"`);
         let m = k; while (m < n && /[0-9a-fA-FxXzZ_]/.test(text[m])) m++;
-        t.push({ k: "num", w: parseInt(text.slice(i, j).replace(/_/g, ""), 10), base, d: text.slice(k, m).replace(/_/g, "") });
+        t.push({ k: "num", w: bounded(parseInt(text.slice(i, j).replace(/_/g, ""), 10), "A literal"), base, d: text.slice(k, m).replace(/_/g, ""), ...(signed ? { s: true } : {}) });
         i = m;
       } else { t.push({ k: "num", w: 32, base: "d", d: text.slice(i, j).replace(/_/g, "") }); i = j; }
       continue;
@@ -124,12 +133,12 @@ function parse(text: string): Record<string, Module> {
 
   function primary(): Node {
     const x = peek();
-    if (x.k === "num") { p++; return { t: "num", v: numberValue(x), w: x.w }; }
+    if (x.k === "num") { p++; return { t: "num", v: numberValue(x), w: x.w, ...(x.s ? { s: true } : {}) }; }
     if (is("(")) { take("("); const r = expr(); take(")"); return r; }
     if (is("{")) {
       take("{");
       const first = expr();
-      if (is("{")) { take("{"); const inner = [expr()]; while (is(",")) { take(","); inner.push(expr()); } take("}"); take("}"); return { t: "rep", n: constant(first), a: { t: "cat", a: inner } }; }
+      if (is("{")) { take("{"); const inner = [expr()]; while (is(",")) { take(","); inner.push(expr()); } take("}"); take("}"); const n = constant(first); if (!Number.isInteger(n) || n < 1 || n > MAX_WIDTH) throw new NetlistError(`A replication count must be between 1 and ${MAX_WIDTH}`); return { t: "rep", n, a: { t: "cat", a: inner } }; }
       const parts = [first];
       while (is(",")) { take(","); parts.push(expr()); }
       take("}");
@@ -151,7 +160,7 @@ function parse(text: string): Record<string, Module> {
   function binary(level: number): Node {
     if (level >= LEVELS.length) return unary();
     let a = binary(level + 1);
-    while (peek().k === "op" && LEVELS[level].includes(peek().v as string)) { const op = take().v; a = { t: "bin", op, a, b: binary(level + 1) }; }
+    while (peek().k === "op" && LEVELS[level].includes(peek().v as string)) { const op = take().v as string; const b = binary(level + 1); if (["<", "<=", ">", ">=", ">>>", "<<<"].includes(op) && (a.s || b.s)) throw new NetlistError(`Signed literals are not supported with ${op}`); a = { t: "bin", op, a, b }; }
     return a;
   }
   function expr(): Node {
@@ -187,12 +196,12 @@ function parse(text: string): Record<string, Module> {
     return { t: "assign", target: a, v, nb: op === "<=" };
   }
 
-  const modules: Record<string, Module> = {};
+  const modules = dict<Module>();
   while (peek().k !== "end") {
     take("module");
     const name = ident();
-    const m: Module = { name, ports: [], signals: {}, assigns: [], comb: [], seq: [], init: [], inst: [] };
-    const declare = (n: string, dir: Direction, f: [number, number] | null) => { m.signals[n] = { w: f ? Math.abs(f[0] - f[1]) + 1 : 1, lo: f ? Math.min(f[0], f[1]) : 0, left: f ? f[0] : 0, right: f ? f[1] : 0, dir }; };
+    const m: Module = { name, ports: [], signals: dict<SignalInfo>(), assigns: [], comb: [], seq: [], init: [], inst: [] };
+    const declare = (n: string, dir: Direction, f: [number, number] | null) => { if (f) bounded(Math.abs(f[0] - f[1]) + 1, `Signal ${n}`); m.signals[n] = { w: f ? Math.abs(f[0] - f[1]) + 1 : 1, lo: f ? Math.min(f[0], f[1]) : 0, left: f ? f[0] : 0, right: f ? f[1] : 0, dir }; };
     const declaredRange = (x: SignalInfo): [number, number] | null => (x.w > 1 ? [x.left, x.right] : null);
     take("(");
     let dir: Direction = null;
@@ -253,7 +262,7 @@ function parse(text: string): Record<string, Module> {
       } else if (peek().k === "id" && peek(1).k === "id" && peek(2).v === "(") {
         const mod = ident(), instName = ident();
         take("(");
-        const conn: Record<string, Node | null> = {};
+        const conn = dict<Node | null>();
         while (!is(")")) { take("."); const port = ident(); take("("); conn[port] = is(")") ? null : expr(); take(")"); if (is(",")) take(","); }
         take(")"); take(";");
         m.inst.push({ mod, name: instName, conn });
@@ -271,7 +280,8 @@ function parse(text: string): Record<string, Module> {
 
 function flatten(modules: Record<string, Module>, top: string) {
   if (!modules[top]) throw new NetlistError(`Top module "${top}" not found in the netlist`);
-  const signals: Record<string, SignalInfo> = {};
+  const signals = dict<SignalInfo>();
+  let count = 0;
   const assigns: { target: Node; v: Node }[] = [], comb: Node[] = [], seq: { clk: string; edge: string; c: Node }[] = [], init: Node[] = [];
   const rename = (node: Node | null, pre: string): Node | null => {
     if (!node) return node;
@@ -288,6 +298,7 @@ function flatten(modules: Record<string, Module>, top: string) {
     if (stack.includes(name)) throw new NetlistError(`Recursive hierarchy in ${name}`);
     const m = modules[name];
     if (!m) throw new NetlistError(`Module "${name}" is not defined in the netlist`);
+    if ((count += Object.keys(m.signals).length) > MAX_SIGNALS) throw new NetlistError(`The flattened design has more than ${MAX_SIGNALS} signals`);
     for (const n in m.signals) signals[pre + n] = { ...m.signals[n], dir: pre ? null : m.signals[n].dir };
     for (const a of m.assigns) assigns.push({ target: rename(a.target, pre)!, v: rename(a.v, pre)! });
     for (const c of m.comb) comb.push(rename(c, pre)!);
@@ -316,6 +327,7 @@ function flatten(modules: Record<string, Module>, top: string) {
 type Range = [string, number, number];
 
 export function compile(text: string, options: CompileOptions = {}): Simulation {
+  if (typeof text !== "string" || text.length > MAX_NETLIST_CHARS) throw new NetlistError(`The netlist is larger than ${MAX_NETLIST_CHARS / 1024 / 1024} MB`);
   const modules = parse(text);
   let top = options.top;
   if (!top) {
@@ -327,7 +339,7 @@ export function compile(text: string, options: CompileOptions = {}): Simulation 
   }
   const d = flatten(modules, top);
   const names = Object.keys(d.signals);
-  const index: Record<string, number> = {};
+  const index = dict<number>();
   names.forEach((n, i) => { index[n] = i; });
   const wOf = (n: string) => { if (!(n in d.signals)) throw new NetlistError(`Undeclared signal: ${n}`); return d.signals[n].w; };
   let big = names.some((n) => d.signals[n].w > 32);
@@ -341,7 +353,9 @@ export function compile(text: string, options: CompileOptions = {}): Simulation 
   const slice = (node: Node): [number, number] => {
     if (d.signals[node.n] === undefined) wOf(node.n);
     const sig = d.signals[node.n];
-    return [Math.min(bitOffset(sig, node.hi), bitOffset(sig, node.lo)), Math.abs(node.hi - node.lo) + 1];
+    const lo = Math.min(bitOffset(sig, node.hi), bitOffset(sig, node.lo)), w = Math.abs(node.hi - node.lo) + 1;
+    if (!Number.isInteger(lo) || lo < 0 || lo + w > sig.w) throw new NetlistError(`Select ${node.n}[${node.hi}${node.hi === node.lo ? "" : `:${node.lo}`}] is outside the signal`);
+    return [lo, w];
   };
 
   function width(node: Node): number {
@@ -349,8 +363,8 @@ export function compile(text: string, options: CompileOptions = {}): Simulation 
       case "num": return node.w;
       case "id": return wOf(node.n);
       case "sel": return Math.abs(node.hi - node.lo) + 1;
-      case "cat": return node.a.reduce((s: number, x: Node) => s + width(x), 0);
-      case "rep": return node.n * width(node.a);
+      case "cat": return bounded(node.a.reduce((s: number, x: Node) => s + width(x), 0), "A concatenation");
+      case "rep": return bounded(node.n * width(node.a), "A replication");
       case "un": return ["!", "&", "|", "^", "~&", "~|", "~^"].includes(node.op) ? 1 : width(node.a);
       case "bin": return ["==", "!=", "===", "!==", "<", "<=", ">", ">=", "&&", "||"].includes(node.op) ? 1 : ["<<", ">>", "<<<", ">>>"].includes(node.op) ? width(node.a) : Math.max(width(node.a), width(node.b));
       case "mux": return Math.max(width(node.a), width(node.b));
@@ -365,7 +379,8 @@ export function compile(text: string, options: CompileOptions = {}): Simulation 
     if (node.items) for (const it of node.items) m = Math.max(m, maxWidth(it.c), ...it.labels.map(maxWidth));
     return m;
   };
-  if (!big) big = [...d.assigns.map((a) => Math.max(maxWidth(a.v), maxWidth(a.target))), ...d.comb.map(maxWidth), ...d.seq.map((x) => maxWidth(x.c)), ...d.init.map(maxWidth)].some((w) => w > 32);
+  const widths = [...d.assigns.map((a) => Math.max(maxWidth(a.v), maxWidth(a.target))), ...d.comb.map(maxWidth), ...d.seq.map((x) => maxWidth(x.c)), ...d.init.map(maxWidth)];
+  if (!big) big = widths.some((w) => w > 32);
   const bool = (c: string) => `(${c})!==${zero()}`;
   function gen(node: Node, ctx = 0): string {
     switch (node.t) {
@@ -496,7 +511,7 @@ export function compile(text: string, options: CompileOptions = {}): Simulation 
   const nodes: CombNode[] = [];
   for (const a of d.assigns) { const c = { t: "assign", target: a.target, v: a.v }; nodes.push({ targets: targetsOf(c, new Set()), writes: writeRanges(c, []), reads: readRanges(c, []), block: false, code: write(a.target, gen(a.v, width(a.target)), ref) }); }
   for (const c of d.comb) nodes.push({ targets: targetsOf(c, new Set()), writes: writeRanges(c, []), reads: readRanges(c, []), block: true, code: statementJs(c, ref) });
-  const writer: Record<string, [number, Range][]> = {};
+  const writer = dict<[number, Range][]>();
   nodes.forEach((node, i) => {
     for (const a of node.targets) if (regs.has(a)) throw new NetlistError(`Signal ${a} is both a register and combinational`);
     for (const f of node.writes) (writer[f[0]] = writer[f[0]] || []).push([i, f]);
@@ -525,6 +540,23 @@ export function compile(text: string, options: CompileOptions = {}): Simulation 
     return cur;
   };
   const clocks = new Set(d.seq.map((s) => rootOf(s.clk)));
+  for (const c of clocks) {
+    wOf(c);
+    const driver = d.assigns.find((x) => x.target.t === "id" && x.target.n === c)?.v;
+    const base = driver?.t === "sel" ? rootOf(driver.n) : null;
+    const fromInput = base !== null && !regs.has(base) && (d.signals[base]?.dir === "input" || !writer[base]);
+    if ((writer[c] || regs.has(c)) && !fromInput) throw new NetlistError(`Clock ${c} is derived or gated; registers must use a top-level clock input`);
+  }
+  const blocking: Range[] = [], deferred: Range[] = [];
+  const kinds = (c: Node | null) => {
+    if (!c) return;
+    if (c.t === "assign") writeRanges(c, c.nb ? deferred : blocking);
+    if (c.t === "block") c.list.forEach(kinds);
+    if (c.t === "if") { kinds(c.a); kinds(c.b); }
+    if (c.t === "case") { c.items.forEach((it: { c: Node }) => kinds(it.c)); kinds(c.dflt); }
+  };
+  d.seq.forEach((s) => kinds(s.c));
+  for (const r of blocking) if (deferred.some((x) => overlaps(r, x))) throw new NetlistError(`Register ${r[0]} mixes blocking and non-blocking assignments`);
   if (clocks.size > 1) throw new NetlistError(`More than one clock in the design: ${[...clocks].join(", ")}`);
   const topClock = clocks.size ? [...clocks][0] : null;
   if (options.clock && topClock && topClock !== options.clock) throw new NetlistError(`Registers use ${topClock}, not the clock ${options.clock}`);
@@ -534,7 +566,7 @@ export function compile(text: string, options: CompileOptions = {}): Simulation 
   for (const i of d.init) initCode += statementJs(i, ref);
   const combCode = order.map((i) => nodes[i].code).join("\n");
   const regList = [...regs];
-  const next: Record<string, string> = {};
+  const next = dict<string>();
   regList.forEach((r, k) => { next[r] = `p[${k}]`; });
   let seqCode = regList.map((r, k) => `p[${k}]=${ref(r)};`).join("");
   for (const s of d.seq) seqCode += statementJs(s.c, (n) => next[n], true);
@@ -546,7 +578,7 @@ export function compile(text: string, options: CompileOptions = {}): Simulation 
   const f = factory(v, p);
   f.init();
   f.comb();
-  const byName: Record<string, Port> = {};
+  const byName = dict<Port>();
   d.ports.forEach((x) => { byName[x.name] = x; });
   return {
     top,

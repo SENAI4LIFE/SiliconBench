@@ -1,8 +1,7 @@
-import { expectedValue, type ScenarioStep } from "../core/docs.ts";
-import { decodeDigit, inputStates, levelsAt, type Expectation, type TestScenario, type TestSuite } from "../core/tests.ts";
+import { inputCount } from "../core/board.ts";
+import type { ScenarioStep } from "../core/docs.ts";
+import { evaluateExpectation, inputStates, levelsAt, type CheckResult, type Expectation, type TestScenario, type TestSuite } from "../core/tests.ts";
 import type { Workbench } from "./workbench.ts";
-
-export interface CheckResult { pass: boolean; text: string }
 
 let busy = false;
 export const runnerBusy = () => busy;
@@ -19,25 +18,13 @@ export class TestRunner {
   private guard() { if (this.cancelled) throw new Cancelled("Stopped"); }
 
   evaluate(x: Expectation): CheckResult {
-    const b = this.bench, f = b.frame, def = b.board.def;
+    const b = this.bench, f = b.frame;
     if (!f) return { pass: false, text: "?" };
-    if ("display" in x) {
-      const o = def.outputs.find((q) => q.id === x.display)!;
-      const groups = o.groups ?? [];
-      let got = "";
-      for (let g = groups.length - 1; g >= 0; g--) got += decodeDigit(groups[g].map((_, k) => !!b.litState[`${o.id}:${g}:${k}`]));
-      const want = x.value.toUpperCase();
-      return { pass: got === want, text: `${x.display} ${got}${got === want ? "" : ` ≠ ${want}`}` };
-    }
-    if ("leds" in x) {
-      const got = x.indices.map((i) => (b.litState[`${x.leds}:${i}:0`] ? "1" : "0")).join("");
-      return { pass: got === x.value, text: `${x.leds} ${got}${got === x.value ? "" : ` ≠ ${x.value}`}` };
-    }
-    const v = "pin" in x ? b.pinState(x.pin) : f.ports[x.port] === undefined ? null : BigInt(f.ports[x.port]);
-    const want = expectedValue(x.value);
-    const got = v === null ? null : BigInt(v);
-    const name = "pin" in x ? x.pin : x.port;
-    return { pass: got !== null && got === want, text: `${name}=${got === null ? "?" : "0x" + got.toString(16).toUpperCase()}${got === want ? "" : ` ≠ ${String(x.value)}`}` };
+    return evaluateExpectation(x, b.board.def, {
+      lit: (key) => !!b.litState[key],
+      port: (name) => (f.ports[name] === undefined ? null : BigInt(f.ports[name])),
+      pin: (pin) => b.pinState(pin)
+    });
   }
 
   private async start(reset: boolean) {
@@ -45,8 +32,13 @@ export class TestRunner {
     busy = true;
     this.cancelled = false;
     try {
-      this.bench.host.send({ type: "running", value: false });
-      if (reset) this.bench.host.send({ type: "reset" });
+      const host = this.bench.host;
+      host.send({ type: "running", value: false });
+      if (reset) {
+        host.send({ type: "power", value: true });
+        for (const i of this.bench.board.def.inputs) for (let k = 0; k < inputCount(i); k++) host.send({ type: "input", id: i.id, index: k, value: i.initial ?? 0, force: true });
+        host.send({ type: "reset" });
+      }
       await this.bench.settled();
     } catch (e) { busy = false; throw e; }
   }

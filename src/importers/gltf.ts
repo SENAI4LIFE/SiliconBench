@@ -53,16 +53,20 @@ export function readGltfJson(data: ArrayBuffer): { json: Gltf; binary: boolean }
 
 export function summariseGltf(data: ArrayBuffer): Model3D {
   const { json, binary } = readGltfJson(data);
-  const nodes = json.nodes ?? [];
+  if (!json || typeof json !== "object") throw new Error("Not a glTF 2.0 file");
+  const list = <T>(v: T[] | undefined): T[] => (Array.isArray(v) ? v : []);
+  const nodes = list(json.nodes), meshes = list(json.meshes), accessors = list(json.accessors);
+  const seen = new Set<number>();
   const min: Vec3 = [Infinity, Infinity, Infinity], max: Vec3 = [-Infinity, -Infinity, -Infinity];
   let found = false;
   const visit = (i: number, parent: Mat4, depth: number) => {
     const n = nodes[i];
-    if (!n || depth > 64) return;
+    if (!n || typeof n !== "object" || depth > 64 || seen.has(i)) return;
+    seen.add(i);
     const m = multiply(parent, compose(n));
-    if (n.mesh !== undefined) for (const prim of json.meshes?.[n.mesh]?.primitives ?? []) {
-      const acc = json.accessors?.[prim.attributes.POSITION];
-      if (!acc?.min || !acc.max) continue;
+    if (n.mesh !== undefined) for (const prim of list(meshes[n.mesh]?.primitives)) {
+      const acc = accessors[prim?.attributes?.POSITION];
+      if (!Array.isArray(acc?.min) || !Array.isArray(acc.max)) continue;
       const [a, b] = [acc.min, acc.max];
       for (let c = 0; c < 8; c++) {
         const p = apply(m, [c & 1 ? b[0] : a[0], c & 2 ? b[1] : a[1], c & 4 ? b[2] : a[2]]);
@@ -70,12 +74,13 @@ export function summariseGltf(data: ArrayBuffer): Model3D {
         found = true;
       }
     }
-    for (const c of n.children ?? []) visit(c, m, depth + 1);
+    for (const c of list(n.children)) visit(c, m, depth + 1);
   };
-  const scene = json.scenes?.[json.scene ?? 0];
-  const roots = scene?.nodes ?? nodes.map((_, i) => i).filter((i) => !nodes.some((n) => n.children?.includes(i)));
+  const scene = list(json.scenes)[json.scene ?? 0];
+  const children = new Set(nodes.flatMap((n) => list(n?.children)));
+  const roots = Array.isArray(scene?.nodes) ? scene.nodes : nodes.map((_, i) => i).filter((i) => !children.has(i));
   for (const r of roots) visit(r, identity(), 0);
-  return { format: binary ? "glb" : "gltf", data, meshes: json.meshes?.length ?? 0, nodes: nodes.length, bbox: found ? { min, max } : null };
+  return { format: binary ? "glb" : "gltf", data, meshes: meshes.length, nodes: nodes.length, bbox: found && [...min, ...max].every(Number.isFinite) ? { min, max } : null };
 }
 
 export const gltfImporter: Importer = {

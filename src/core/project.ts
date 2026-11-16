@@ -30,9 +30,15 @@ export function normalizeProject(raw: unknown): ProjectPackage {
     if (r.formatVersion !== PROJECT_FORMAT_VERSION) throw new Error(`Unsupported project formatVersion ${String(r.formatVersion)}`);
     const p = r as unknown as ProjectPackage;
     if (!str(p.netlist)) throw new Error("Project package has no netlist");
-    if (!p.constraints || typeof p.constraints.text !== "string") throw new Error("Project package has no constraints");
+    if (!p.constraints || typeof p.constraints.text !== "string" || typeof p.constraints.name !== "string") throw new Error("Project package has no constraints");
+    if (!str(p.name) || !str(p.board)) throw new Error("Project package needs a name and a board");
+    if (p.top !== undefined && typeof p.top !== "string") throw new Error("Project top must be a string");
+    if (p.details !== undefined && !(Array.isArray(p.details) && p.details.every((d) => Array.isArray(d) && typeof d[0] === "string" && typeof d[1] === "string"))) throw new Error("Project details must be [label, value] pairs");
+    if (p.roles !== undefined && !(p.roles && typeof p.roles === "object" && !Array.isArray(p.roles) && Object.values(p.roles).every((v) => typeof v === "string"))) throw new Error("Project roles must map component ids to text");
+    if (p.roleLabel !== undefined && typeof p.roleLabel !== "string") throw new Error("Project roleLabel must be a string");
     return { ...p, clockHz: rate(p.clockHz), ...(p.docs !== undefined ? { docs: validateDocs(p.docs) } : {}), ...(p.tests !== undefined ? { tests: validateTests(p.tests) } : {}) };
   }
+  if (r.format !== undefined) throw new Error(`Unknown project format ${String(r.format)}`);
   if (typeof r.netlist === "string") {
     return {
       format: PROJECT_FORMAT,

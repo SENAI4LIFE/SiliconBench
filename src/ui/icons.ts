@@ -46,6 +46,6 @@ export type IconName = keyof typeof ICONS;
 
 const PATH = /^[MmLlHhVvCcSsQqTtAaZz0-9.,\s+-]*$/;
 export const icon = (name: IconName | string, cls = "sb-icon") => {
-  const d = (ICONS as Record<string, string>)[name] ?? (PATH.test(name) ? name : ICONS.chip);
+  const d = Object.hasOwn(ICONS, name) ? (ICONS as Record<string, string>)[name] : PATH.test(name) ? name : ICONS.chip;
   return `<svg class="${cls.replace(/[^\w -]/g, "")}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${d}"/></svg>`;
 };
