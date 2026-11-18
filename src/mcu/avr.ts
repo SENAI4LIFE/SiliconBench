@@ -75,6 +75,9 @@ export class AvrUno {
     return s === PinState.High ? "high" : s === PinState.Low ? "low" : s === PinState.InputPullUp ? "pullup" : "input";
   }
 
+  /** Drives an ADC-only input (A6 and A7 on the Nano) to the given voltage. */
+  setAnalog(channel: number, volts: number) { if (channel >= 0 && channel < 8) this.adc.channelValues[channel] = volts; }
+
   setInput(name: string, high: boolean) {
     const p = UNO_PINS[name];
     if (!p) return;

@@ -78,9 +78,9 @@ const arduinoUno: PartDef = {
     ...UNO_POWER.map((n, i): PinDef => ({ id: `${n}${n === "GND" ? `_${i}` : ""}`, label: n, x: 9.6 + i, y: 20, power: powerOf(n) })),
     ...UNO_ANALOG.map((n, i): PinDef => ({ id: n, label: n, x: 18.6 + i, y: 20 }))
   ],
-  groups: [["GND_t", "GND_5", "GND_6"], ["SDA", "A4"], ["SCL", "A5"]],
+  groups: [["GND_t", "GND_5", "GND_6"], ["SDA", "A4"], ["SCL", "A5"], ["5V", "IOREF"]],
   source: { label: "Arduino UNO R3 documentation", url: "https://docs.arduino.cc/hardware/uno-rev3/" },
-  mcu: "ATmega328P, 16 MHz", run: "Runs compiled sketches (.hex) in avr8js.", licence: "CC BY-SA 2.5 (Arduino reference design)",
+  mcu: "ATmega328P, 16 MHz", run: "Runs compiled sketches (.hex) in avr8js.", licence: "Creative Commons BY-SA (Arduino reference design; the version is on the schematic)",
   docs: [{ label: "Schematic (PDF)", url: "https://docs.arduino.cc/resources/schematics/A000066-schematics.pdf" }, { label: "Documentation", url: "https://docs.arduino.cc/hardware/uno-rev3/" }],
   note: "ATmega328P at 16 MHz. The L LED is on D13. Running a sketch needs a compiled .hex file."
 };

@@ -554,7 +554,8 @@ body.sb-capturing .sb-pane { border-radius: 0; }
 .lib-licence { align-self: flex-start; padding: 2px 8px; font-size: var(--sb-text-xs); font-weight: 600; color: var(--sb-accent); background: var(--sb-accent-soft); border-radius: 999px; }
 .lib-pinout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(260px, 2fr); gap: var(--sb-space-4); align-items: start; }
 .lib-big { width: 100%; background: var(--sb-canvas); border-radius: var(--sb-radius-m); padding: 8px; }
-.lib-pinout .sb-table { max-height: 420px; overflow: auto; display: block; }
+.lib-table { max-height: 420px; overflow: auto; border-radius: var(--sb-radius-s); }
+.lib-table:focus-visible { box-shadow: var(--sb-focus); outline: none; }
 .lib-power { color: var(--sb-danger); }
 .lib-ground { color: var(--sb-text-3); }
 @media (max-width: 760px) { .lib-pinout { grid-template-columns: 1fr; } .lib-grid { grid-template-columns: 1fr; } }

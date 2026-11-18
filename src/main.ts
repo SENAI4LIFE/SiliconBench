@@ -26,10 +26,10 @@ function shell(embedded: Embedded | null): HTMLElement {
   <header class="sb-topbar">
     <div class="sb-brand"><img src="" alt="" width="28" height="28" data-logo><b data-title>${esc(title)}</b><span class="sb-sep">/</span><span data-subtitle>${esc(embedded?.options?.subtitle ?? t("Simulator"))}</span></div>
     <nav class="sb-tabs" role="tablist" data-abas>
-      <button role="tab" data-tab="board" aria-selected="true">${icon("board")}<span>${t("Simulator")}</span></button>
-      <button role="tab" data-tab="library" aria-selected="false">${icon("breadboard")}<span>${t("Library")}</span></button>
-      <button role="tab" data-tab="import" aria-selected="false">${icon("import")}<span>${t("Import")}</span></button>
-      <button role="tab" data-tab="sobre" aria-selected="false">${icon("help")}<span>${t("Help")}</span></button>
+      <button role="tab" data-tab="board" aria-selected="true" aria-label="${t("Simulator")}">${icon("board")}<span>${t("Simulator")}</span></button>
+      <button role="tab" data-tab="library" aria-selected="false" aria-label="${t("Library")}">${icon("breadboard")}<span>${t("Library")}</span></button>
+      <button role="tab" data-tab="import" aria-selected="false" aria-label="${t("Import")}">${icon("import")}<span>${t("Import")}</span></button>
+      <button role="tab" data-tab="sobre" aria-selected="false" aria-label="${t("Help")}">${icon("help")}<span>${t("Help")}</span></button>
     </nav>
     <div class="sb-tools">
       <label class="sb-tool" title="${t("Language")}">${icon("globe")}<select data-top="lang" aria-label="${t("Language")}"><option value="en">EN</option><option value="pt">PT</option></select></label>

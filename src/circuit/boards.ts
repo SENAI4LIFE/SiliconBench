@@ -16,7 +16,7 @@ export const arduinoNano: PartDef & { style: BoardStyle } = {
   type: "arduino-nano", name: "Arduino Nano", category: "boards", role: "avr", w: 17, h: 8, pins: nanoPins,
   groups: [gnds(nanoPins), supplies(nanoPins, "RESET")],
   style: { color: "#0f6f8f", chip: [5.5, 2.6, 4, 2.8, "ATmega328P"], usb: [-0.9, 2.8, 2.4, 2.4], led: [12, 3.4], headers: [[0.5, 0.5, 15, 1], [0.5, 6.5, 15, 1]] },
-  mcu: "ATmega328P, 16 MHz", run: "Runs compiled sketches (.hex) in avr8js.", licence: "CC BY-SA 2.5 (Arduino reference design)",
+  mcu: "ATmega328P, 16 MHz", run: "Runs compiled sketches (.hex) in avr8js.", licence: "Creative Commons BY-SA (Arduino reference design; the version is on the schematic)",
   source: { label: "Arduino Nano documentation", url: "https://docs.arduino.cc/hardware/nano/" },
   docs: [{ label: "Schematic (PDF)", url: "https://docs.arduino.cc/resources/schematics/A000005-schematics.pdf" }, { label: "Documentation", url: "https://docs.arduino.cc/hardware/nano/" }],
   note: "Pin numbers follow the Arduino documentation. The D13 LED is on the board. Drawing positions are approximate."
@@ -41,9 +41,9 @@ for (let r = 0; r < 18; r++) {
 }
 export const arduinoMega: PartDef & { style: BoardStyle } = {
   type: "arduino-mega-2560", name: "Arduino Mega 2560 Rev3", category: "boards", role: "board", w: 40, h: 21, pins: megaPins,
-  groups: [gnds(megaPins), ["SDA", "D20"], ["SCL", "D21"]],
+  groups: [gnds(megaPins), ["SDA", "D20"], ["SCL", "D21"], ["5V_p", "5V_a", "5V_b", "IOREF"]],
   style: { color: "#00878f", chip: [16, 8.5, 6, 6, "ATmega2560"], usb: [-1.4, 2.5, 4.6, 4.6], headers: [[7.5, 0.5, 10, 1], [18.1, 0.5, 8, 1], [26.5, 0.5, 8, 1], [9.1, 19.5, 8, 1], [18.1, 19.5, 8, 1], [26.5, 19.5, 8, 1], [36.5, 1.5, 2, 18]] },
-  mcu: "ATmega2560, 16 MHz", run: "Pinout and wiring only. The ATmega2560 is not emulated yet.", licence: "CC BY-SA 2.5 (Arduino reference design)",
+  mcu: "ATmega2560, 16 MHz", run: "Pinout and wiring only. The ATmega2560 is not emulated yet.", licence: "Creative Commons BY-SA (Arduino reference design; the version is on the schematic)",
   source: { label: "Arduino Mega 2560 Rev3 documentation", url: "https://docs.arduino.cc/hardware/mega-2560/" },
   docs: [{ label: "Schematic (PDF)", url: "https://docs.arduino.cc/resources/schematics/A000067-schematics.pdf" }, { label: "Documentation", url: "https://docs.arduino.cc/hardware/mega-2560/" }],
   note: "Header order from the Arduino documentation; SDA/SCL beside AREF are the same signals as D20/D21. Drawing positions are approximate."
@@ -71,7 +71,7 @@ export const bluePill: PartDef & { style: BoardStyle } = {
   type: "stm32-blue-pill", name: "STM32F103C8T6 Blue Pill", category: "boards", role: "board", w: 22, h: 8, pins: bpPins,
   groups: [gnds(bpPins), supplies(bpPins, "3V3")],
   style: { color: "#1d4fd8", chip: [8, 2.4, 4, 3.2, "STM32F103"], usb: [20.4, 2.8, 2.4, 2.4], headers: [[0.5, 0.5, 20, 1], [0.5, 6.5, 20, 1]] },
-  mcu: "STM32F103C8, Cortex-M3, 72 MHz", run: "Pinout and wiring only. The STM32 is not emulated yet.", licence: "Community board; reference from STM32-base (CC BY-NC 4.0)",
+  mcu: "STM32F103C8, Cortex-M3, 72 MHz", run: "Pinout and wiring only. The STM32 is not emulated yet.", licence: "Community clone design with no published licence; pinout reference from STM32-base",
   source: { label: "STM32-base: Blue Pill", url: "https://stm32-base.org/boards/STM32F103C8T6-Blue-Pill" },
   docs: [{ label: "Board reference", url: "https://stm32-base.org/boards/STM32F103C8T6-Blue-Pill" }],
   note: "Header pins are numbered from the same end, as on STM32-base. The LED is on PC13. Clones differ; check your board."
@@ -92,7 +92,7 @@ export const iceBreaker: PartDef & { style: BoardStyle } = {
   type: "icebreaker", name: "iCEBreaker v1.1a (iCE40UP5K)", category: "boards", role: "board", w: 28, h: 15, pins: iceboxPins,
   groups: [gnds(iceboxPins), iceboxPins.filter((p) => p.label === "3V3").map((p) => p.id)],
   style: { color: "#3b2a6b", chip: [11, 4, 5, 5, "iCE40UP5K"], usb: [-1, 4.5, 2.6, 2.2], headers: [[1.5, 11.5, 6, 2], [10.5, 11.5, 6, 2], [19.5, 11.5, 6, 2]] },
-  mcu: "Lattice iCE40UP5K FPGA, 12 MHz clock", run: "Pinout and wiring only. Add a board package to simulate designs on it.", licence: "Open hardware; design files on GitHub (no licence file in the repository)",
+  mcu: "Lattice iCE40UP5K FPGA, 12 MHz clock", run: "Pinout and wiring only. The iCE40 FPGA pins are not simulated in the circuit.", licence: "Open hardware; design files on GitHub (no licence file in the repository)",
   source: { label: "iCEBreaker repository", url: "https://github.com/icebreaker-fpga/icebreaker" },
   docs: [{ label: "Schematic v1.1a (PDF)", url: "https://github.com/icebreaker-fpga/icebreaker/blob/master/hardware/v1.1a/icebreaker-sch.pdf" }, { label: "Pin constraints (icebreaker.pcf)", url: "https://github.com/icebreaker-fpga/icebreaker-verilog-examples/blob/main/icebreaker/icebreaker.pcf" }],
   note: "Each PMOD label shows its FPGA package pin from icebreaker.pcf. Pins 5 and 11 are GND, 6 and 12 are 3.3 V. Connector positions are approximate."

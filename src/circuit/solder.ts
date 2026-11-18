@@ -11,9 +11,9 @@ export type Alloy = keyof typeof ALLOYS;
 export const AMBIENT = 25;
 /** Thermal time constant of a through-hole pad and lead heated by the iron tip (s). */
 export const TAU = 1.0;
-/** The joint must pass the liquidus by this margin for the solder to wet the pad and lead. */
+/** Teaching heuristic: the joint is taken as wetted once it passes the liquidus by this margin. Real wetting depends on flux and dwell. */
 export const WETTING_MARGIN = 40;
-/** After this many seconds above the liquidus the flux is spent and the excess solder spreads to the next pad. */
+/** Teaching heuristic: after this many seconds molten the flux is taken as spent, and solder can run to a neighbouring joint. */
 export const MAX_MOLTEN = 2.5;
 
 export interface SolderState { t: number; temp: number; neighbour: number; molten: boolean; wetted: boolean; moltenFor: number; quality: JointQuality }
