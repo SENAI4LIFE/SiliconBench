@@ -1,4 +1,4 @@
-import { avrInstruction, AVRIOPort, AVRTimer, AVRUSART, CPU, PinState, portBConfig, portCConfig, portDConfig, timer0Config, timer1Config, timer2Config, usart0Config } from "avr8js";
+import { adcConfig, AVRADC, avrInstruction, AVRIOPort, AVRTimer, AVRUSART, CPU, PinState, portBConfig, portCConfig, portDConfig, timer0Config, timer1Config, timer2Config, usart0Config } from "avr8js";
 
 export const UNO_HZ = 16_000_000;
 const FLASH = 0x8000;
@@ -19,8 +19,8 @@ export function parseHex(text: string, size = FLASH): Uint8Array {
     if (type === 0) {
       for (let i = 0; i < n; i++) { const a = base + addr + i; if (a >= size) throw new Error("The program does not fit in the flash memory"); out[a] = bytes[4 + i]; }
     } else if (type === 1) break;
-    else if (type === 2) base = ((bytes[4] << 8) | bytes[5]) << 4;
-    else if (type === 4) base = ((bytes[4] << 8) | bytes[5]) << 16;
+    else if (type === 2) base = ((bytes[4] << 8) | bytes[5]) * 16;
+    else if (type === 4) base = ((bytes[4] << 8) | bytes[5]) * 65536;
   }
   if (!records) throw new Error("The HEX file is empty");
   return out;
@@ -50,6 +50,7 @@ export class AvrUno {
     new AVRTimer(this.cpu, timer0Config);
     new AVRTimer(this.cpu, timer1Config);
     new AVRTimer(this.cpu, timer2Config);
+    new AVRADC(this.cpu, adcConfig);
     this.ports = { B: new AVRIOPort(this.cpu, portBConfig), C: new AVRIOPort(this.cpu, portCConfig), D: new AVRIOPort(this.cpu, portDConfig) };
     const usart = new AVRUSART(this.cpu, usart0Config, UNO_HZ);
     usart.onByteTransmit = (b) => { const c = String.fromCharCode(b); this.serial = (this.serial + c).slice(-8000); this.onSerial?.(c); };

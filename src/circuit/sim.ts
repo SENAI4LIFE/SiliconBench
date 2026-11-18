@@ -40,15 +40,22 @@ export function evaluate(doc: CircuitDoc, nets: Nets, input: SimInput = {}): Cir
     const a = nets.net(pinKey(p.id, "1")), b = nets.net(pinKey(p.id, "2"));
     if (a !== b) { link(a, b); link(b, a); }
   }
-  const queue = [...level.keys()].filter((n) => level.get(n) !== null);
-  const conflict = new Set<string>();
-  while (queue.length) {
-    const n = queue.shift()!, v = level.get(n);
-    if (v === null || v === undefined || conflict.has(n)) continue;
-    for (const m of edges.get(n) ?? []) {
-      if (strong.has(m) || conflict.has(m)) continue;
-      if (!level.has(m)) { level.set(m, v); queue.push(m); } else if (level.get(m) !== v) { conflict.add(m); level.set(m, null); }
+  // Each group of undriven nets joined by resistors takes the level of the drivers around it, or none if they disagree.
+  const seen = new Set<string>();
+  for (const start of edges.keys()) {
+    if (strong.has(start) || seen.has(start)) continue;
+    const group: string[] = [], values = new Set<Level>(), stack = [start];
+    seen.add(start);
+    while (stack.length) {
+      const n = stack.pop()!;
+      group.push(n);
+      for (const m of edges.get(n) ?? []) {
+        if (strong.has(m)) { values.add(level.get(m) ?? null); continue; }
+        if (!seen.has(m)) { seen.add(m); stack.push(m); }
+      }
     }
+    const v: Level = values.size === 1 ? [...values][0] : null;
+    if (values.size) for (const n of group) level.set(n, v);
   }
   const lv = (key: string): Level => level.get(nets.net(key)) ?? null;
   const leds = new Map<string, boolean>(), segments = new Map<string, Record<string, boolean>>();

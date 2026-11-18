@@ -95,3 +95,18 @@ test("readCircuit drops malformed entries", () => {
   assert.deepEqual(d.wires, [{ id: "w2", a: "a1:A", b: "a1:K" }]);
   assert.equal(d.joints.length, 0);
 });
+
+test("resistor chains between opposite supplies leave every middle net undefined", () => {
+  const c = doc([{ id: "u", type: "arduino-uno-r3", x: 0, y: 0 }, { id: "r1", type: "resistor", x: 40, y: 0 }, { id: "r2", type: "resistor", x: 40, y: 5 }, { id: "r3", type: "resistor", x: 40, y: 10 }],
+    [{ id: "w1", a: "u:5V", b: "r1:1" }, { id: "w2", a: "r1:2", b: "r2:1" }, { id: "w3", a: "r2:2", b: "r3:1" }, { id: "w4", a: "r3:2", b: "u:GND_5" }]);
+  const s = evaluate(c, buildNets(c));
+  assert.equal(s.level("r1:2"), null);
+  assert.equal(s.level("r2:2"), null);
+});
+
+test("readCircuit rejects unknown pins and joints off solderable boards", () => {
+  const d = readCircuit({ parts: [{ id: "d", type: "led", x: 0, y: 0 }, { id: "pb", type: "perfboard", x: 0, y: 10 }],
+    wires: [{ id: "w1", a: "d:A", b: "d:ZZ" }], joints: [{ at: "d:A", quality: "bridge", bridge: "d:K" }, { at: "pb:h0_0", quality: "bridge", bridge: "pb:h5_5" }, { at: "pb:h1_1", quality: "bridge", bridge: "pb:h1_2" }] });
+  assert.equal(d.wires.length, 0);
+  assert.deepEqual(d.joints, [{ at: "pb:h0_0", quality: "good" }, { at: "pb:h1_1", quality: "bridge", bridge: "pb:h1_2" }]);
+});

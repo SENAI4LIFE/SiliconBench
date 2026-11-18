@@ -26,6 +26,7 @@ export class Esp32Link {
       }
     };
     ws.onmessage = (e) => {
+      if (this.ws !== ws) return;
       let m: { type?: string; data?: string; message?: string; code?: number };
       try { m = JSON.parse(String(e.data)); } catch { return; }
       if (m.type === "serial" && typeof m.data === "string") this.serial = (this.serial + m.data).slice(-20000);
@@ -35,7 +36,7 @@ export class Esp32Link {
       else if (m.type === "log" && typeof m.data === "string") this.message = m.data.slice(0, 300);
       this.onChange?.();
     };
-    ws.onerror = () => this.fail("Could not reach the bridge. Start it with: node tools/esp32-bridge.mjs");
+    ws.onerror = () => this.ws === ws && this.fail("Could not reach the bridge. Start it with: node tools/esp32-bridge.mjs");
     ws.onclose = () => { if (this.ws === ws && this.state !== "error") { this.state = this.state === "running" ? "stopped" : this.state; this.onChange?.(); } };
   }
 
@@ -44,7 +45,7 @@ export class Esp32Link {
   stop() {
     const ws = this.ws;
     this.ws = null;
-    if (ws) { try { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "stop" })); ws.close(); } catch { /* closed */ } }
+    if (ws) { ws.onmessage = ws.onerror = ws.onclose = null; try { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "stop" })); ws.close(); } catch { /* closed */ } }
     if (this.state === "running" || this.state === "connecting") this.state = "stopped";
   }
 

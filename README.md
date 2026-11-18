@@ -91,6 +91,7 @@ npm run build:single
 - [Architecture](#architecture)
 - [Board format](#board-format)
 - [Project packages](#project-packages)
+- [Circuit builder](#circuit-builder)
 - [Automated tests](#automated-tests)
 - [Project documentation](#project-documentation)
 - [Single-file build](#single-file-build)
@@ -102,7 +103,7 @@ npm run build:single
 ## Overview
 
 - **Simulation.** The synthesised Verilog netlist of the design runs cycle by cycle. Each top-level port is tied to a switch, button, LED or 7-segment display of the board through the pin constraints, exactly as the vendor tools tie them.
-- **Workbench.** Panes dock side by side or stacked (1, 2, 3 or 4) and open at equal sizes. A double-click on a divider makes the split equal again. There are ten views: top, bottom, 3D, wiring, components, electronics, logic analyser, layers, tests and docs. On phones it switches to one pane with a view bar and a bottom toolbar.
+- **Workbench.** Panes dock side by side or stacked (1, 2, 3 or 4) and open at equal sizes. A double-click on a divider makes the split equal again. There are eleven views: top, bottom, 3D, wiring, circuit, components, electronics, logic analyser, layers, tests and docs. On phones it switches to one pane with a view bar and a bottom toolbar.
 - **Inspection.** The magnifier identifies each part. Its card shows a small 3D model, the connections to the FPGA, the pins used by the project and the official datasheet link. Nets can show their live logic level on the board.
 - **3D.** The board is textured from its own artwork, with component blocks, standoffs, an optional acrylic cover with screws over the LEDs and displays, and cables that are plugged in only while the board is powered.
 - **Interface.** It is English-first, with Portuguese available. It has light and dark themes, keyboard and touch input, and export to PNG, SVG, CSV and JSON. Capture mode records video of a view.
@@ -171,7 +172,32 @@ python tools/package_project.py path/to/pins.xdc --top top --source pkg.vhd --so
 
 A browser runs a few million cycles per second, well below a 50 MHz board clock. Synthesise with reduced timing generics and pass the same rate to `--clock-hz`, so that times on screen match the real board.
 
-A package (`format: "siliconbench-project"`) carries `name`, `board`, `top`, `clockHz`, the netlist, the constraints file (`name` and `text`), and optional `details`, `roles` and `roleLabel`. Packages from the earlier Simulador C5G tools are converted when they load.
+A package (`format: "siliconbench-project"`) carries `name`, `board`, `top`, `clockHz`, the netlist, the constraints file (`name` and `text`), and optional `details`, `roles`, `roleLabel`, `docs`, `tests` and `circuit`. **Save project** in the toolbar writes all of it, with your edits, to a `.sbproj` file that opens again from the start page. Packages from the earlier Simulador C5G tools are converted when they load.
+
+## Circuit builder
+
+The **Circuit** view is a breadboard bench around the simulated design. Pick a part in the library and click the canvas, or drag it in. Drag to move, `R` rotates, `Delete` removes and `Ctrl+Z` undoes. The wheel or a pinch zooms, and dragging the background pans.
+
+| Part | Details |
+| --- | --- |
+| FPGA board | The board's GPIO 2×20 header, mapped to FPGA pins from the board's pin tables. Output ports drive the header and input ports read it, through the project constraints. |
+| Arduino UNO R3 | Header order from the [Arduino documentation](https://docs.arduino.cc/hardware/uno-rev3/), with approximate positions. Load a compiled `.hex` and the ATmega328P runs in [avr8js](https://github.com/wokwi/avr8js) (MIT), with pull-ups and a serial monitor. |
+| ESP32-DevKitC V4 | J2 and J3 pin order from the [Espressif user guide](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc/user_guide.html). Firmware runs through the local QEMU bridge below. |
+| Breadboards | 830 and 400 points. Columns a–e and f–j are joined and the rails run along each edge. |
+| Perfboard, stripboard | Pads, or copper strips per row. A part connects only once its hole is soldered. |
+| Components | LED, resistor, push button, slide switch, 7-segment display (common anode or cathode). |
+
+Wires join any two pins. Hovering a pin shows its net and live level. The status line warns about shorts between supply and ground, LEDs with no current-limiting resistor and holes still to solder.
+
+**Soldering.** With the solder tool, hold on a perfboard hole. A ring fills while the iron is on. Release in the green zone for a good joint. Releasing too early leaves a cold joint that does not conduct. Holding too long bridges the hole to its neighbour, which shorts the two pads. The delete tool removes a joint.
+
+**ESP32 bridge.** Espressif QEMU (GPL-2.0) runs on your computer as a separate program. Install it with ESP-IDF (`python $IDF_PATH/tools/idf_tools.py install qemu-xtensa`), then start the bridge:
+
+```bash
+node tools/esp32-bridge.mjs
+```
+
+Paste the printed `ws://127.0.0.1:8765/?token=…` address into the ESP32 part, and choose a merged flash image (`esptool.py --chip esp32 merge_bin --fill-flash-size 4MB -o flash_image.bin @flash_args`). The serial output appears in the part's monitor. Espressif QEMU emulates the UART but has no external GPIO interface, so the ESP32 pins do not drive the circuit.
 
 ## Automated tests
 
@@ -259,7 +285,7 @@ npm run typecheck
 npm test
 ```
 
-The tests cover the netlist compiler, the constraint readers, the engine and runner, every board package, the importers, the documentation format, the counter example with its scenario, the headless runner, the board scaffolder and the MCP server. To compare the compiled netlist with a GHDL waveform, cycle by cycle:
+The tests cover the netlist compiler, the constraint readers, the engine and runner, every board package, the importers, the documentation format, the counter example with its scenario, the headless runner, the board scaffolder, the MCP server, the circuit nets, solder joints and logic levels, and the AVR runner. To compare the compiled netlist with a GHDL waveform, cycle by cycle:
 
 ```bash
 node tools/equivalence.ts netlist.v simulation.vcd map.json
@@ -280,11 +306,13 @@ SiliconBench/
 │   └── manifest.webmanifest
 ├── src/
 │   ├── core/               netlist, constraints, board and project formats, scaffolder, loader
+│   ├── circuit/            parts catalog, circuit format, nets and logic evaluation
 │   ├── engine/             engine, runner, worker host, headless test runner
 │   ├── importers/          KiCad PCB, glTF, Verilog and planned importers
+│   ├── mcu/                Arduino UNO (avr8js) and the ESP32 bridge client
 │   ├── ui/                 workbench and views
 │   └── main.ts             app shell
-├── tools/                  package_project.py, build-single.mjs, equivalence.ts
+├── tools/                  package_project.py, build-single.mjs, equivalence.ts, esp32-bridge.mjs
 │   └── mcp/                MCP server (server.ts) and its tools (tools.ts)
 ├── tests/                  node --test suites
 └── docs/readme-assets/     README screenshots

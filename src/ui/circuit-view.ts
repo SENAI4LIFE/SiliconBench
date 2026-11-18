@@ -141,6 +141,7 @@ export class CircuitView {
   private solderHold: { hole: PinHit; start: number; raf: number } | null = null;
   private readonly mcus = new Map<string, { hex: string; uno: AvrUno | null; error?: string }>();
   private raf = 0;
+  private readonly source: string;
   private readonly esp = new Map<string, Esp32Link>();
   private lastRun = 0;
 
@@ -152,7 +153,8 @@ export class CircuitView {
     this.fpga = fpgaTemplate(def.name, Object.fromEntries(table.map((r) => [String(r[0]), String(r[1])])));
     this.extra = [this.fpga];
     this.storeKey = `circuit:${def.id}:${bench.project.name}`;
-    const saved = (() => { try { const raw = storage.get(this.storeKey); return raw ? JSON.parse(raw) : null; } catch { return null; } })();
+    this.source = bench.project.circuit === undefined ? "" : JSON.stringify(bench.project.circuit);
+    const saved = (() => { try { const raw = storage.get(this.storeKey); const v = raw ? JSON.parse(raw) : null; return v && v.source === this.source && v.doc ? v.doc : null; } catch { return null; } })();
     const initial = saved ?? bench.project.circuit;
     this.doc = initial ? readCircuit(initial, this.extra) : this.starter();
     root.innerHTML = this.template();
@@ -213,7 +215,9 @@ export class CircuitView {
 
   private snapshot() { this.undo.push(JSON.stringify(this.doc)); if (this.undo.length > 60) this.undo.shift(); }
 
-  private changed() { storage.set(this.storeKey, JSON.stringify(this.doc)); this.rebuild(); }
+  private persist() { storage.set(this.storeKey, JSON.stringify({ source: this.source, doc: this.doc })); }
+
+  private changed() { this.persist(); this.rebuild(); }
 
   private rebuild() {
     this.nets = buildNets(this.doc, this.extra);
@@ -225,6 +229,7 @@ export class CircuitView {
       for (const pin of d.pins) { const [x, y] = pinWorld(d, p, pin); this.pins.push({ key: pinKey(p.id, pin.id), x, y, host, label: `${p.id} · ${pin.label ?? pin.id}` }); }
     }
     this.syncMcus();
+    for (const [id, link] of this.esp) if (!this.doc.parts.some((p) => p.id === id && p.type === "esp32-devkitc-v4")) { link.stop(); this.esp.delete(id); }
     this.render();
     this.simulate();
   }
@@ -246,7 +251,8 @@ export class CircuitView {
     this.lastRun = now;
     const f = this.bench.frame;
     if (f?.running !== false) {
-      for (const m of this.mcus.values()) m.uno?.run(dt);
+      const budget = Math.max(2, 12 / this.mcus.size);
+      for (const m of this.mcus.values()) m.uno?.run(dt, budget);
       this.simulate();
       const sel = this.selected && this.mcus.get(this.selected)?.uno;
       const out = sel && this.root.querySelector<HTMLElement>("[data-serial]");
@@ -550,7 +556,7 @@ export class CircuitView {
     canvas.addEventListener("pointerdown", (e) => {
       canvas.focus({ preventScroll: true });
       pointers.set(e.pointerId, [e.clientX, e.clientY]);
-      if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), k: this.view.k }; drag = null; pan = null; return; }
+      if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), k: this.view.k }; cancel(); return; }
       const [gx, gy] = this.grid(e);
       const target = e.target as Element;
       if (this.placing) { this.place(this.placing, gx, gy); this.placing = null; this.root.querySelectorAll(".cv-active").forEach((x) => x.classList.remove("cv-active")); return; }
@@ -604,6 +610,17 @@ export class CircuitView {
         svg("line", { x1: this.wireFrom.x * G, y1: this.wireFrom.y * G, x2: (pin?.x ?? gx) * G, y2: (pin?.y ?? gy) * G, class: "cv-rubber", stroke: this.wireColor }, this.overlay);
       }
     });
+    const cancel = () => {
+      if (this.solderHold) { cancelAnimationFrame(this.solderHold.raf); this.solderHold = null; this.overlay.innerHTML = ""; }
+      if (drag) {
+        const p = this.doc.parts.find((q) => q.id === drag!.id);
+        if (p?.pressed) p.pressed = false;
+        if (drag.moved) { this.undo.push(drag.snap); this.persist(); }
+        drag = null;
+        this.rebuild();
+      }
+      pan = null;
+    };
     const up = (e: PointerEvent) => {
       pointers.delete(e.pointerId);
       if (pointers.size < 2) pinch = null;
@@ -613,14 +630,14 @@ export class CircuitView {
         const role = p && this.def(p)?.role;
         if (p && role === "button") { p.pressed = false; }
         if (p && role === "switch" && !drag.moved) { p.pos = p.pos === 1 ? 0 : 1; }
-        if (drag.moved || role === "switch") { this.undo.push(drag.snap); storage.set(this.storeKey, JSON.stringify(this.doc)); }
+        if (drag.moved || role === "switch") { this.undo.push(drag.snap); this.persist(); }
         drag = null;
         this.rebuild();
       }
       pan = null;
     };
     canvas.addEventListener("pointerup", up);
-    canvas.addEventListener("pointercancel", up);
+    canvas.addEventListener("pointercancel", (e) => { pointers.delete(e.pointerId); if (pointers.size < 2) pinch = null; cancel(); });
     canvas.addEventListener("pointerleave", () => { $(this.root, ".cv-tip").hidden = true; this.highlightNet(null); });
     canvas.addEventListener("wheel", (e) => { e.preventDefault(); this.zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
     canvas.addEventListener("keydown", (e) => {

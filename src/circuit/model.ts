@@ -48,18 +48,27 @@ export function readCircuit(raw: unknown, extra: PartDef[] = []): CircuitDoc {
     ids.add(p.id);
     doc.parts.push({ id: p.id, type: p.type, x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, rot, props, ...(p.pressed ? { pressed: true } : {}), ...(p.pos === 1 ? { pos: 1 as const } : {}) });
   }
-  const validKey = (k: unknown): k is string => typeof k === "string" && k.length < 100 && ids.has(splitKey(k)[0]);
+  const pinSets = new Map(doc.parts.map((p) => [p.id, new Set(partDef(p.type, extra)?.pins.map((q) => q.id) ?? [])]));
+  const solderable = new Set(doc.parts.filter((p) => partDef(p.type, extra)?.solder).map((p) => p.id));
+  const validKey = (k: unknown): k is string => { if (typeof k !== "string" || k.length >= 100) return false; const [part, pin] = splitKey(k); return !!pinSets.get(part)?.has(pin); };
+  const padKey = (k: unknown): k is string => validKey(k) && solderable.has(splitKey(k)[0]);
   const wids = new Set<string>();
   for (const w of Array.isArray(r.wires) ? r.wires.slice(0, 5000) : []) {
     if (!w || typeof w.id !== "string" || !ID.test(w.id) || wids.has(w.id) || !validKey(w.a) || !validKey(w.b) || w.a === w.b) continue;
     wids.add(w.id);
     doc.wires.push({ id: w.id, a: w.a, b: w.b, ...(typeof w.color === "string" && /^#[0-9a-f]{6}$/i.test(w.color) ? { color: w.color } : {}) });
   }
+  const adjacent = (a: string, b: string) => {
+    const part = doc.parts.find((p) => p.id === splitKey(a)[0])!, def = partDef(part.type, extra)!;
+    const pa = def.pins.find((q) => q.id === splitKey(a)[1])!, pb = def.pins.find((q) => q.id === splitKey(b)[1])!;
+    return Math.abs(pa.x - pb.x) + Math.abs(pa.y - pb.y) === 1;
+  };
   const at = new Set<string>();
   for (const j of Array.isArray(r.joints) ? r.joints.slice(0, 20000) : []) {
-    if (!j || !validKey(j.at) || at.has(j.at) || !["good", "cold", "bridge"].includes(j.quality)) continue;
+    if (!j || !padKey(j.at) || at.has(j.at) || !["good", "cold", "bridge"].includes(j.quality)) continue;
     at.add(j.at);
-    doc.joints.push({ at: j.at, quality: j.quality, ...(j.quality === "bridge" && validKey(j.bridge) ? { bridge: j.bridge } : {}) });
+    const bridge = j.quality === "bridge" && padKey(j.bridge) && splitKey(j.bridge)[0] === splitKey(j.at)[0] && adjacent(j.at, j.bridge) ? j.bridge : undefined;
+    doc.joints.push({ at: j.at, quality: j.quality === "bridge" && !bridge ? "good" : j.quality, ...(bridge ? { bridge } : {}) });
   }
   if (r.firmware && typeof r.firmware === "object") {
     for (const [id, hex] of Object.entries(r.firmware)) if (ids.has(id) && typeof hex === "string" && hex.length < 400_000 && /^[:0-9A-Fa-f\s]*$/.test(hex)) (doc.firmware ??= {})[id] = hex;
