@@ -180,12 +180,12 @@ test("on-board components and silkscreen stay clear of headers, pin labels and e
 });
 
 
-test("Espressif headers preserve every signal in the official guide tables", () => {
+test("Espressif headers match PCB markings with J3 above J1/J2 and antenna left", () => {
   const cases: [string, string, string[], number][] = [
     ["esp32-s3-devkitc-1", "J1", ["3V3 3V3 RST 4 5 6 7 15 16 17 18 8 3 46 9 10 11 12 13 14 5V G", "G TX RX 1 2 42 41 40 39 38 37 36 35 0 45 48 47 21 20 19 G G"], 9],
-    ["esp32-c3-devkitm-1", "J1", ["GND 3V3 3V3 IO2 IO3 GND RST GND IO0 IO1 IO10 GND 5V 5V GND", "GND TX RX GND IO9 IO8 GND IO7 IO6 IO5 IO4 GND IO18 IO19 GND"], 9],
+    ["esp32-c3-devkitm-1", "J1", ["GND 3V3 3V3 2 3 GND RST GND 0 1 10 GND 5V 5V GND", "GND TX RX GND 9 8 GND 7 6 5 4 GND 18 19 GND"], 9],
     ["esp32-c6-devkitc-1", "J1", ["3V3 RST 4 5 6 7 0 1 8 10 11 2 3 5V G NC", "G TX RX 15 23 22 21 20 19 18 9 G 13 12 G NC"], 9],
-    ["esp32-s2-saola-1", "J2", ["3V3 IO0 IO1 IO2 IO3 IO4 IO5 IO6 IO7 IO8 IO9 IO10 IO11 IO12 IO13 IO14 IO15 IO16 IO17 5V0 GND", "GND RST IO46 IO45 IO44 IO43 IO42 IO41 IO40 IO39 IO38 IO37 IO36 IO35 IO34 IO33 IO26 IO21 IO20 IO19 IO18"], 10]
+    ["esp32-s2-saola-1", "J2", ["3V3 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 5V GND", "GND RST 46 45 RX TX 42 41 40 39 38 37 36 35 34 33 26 21 20 19 18"], 10]
   ];
   for (const [type, first, tables, gap] of cases) {
     const d = CATALOG.find((d) => d.type === type)!;
@@ -193,16 +193,72 @@ test("Espressif headers preserve every signal in the official guide tables", () 
     assert.equal(d.pins.length, tables.join(" ").split(" ").length);
     tables.forEach((table, side) => table.split(" ").forEach((label, i) => {
       const p = d.pins.find((p) => p.id === `${side ? "J3" : first}_${i + 1}`)!;
-      assert.deepEqual([p.label, p.x, p.y], [label, i, side * gap], `${type} ${p.id}`);
+      assert.deepEqual([p.label, p.x, p.y], [label, i, (1 - side) * gap], `${type} ${p.id}`);
     }));
   }
   const m = CATALOG.find((d) => d.type === "esp32-devkitm-1")!;
-  const labels = "GND 3V3 I36 I37 I38 I39 RST I34 I35 IO32 IO33 IO25 IO26 IO27 IO14 5V GND IO12 IO13 IO15 IO2 IO0 IO4 IO9 IO10 IO5 IO18 IO23 IO19 IO22 IO21 RXD0 TXD0 GND".split(" ");
+  const labels = "GND 3V3 36 37 38 39 RST 34 35 32 33 25 26 27 14 5V GND 12 13 15 2 0 4 9 10 5 18 23 19 22 21 TX RX GND".split(" ");
   assert.equal(m.pins.length, 34);
   labels.forEach((label, i) => {
     const p = m.pins.find((p) => p.id === `P${i + 1}`)!;
-    assert.deepEqual([p.label, p.x, p.y], [label, i < 17 ? i : 33 - i, i < 17 ? 0 : 9]);
+    assert.deepEqual([p.label, p.x, p.y], [label, i < 17 ? i : 33 - i, i < 17 ? 9 : 0]);
   });
+});
+
+test("Espressif controls, USB identities, fitted parts and power LEDs match official sources", () => {
+  const cases: [string, boolean | undefined, string, string, string, string, string?][] = [
+    ["esp32-s3-devkitc-1", undefined, "U4", "U3", "U2", "3.3 V", "38"],
+    ["esp32-c3-devkitm-1", true, "U4", "U3", "U2", "5 V", "8"],
+    ["esp32-c6-devkitc-1", false, "U4", "U3", "U2", "3.3 V", "8"],
+    ["esp32-devkitm-1", true, "U4", "U3", "U2", "3.3 V"],
+    ["esp32-s2-saola-1", true, "U1", "U4", "U5", "3.3 V", "18"]
+  ];
+  for (const [type, resetAbove, moduleRef, bridgeRef, regulatorRef, rail, rgbPin] of cases) {
+    const d = CATALOG.find((d) => d.type === type)!;
+    const components = d.style!.components!;
+    const component = (ref: string) => {
+      const matches = components.filter((c) => c.ref === ref);
+      assert.equal(matches.length, 1, `${type} ${ref}`);
+      return matches[0];
+    };
+    const boot = component("BOOT"), reset = component("RESET"), uart = component("USB-UART");
+    if (resetAbove !== undefined) assert.equal(reset.y < boot.y, resetAbove, type);
+    if (resetAbove) {
+      const usbCenter = uart.y + uart.h / 2;
+      assert.ok(reset.y + reset.h / 2 < usbCenter && boot.y + boot.h / 2 > usbCenter, type);
+    } else {
+      const native = component("USB");
+      assert.ok(native.y + native.h <= uart.y, type);
+      assert.match(native.name, /native/);
+      assert.match(native.detail, /native USB/);
+    }
+    assert.match(uart.name, /UART/);
+    assert.match(uart.detail, /USB-to-UART bridge/);
+    assert.equal(component(moduleRef).kind, "module");
+    assert.equal(component(bridgeRef).name, "CP2102N-A02-GQFN28");
+    assert.equal(component(regulatorRef).name, "SGM2212-3.3XKC3G/TR");
+    const power = component("D5");
+    assert.equal(power.kind, "led");
+    assert.equal(power.name, `${rail} power LED`);
+    assert.ok(power.detail.includes(`${rail} rail`));
+    assert.equal(power.pin, undefined, "power LED is independent of GPIO");
+    if (rgbPin) {
+      const rgb = component("RGB");
+      assert.equal(rgb.pin, rgbPin);
+      assert.ok(d.pins.some((p) => p.label === rgb.pin));
+      assert.match(rgb.detail, new RegExp(`GPIO${rgbPin}\\b`));
+      assert.equal(components.filter((c) => c.kind === "led").length, 2);
+    } else assert.equal(components.filter((c) => c.kind === "led").length, 1);
+  }
+});
+
+test("Espressif notes retain guide signal names and GPIO mappings for printed markings", () => {
+  const note = (type: string) => CATALOG.find((d) => d.type === type)!.note!;
+  assert.match(note("esp32-c3-devkitm-1"), /GPIOs.*IO0-IO10, IO18\/IO19/);
+  assert.match(note("esp32-c3-devkitm-1"), /TX=GPIO21, RX=GPIO20/);
+  assert.match(note("esp32-devkitm-1"), /I34-I39.*input-only/);
+  assert.match(note("esp32-devkitm-1"), /P32 prints TX, guide RXD0=GPIO3; P33 prints RX, guide TXD0=GPIO1/);
+  assert.match(note("esp32-s2-saola-1"), /RX=GPIO44 \(IO44\), TX=GPIO43 \(IO43\), 5V=guide 5V0/);
 });
 
 test("new Espressif boards have distinct modules, documented metadata and connected grounds", () => {

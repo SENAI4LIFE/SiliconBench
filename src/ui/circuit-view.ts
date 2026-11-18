@@ -103,8 +103,12 @@ function drawComponent(c: BoardComponent): string {
 /** Generic development board: outline, headers, processor, USB and pin labels from the board definition. */
 export function drawBoard(def: PartDef): string {
   const st = def.style!;
-  let s = st.outline?.length ? `<path d="M${st.outline.map(([x, y]) => `${x} ${y}`).join("L")}Z" fill="${esc(st.color)}" class="cv-devboard"/>` : `<rect x="-0.5" y="-0.5" width="${def.w}" height="${def.h}" rx="0.5" fill="${esc(st.color)}" class="cv-devboard"/>`;
-  for (const [x, y, r] of st.holes ?? []) s += `<circle cx="${x}" cy="${y}" r="${r + 0.22}" class="cv-hole-ring"/><circle cx="${x}" cy="${y}" r="${r}" class="cv-mount"/>`;
+  const ring = 0.12;
+  const outline = st.outline?.length ? `M${st.outline.map(([x, y]) => `${x} ${y}`).join("L")}Z` : `M-0.5 -0.5H${def.w - 0.5}V${def.h - 0.5}H-0.5Z`;
+  const bores = (st.holes ?? []).map(([x, y, r]) => `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`).join("");
+  let s = `<path d="${outline}${bores}" fill-rule="evenodd" fill="${esc(st.color)}" class="cv-devboard"/>`;
+  if (st.finish === "glossy") s += `<defs><linearGradient id="cv-gloss" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".1"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/></linearGradient></defs><path d="${outline}${bores}" fill-rule="evenodd" fill="url(#cv-gloss)" class="cv-gloss" pointer-events="none"/>`;
+  for (const [x, y, r] of st.holes ?? []) s += `<circle cx="${x}" cy="${y}" r="${r + ring / 2}" fill="none" stroke-width="${ring}" class="cv-hole-ring"/>`;
   for (const t of st.silk ?? []) s += `<text x="${t.x}" y="${t.y}" font-size="${t.size}" text-anchor="${t.anchor ?? "middle"}" class="cv-silk cv-print"${t.rotate ? ` transform="rotate(${t.rotate === 90 ? 90 : -90} ${t.x} ${t.y})"` : ""}>${esc(t.text)}</text>`;
   if (st.usb) s += `<rect x="${st.usb[0]}" y="${st.usb[1]}" width="${st.usb[2]}" height="${st.usb[3]}" rx="0.2" class="cv-metal"/>`;
   for (const [x, y, w, hh] of st.headers) s += `<rect x="${x}" y="${y}" width="${w}" height="${hh}" class="cv-header"/>`;
@@ -123,8 +127,8 @@ export function drawBoard(def: PartDef): string {
       let ly = below ? q.y + 1.15 : q.y - 0.7;
       for (const [hx, hy, hr] of st.holes ?? []) {
         if (Math.abs(hx - q.x) > hr + 0.75) continue;
-        const top = ly - size, bottom = ly + 0.05, near = hy - hr - 0.25, far = hy + hr + 0.25;
-        if (bottom > near && top < far) ly = below ? q.y - 0.75 : q.y + 0.75 + size;
+        const top = ly - size, bottom = ly + 0.05, near = hy - hr - ring - 0.03, far = hy + hr + ring + 0.03;
+        if (bottom > near && top < far) ly = below ? far + size : near - 0.05;
       }
       s += label(q.x, ly, text, size, "cv-silk");
     }

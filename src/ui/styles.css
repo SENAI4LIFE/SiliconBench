@@ -567,6 +567,5 @@ body.sb-capturing .sb-pane { border-radius: 0; }
 .cv-ic-dot { fill: #555; }
 .cv-ic-txt.cv-dark { fill: #333; }
 .cv-onboard { cursor: help; }
-.cv-hole-ring { fill: #d8c27a; }
-.cv-mount { fill: #0c0f14; }
+.cv-hole-ring { stroke: #d8c27a; }
 .cv-print { font-weight: 700; letter-spacing: .02em; }
