@@ -5,7 +5,7 @@ export class NetlistError extends Error {
 type Token =
   | { k: "id"; v: string }
   | { k: "op"; v: string }
-  | { k: "num"; v?: undefined; w: number; base: string; d: string; s?: boolean }
+  | { k: "num"; v?: undefined; w: number; base: string; d: string; s?: boolean; implicitSigned?: boolean }
   | { k: "end"; v?: undefined };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -25,6 +25,9 @@ export interface Port {
 export const MAX_NETLIST_CHARS = 16 * 1024 * 1024;
 export const MAX_WIDTH = 65536;
 export const MAX_SIGNALS = 1_000_000;
+export const MAX_EXPANDED_INSTANCES = 16384;
+export const MAX_EXPANDED_STATEMENTS = 100000;
+export const MAX_LITERAL_DIGITS = 20000;
 const dict = <T>(): Record<string, T> => Object.create(null) as Record<string, T>;
 const bounded = (w: number, what: string) => { if (!Number.isInteger(w) || w < 1 || w > MAX_WIDTH) throw new NetlistError(`${what} must be between 1 and ${MAX_WIDTH} bits`); return w; };
 
@@ -36,6 +39,7 @@ export interface Simulation {
   top: string;
   ports: Port[];
   clock: string | null;
+  clockBit: number | null;
   registers: number;
   signals: number;
   wide: boolean;
@@ -61,6 +65,8 @@ function tokenize(text: string): Token[] {
     if (c === "/" && text[i + 1] === "/") { while (i < n && text[i] !== "\n") i++; continue; }
     if (c === "/" && text[i + 1] === "*") { const f = text.indexOf("*/", i + 2); i = f < 0 ? n : f + 2; continue; }
     if (/\s/.test(c)) { i++; continue; }
+    if (c === "'" && /[z]/i.test(text[i + 1] ?? "")) throw new NetlistError("Model limit: high-impedance (Z) literals are not supported");
+    if (c === "'" && /[x]/i.test(text[i + 1] ?? "")) throw new NetlistError("Model limit: unsized fill literals ('x) are not supported");
     if (c === "\\") { let j = i + 1; while (j < n && !/\s/.test(text[j])) j++; t.push({ k: "id", v: text.slice(i + 1, j) }); i = j; continue; }
     if (/[A-Za-z_$]/.test(c)) { let j = i + 1; while (j < n && /[A-Za-z0-9_$]/.test(text[j])) j++; t.push({ k: "id", v: text.slice(i, j) }); i = j; continue; }
     if (/[0-9]/.test(c)) {
@@ -74,7 +80,7 @@ function tokenize(text: string): Token[] {
         let m = k; while (m < n && /[0-9a-fA-FxXzZ_]/.test(text[m])) m++;
         t.push({ k: "num", w: bounded(parseInt(text.slice(i, j).replace(/_/g, ""), 10), "A literal"), base, d: text.slice(k, m).replace(/_/g, ""), ...(signed ? { s: true } : {}) });
         i = m;
-      } else { t.push({ k: "num", w: 32, base: "d", d: text.slice(i, j).replace(/_/g, "") }); i = j; }
+      } else { t.push({ k: "num", w: 32, base: "d", d: text.slice(i, j).replace(/_/g, ""), implicitSigned: true }); i = j; }
       continue;
     }
     const three = text.slice(i, i + 3), two = text.slice(i, i + 2);
@@ -88,11 +94,18 @@ function tokenize(text: string): Token[] {
 
 function numberValue(tok: { w: number; base: string; d: string }): bigint {
   const base = ({ b: 2, o: 8, d: 10, h: 16 } as Record<string, number>)[tok.base];
-  const digits = tok.d.toLowerCase().replace(/[xz?]/g, "0");
+  // High impedance cannot be modelled by a two-state simulator.
+  if (/[z?]/i.test(tok.d)) throw new NetlistError("Model limit: high-impedance (Z) literals are not supported");
+  if (tok.d.length > MAX_LITERAL_DIGITS) throw new NetlistError(`Model limit: literals may contain at most ${MAX_LITERAL_DIGITS} digits`);
+  // X is a synthesis don't-care (GHDL emits it for unused case defaults); the tool may pick any value, so it is taken as 0.
+  const digits = tok.d.toLowerCase().replace(/x/g, "0"), mask = (1n << BigInt(tok.w)) - 1n;
   let v = 0n;
-  for (const ch of digits) v = v * BigInt(base) + BigInt(parseInt(ch, base));
-  if (tok.d.length === 1 && /[xz?]/i.test(tok.d)) return 0n;
-  return v & ((1n << BigInt(tok.w)) - 1n);
+  for (const ch of digits) {
+    const digit = parseInt(ch, base);
+    if (!Number.isInteger(digit) || digit >= base) throw new NetlistError("Invalid literal digit");
+    v = (v * BigInt(base) + BigInt(digit)) & mask;
+  }
+  return v;
 }
 
 interface SignalInfo { w: number; lo: number; left: number; right: number; dir: Direction }
@@ -133,7 +146,13 @@ function parse(text: string): Record<string, Module> {
 
   function primary(): Node {
     const x = peek();
-    if (x.k === "num") { p++; return { t: "num", v: numberValue(x), w: x.w, ...(x.s ? { s: true } : {}) }; }
+    if (x.k === "num") {
+      if (x.s) throw new NetlistError("Model limit: Signed literals are not supported");
+      const value = numberValue(x);
+      const digits = x.d.replace(/^0+/, "");
+      if (x.implicitSigned && (digits.length > 10 || (digits.length === 10 && digits > "2147483647"))) throw new NetlistError("Model limit: large unsized signed literals are not supported; use an unsigned sized literal");
+      p++; return { t: "num", v: value, w: x.w, s: !!x.implicitSigned };
+    }
     if (is("(")) { take("("); const r = expr(); take(")"); return r; }
     if (is("{")) {
       take("{");
@@ -153,19 +172,28 @@ function parse(text: string): Record<string, Module> {
     throw new NetlistError(`Unexpected expression at "${x.v ?? x.k}"`);
   }
   function unary(): Node {
-    if (["~", "!", "-", "&", "|", "^", "~&", "~|", "~^"].some(is)) { const op = take().v; return { t: "un", op, a: unary() }; }
+    if (["~", "!", "-", "&", "|", "^", "~&", "~|", "~^"].some(is)) {
+      const op = take().v, a = unary();
+      if (a.s && (op === "-" || op === "~")) throw new NetlistError("Model limit: Signed arithmetic is not supported; use unsigned sized operands");
+      return { t: "un", op, a };
+    }
     return primary();
   }
   const LEVELS = [["||"], ["&&"], ["|"], ["^", "~^", "^~"], ["&"], ["==", "!=", "===", "!=="], ["<", "<=", ">", ">="], ["<<", ">>", "<<<", ">>>"], ["+", "-"], ["*"]];
   function binary(level: number): Node {
     if (level >= LEVELS.length) return unary();
     let a = binary(level + 1);
-    while (peek().k === "op" && LEVELS[level].includes(peek().v as string)) { const op = take().v as string; const b = binary(level + 1); if (["<", "<=", ">", ">=", ">>>", "<<<"].includes(op) && (a.s || b.s)) throw new NetlistError(`Signed literals are not supported with ${op}`); a = { t: "bin", op, a, b }; }
+    while (peek().k === "op" && LEVELS[level].includes(peek().v as string)) {
+      const op = take().v as string, b = binary(level + 1);
+      const signed = ["<<", ">>", "<<<", ">>>"].includes(op) ? a.s : a.s && b.s;
+      if (signed && !["&&", "||"].includes(op)) throw new NetlistError("Model limit: Signed arithmetic is not supported; use unsigned sized operands");
+      a = { t: "bin", op, a, b };
+    }
     return a;
   }
   function expr(): Node {
     const c = binary(0);
-    if (is("?")) { take("?"); const a = expr(); take(":"); const b = expr(); return { t: "mux", c, a, b }; }
+    if (is("?")) { take("?"); const a = expr(); take(":"); const b = expr(); return { t: "mux", c, a, b, s: a.s && b.s }; }
     return c;
   }
   function target(): Node {
@@ -210,7 +238,7 @@ function parse(text: string): Record<string, Module> {
       if (is("input") || is("output") || is("inout")) {
         dir = take().v as Direction;
         if (is("wire") || is("reg")) take();
-        if (is("signed")) throw new NetlistError("Signed ports are not supported");
+        if (is("signed")) throw new NetlistError("Model limit: Signed ports are not supported");
         f = range();
       } else if (is("[")) f = range();
       const n = ident();
@@ -224,7 +252,7 @@ function parse(text: string): Record<string, Module> {
         const kind = take().v as string;
         const port = kind === "input" || kind === "output" || kind === "inout";
         if (port && (is("wire") || is("reg"))) take();
-        if (is("signed")) throw new NetlistError("Signed signals are not supported");
+        if (is("signed")) throw new NetlistError("Model limit: Signed signals are not supported");
         const f = range();
         do {
           const n = ident();
@@ -263,7 +291,7 @@ function parse(text: string): Record<string, Module> {
         const mod = ident(), instName = ident();
         take("(");
         const conn = dict<Node | null>();
-        while (!is(")")) { take("."); const port = ident(); take("("); conn[port] = is(")") ? null : expr(); take(")"); if (is(",")) take(","); }
+        while (!is(")")) { take("."); const port = ident(); if (Object.hasOwn(conn, port)) throw new NetlistError(`Duplicate connection ${instName}.${port}`); take("("); conn[port] = is(")") ? null : expr(); take(")"); if (is(",")) take(","); }
         take(")"); take(";");
         m.inst.push({ mod, name: instName, conn });
       } else if (peek().k === "id" && peek(1).v === "#") {
@@ -281,7 +309,11 @@ function parse(text: string): Record<string, Module> {
 function flatten(modules: Record<string, Module>, top: string) {
   if (!modules[top]) throw new NetlistError(`Top module "${top}" not found in the netlist`);
   const signals = dict<SignalInfo>();
-  let count = 0;
+  let count = 0, instances = 0, statements = 0;
+  const statementCount = (c: Node): number => 1 + (c.list?.reduce((n: number, x: Node) => n + statementCount(x), 0) ?? 0)
+    + (c.t === "if" ? statementCount(c.a) + (c.b ? statementCount(c.b) : 0) : 0)
+    + (c.items?.reduce((n: number, x: { c: Node }) => n + statementCount(x.c), 0) ?? 0) + (c.dflt ? statementCount(c.dflt) : 0);
+  const costs = Object.fromEntries(Object.values(modules).map((m) => [m.name, m.assigns.length + [...m.comb, ...m.seq.map((s) => s.c), ...m.init].reduce((n, c) => n + statementCount(c), 0) + m.inst.reduce((n, i) => n + Object.keys(i.conn).length, 0)]));
   const assigns: { target: Node; v: Node }[] = [], comb: Node[] = [], seq: { clk: string; edge: string; c: Node }[] = [], init: Node[] = [];
   const rename = (node: Node | null, pre: string): Node | null => {
     if (!node) return node;
@@ -298,6 +330,8 @@ function flatten(modules: Record<string, Module>, top: string) {
     if (stack.includes(name)) throw new NetlistError(`Recursive hierarchy in ${name}`);
     const m = modules[name];
     if (!m) throw new NetlistError(`Module "${name}" is not defined in the netlist`);
+    if (++instances > MAX_EXPANDED_INSTANCES) throw new NetlistError(`Model limit: expanded instances exceed ${MAX_EXPANDED_INSTANCES}`);
+    if ((statements += costs[name]) > MAX_EXPANDED_STATEMENTS) throw new NetlistError(`Model limit: expanded statements exceed ${MAX_EXPANDED_STATEMENTS}`);
     if ((count += Object.keys(m.signals).length) > MAX_SIGNALS) throw new NetlistError(`The flattened design has more than ${MAX_SIGNALS} signals`);
     for (const n in m.signals) signals[pre + n] = { ...m.signals[n], dir: pre ? null : m.signals[n].dir };
     for (const a of m.assigns) assigns.push({ target: rename(a.target, pre)!, v: rename(a.v, pre)! });
@@ -307,6 +341,7 @@ function flatten(modules: Record<string, Module>, top: string) {
     for (const inst of m.inst) {
       const child = modules[inst.mod];
       if (!child) throw new NetlistError(`Module "${inst.mod}" is not defined in the netlist`);
+      for (const port of Object.keys(inst.conn)) if (!child.ports.includes(port)) throw new NetlistError(`Unknown connection ${inst.name}.${port} on ${inst.mod}`);
       const preC = pre + inst.name + "/";
       expand(inst.mod, preC, stack.concat(name));
       for (const port of child.ports) {
@@ -434,7 +469,7 @@ export function compile(text: string, options: CompileOptions = {}): Simulation 
           case "<": case "<=": case ">": case ">=": return `(${a}${node.op}${b}?${one()}:${zero()})`;
           case "&&": return `((${bool(a)})&&(${bool(b)})?${one()}:${zero()})`;
           case "||": return `((${bool(a)})||(${bool(b)})?${one()}:${zero()})`;
-          case "<<": case "<<<": return big ? mask(`${a}<<${b}`, w) : `(${b}>=32?0:${mask(`${a}<<${b}`, w)})`;
+          case "<<": case "<<<": return big ? `(${b}>=${sh(w)}?0n:${mask(`${a}<<${b}`, w)})` : `(${b}>=${w}?0:${mask(`${a}<<${b}`, w)})`;
           case ">>": case ">>>": return big ? `(${a}>>${b})` : `(${b}>=32?0:(${a}>>>${b}))`;
         }
         throw new NetlistError(`Unsupported operator: ${node.op}`);
@@ -471,7 +506,7 @@ export function compile(text: string, options: CompileOptions = {}): Simulation 
       case "assign": {
         const code = write(c.target, gen(c.v, width(c.target)), dest);
         if (!sequential || c.nb) return code;
-        return code + [...targetsOf(c, new Set())].map((n) => `${ref(n)}=${dest(n)};`).join("");
+        return `{const _b=${gen(c.v, width(c.target))};${write(c.target, "_b", ref)}${write(c.target, "_b", dest)}}`;
       }
       case "block": return c.list.map((x: Node) => statementJs(x, dest, sequential)).join("");
       case "if": return `if(${bool(gen(c.c))}){${statementJs(c.a, dest, sequential)}}${c.b ? `else{${statementJs(c.b, dest, sequential)}}` : ""}`;
@@ -507,15 +542,36 @@ export function compile(text: string, options: CompileOptions = {}): Simulation 
     return list;
   };
   const overlaps = (x: Range, y: Range) => x[0] === y[0] && x[1] <= y[2] && y[1] <= x[2];
+  // Reads after a blocking write depend on the newly assigned value, not the prior settle.
+  const uncovered = (reads: Range[], written: Range[]) => written.reduce((rs, w) => rs.flatMap((r): Range[] => {
+    if (!overlaps(r, w)) return [r];
+    return [...(r[1] < w[1] ? [[r[0], r[1], w[1] - 1] as Range] : []), ...(r[2] > w[2] ? [[r[0], w[2] + 1, r[2]] as Range] : [])];
+  }), reads);
+  const blockReads = (c: Node | null, written: Range[], reads: Range[]): Range[] => {
+    if (!c) return written;
+    if (c.t === "assign") { reads.push(...uncovered(readRanges(c.v, []), written)); return c.nb ? written : [...written, ...writeRanges(c, [])]; }
+    if (c.t === "block") { for (const x of c.list) written = blockReads(x, written, reads); return written; }
+    reads.push(...uncovered(readRanges(c.t === "if" ? c.c : c.sel, []), written));
+    const branches = c.t === "if" ? [c.a, c.b] : [...c.items.map((it: { labels: Node[]; c: Node }) => { it.labels.forEach((x) => reads.push(...uncovered(readRanges(x, []), written))); return it.c; }), c.dflt];
+    const ends = branches.map((x: Node | null) => blockReads(x, [...written], reads));
+    return ends.reduce((common: Range[], end: Range[]) => common.flatMap((r) => end.filter((w) => overlaps(r, w)).map((w): Range => [r[0], Math.max(r[1], w[1]), Math.min(r[2], w[2])])));
+  };
   interface CombNode { targets: Set<string>; writes: Range[]; reads: Range[]; block: boolean; code: string }
   const nodes: CombNode[] = [];
   for (const a of d.assigns) { const c = { t: "assign", target: a.target, v: a.v }; nodes.push({ targets: targetsOf(c, new Set()), writes: writeRanges(c, []), reads: readRanges(c, []), block: false, code: write(a.target, gen(a.v, width(a.target)), ref) }); }
-  for (const c of d.comb) nodes.push({ targets: targetsOf(c, new Set()), writes: writeRanges(c, []), reads: readRanges(c, []), block: true, code: statementJs(c, ref) });
+  for (const c of d.comb) { const reads: Range[] = []; blockReads(c, [], reads); nodes.push({ targets: targetsOf(c, new Set()), writes: writeRanges(c, []), reads, block: true, code: statementJs(c, ref) }); }
+  const drivers = dict<{ process: number; range: Range }[]>();
+  [...nodes.map((n) => n.writes), ...d.seq.map((s) => writeRanges(s.c, []))].forEach((ranges, process) => {
+    for (const range of ranges) {
+      const previous = drivers[range[0]] ??= [];
+      if (previous.some((x) => x.process !== process && overlaps(x.range, range))) throw new NetlistError(`Model limit: overlapping drivers on ${range[0]}`);
+      previous.push({ process, range });
+    }
+  });
   const writer = dict<[number, Range][]>();
   nodes.forEach((node, i) => {
-    for (const a of node.targets) if (regs.has(a)) throw new NetlistError(`Signal ${a} is both a register and combinational`);
     for (const f of node.writes) (writer[f[0]] = writer[f[0]] || []).push([i, f]);
-    if (!node.block && node.reads.some((l) => node.writes.some((w) => overlaps(l, w)))) throw new NetlistError(`Combinational loop in ${[...node.targets].join(", ")}`);
+    if (node.reads.some((l) => node.writes.some((w) => overlaps(l, w)))) throw new NetlistError(`Model limit: Combinational loop in ${[...node.targets].join(", ")}`);
   });
   const order: number[] = [], mark = new Array(nodes.length).fill(0);
   const visit = (i: number) => {
@@ -528,25 +584,24 @@ export function compile(text: string, options: CompileOptions = {}): Simulation 
   };
   nodes.forEach((_, i) => visit(i));
 
-  const rootOf = (n: string) => {
-    let cur = n, steps = 0;
-    while (steps++ < 1000) {
-      const ws = writer[cur];
-      if (!ws || ws.length !== 1) return cur;
-      const a = d.assigns.find((x) => x.target.t === "id" && x.target.n === cur);
-      if (!a || a.v.t !== "id") return cur;
-      cur = a.v.n;
+  const resolveClock = (n: string): [string, number] => {
+    let cur = n, bit = 0;
+    const seen = new Set<string>();
+    if (wOf(n) !== 1) throw new NetlistError(`Model limit: Clock ${n} must be one bit`);
+    while (!seen.has(`${cur}:${bit}`)) {
+      seen.add(`${cur}:${bit}`);
+      if (d.signals[cur].dir === "input" && !writer[cur] && !regs.has(cur)) return [cur, bit];
+      const a = d.assigns.find((x) => (x.target.t === "id" || x.target.t === "sel") && overlaps(rangeOf(x.target), [cur, bit, bit]));
+      if (!a || !["id", "sel"].includes(a.v.t)) break;
+      const target = rangeOf(a.target), source = rangeOf(a.v);
+      bit = bit - target[1] + source[1];
+      if (bit > source[2]) break;
+      cur = source[0];
     }
-    return cur;
+    throw new NetlistError(`Model limit: Clock ${n} is undriven, derived or gated; registers must use a top-level clock input bit`);
   };
-  const clocks = new Set(d.seq.map((s) => rootOf(s.clk)));
-  for (const c of clocks) {
-    wOf(c);
-    const driver = d.assigns.find((x) => x.target.t === "id" && x.target.n === c)?.v;
-    const base = driver?.t === "sel" ? rootOf(driver.n) : null;
-    const fromInput = base !== null && !regs.has(base) && (d.signals[base]?.dir === "input" || !writer[base]);
-    if ((writer[c] || regs.has(c)) && !fromInput) throw new NetlistError(`Clock ${c} is derived or gated; registers must use a top-level clock input`);
-  }
+  const resolvedClocks = d.seq.map((s) => resolveClock(s.clk));
+  const clocks = new Set(resolvedClocks.map(([n, bit]) => `${n}:${bit}`));
   const blocking: Range[] = [], deferred: Range[] = [];
   const kinds = (c: Node | null) => {
     if (!c) return;
@@ -558,7 +613,7 @@ export function compile(text: string, options: CompileOptions = {}): Simulation 
   d.seq.forEach((s) => kinds(s.c));
   for (const r of blocking) if (deferred.some((x) => overlaps(r, x))) throw new NetlistError(`Register ${r[0]} mixes blocking and non-blocking assignments`);
   if (clocks.size > 1) throw new NetlistError(`More than one clock in the design: ${[...clocks].join(", ")}`);
-  const topClock = clocks.size ? [...clocks][0] : null;
+  const [topClock, clockBit] = resolvedClocks[0] ?? [null, null];
   if (options.clock && topClock && topClock !== options.clock) throw new NetlistError(`Registers use ${topClock}, not the clock ${options.clock}`);
   if (d.seq.some((s) => s.edge !== "posedge")) throw new NetlistError("Falling-edge registers are not supported");
 
@@ -584,6 +639,7 @@ export function compile(text: string, options: CompileOptions = {}): Simulation 
     top,
     ports: d.ports,
     clock: topClock,
+    clockBit,
     registers: regList.length,
     signals: names.length,
     wide: big,
@@ -601,7 +657,15 @@ export function compile(text: string, options: CompileOptions = {}): Simulation 
       f.comb();
     },
     step(cycles = 1) {
-      for (let i = 0; i < cycles; i++) { f.comb(); f.edge(); }
+      const phase = (high: boolean) => {
+        if (topClock !== null && clockBit !== null) {
+          const bit = 1n << BigInt(clockBit), value = BigInt(v[index[topClock]]);
+          const next = high ? value | bit : value & ~bit;
+          v[index[topClock]] = big ? next : Number(next);
+        }
+        f.comb();
+      };
+      for (let i = 0; i < cycles; i++) { phase(false); phase(true); f.edge(); f.comb(); phase(false); }
       f.comb();
     },
     signal(name) { return name in index ? v[index[name]] : undefined; }

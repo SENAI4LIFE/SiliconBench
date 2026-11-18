@@ -151,6 +151,15 @@ export function validateBoard(def: BoardDef): string[] {
   let malformed = list.length > 0;
   for (const k of ["inputs", "outputs", "components", "componentsBack"] as const) if (Array.isArray(def[k]) && !(def[k] as unknown[]).every(object)) { fail(`${k} entries must be objects`); malformed = true; }
   if (malformed || errors.some((e) => /^(units|clock|art\.front)/.test(e))) return errors;
+  for (const k of ["docs", "wiring", "model3d", "pads", "licence"] as const) if (def[k] !== undefined && !object(def[k])) { fail(`${k} must be an object`); malformed = true; }
+  if (malformed) return errors;
+  if (Object.values(def.categories).some((c) => !object(c) || typeof c.label !== "string" || typeof c.icon !== "string")) fail("categories entries need label and icon strings");
+  if (def.docs) {
+    for (const k of ["manual", "schematic"] as const) if (def.docs[k] !== undefined && !object(def.docs[k])) { fail(`docs.${k} must be an object`); malformed = true; }
+    if (def.docs.components !== undefined && !object(def.docs.components)) { fail("docs.components must be an object"); malformed = true; }
+  }
+  for (const o of def.outputs) if (o.enable !== undefined && !object(o.enable)) { fail(`${o.id}: enable must be an object`); malformed = true; }
+  if (malformed) return errors;
   if (!def.clock.pin) fail("clock.pin is not set");
   const link = (url: unknown, where: string) => { if (typeof url !== "string" || !/^https:\/\/[^\s"'<>]+$/.test(url)) fail(`${where} must be an https URL`); };
   if (def.docs?.manual) link(def.docs.manual.url, "docs.manual.url");
@@ -204,18 +213,43 @@ export function validateBoard(def: BoardDef): string[] {
   }
   if (def.wiring) {
     const W = def.wiring;
-    for (const comp in W.groups) for (const [g, filter] of W.groups[comp]) {
-      if (!W.tables[g]) fail(`wiring: ${comp} refers to unknown table ${g}`);
-      if (filter !== undefined && !safeFilter(filter)) fail(`wiring: filter ${String(filter)} must be a short pattern without repeated groups`);
+    if (!object(W.tables) || !object(W.groups) || !Array.isArray(W.blocks) || (W.notes !== undefined && !Array.isArray(W.notes))) fail("wiring needs tables and groups objects and blocks and notes arrays");
+    else {
+      for (const [g, rows] of Object.entries(W.tables)) if (!Array.isArray(rows) || rows.some((r) => !Array.isArray(r) || r.length < 2 || r.length > 4 || !r.every((v) => typeof v === "string"))) fail(`wiring: table ${g} needs signal/pin rows`);
+      for (const comp in W.groups) {
+        if (!Array.isArray(W.groups[comp])) { fail(`wiring: group ${comp} must be an array`); continue; }
+        for (const entry of W.groups[comp]) {
+          if (!Array.isArray(entry) || entry.length < 1 || entry.length > 2 || typeof entry[0] !== "string") { fail(`wiring: group ${comp} needs [table, filter] entries`); continue; }
+          const [g, filter] = entry;
+          if (!W.tables[g]) fail(`wiring: ${comp} refers to unknown table ${g}`);
+          if (filter !== undefined && !safeFilter(filter)) fail(`wiring: filter ${String(filter)} must be a short pattern without repeated groups`);
+        }
+      }
+      for (const entry of W.blocks) {
+        if (!Array.isArray(entry) || entry.length !== 4 || typeof entry[0] !== "string") { fail("wiring: blocks must be [table, x, y, summary]"); continue; }
+        const [g, x, y, summary] = entry;
+        if (!W.tables[g]) fail(`wiring: block ${g} has no table`);
+        if (!Number.isFinite(x) || !Number.isFinite(y) || typeof summary !== "string") fail(`wiring: block ${g} needs numeric x and y and a summary`);
+      }
+      for (const n of W.notes ?? []) if (!Array.isArray(n) || n.length !== 2 || !Number.isFinite(n[0]) || typeof n[1] !== "string") fail("wiring: notes must be [y, text]");
     }
-    for (const [g, x, y, summary] of W.blocks) {
-      if (!W.tables[g]) fail(`wiring: block ${g} has no table`);
-      if (!Number.isFinite(x) || !Number.isFinite(y) || typeof summary !== "string") fail(`wiring: block ${g} needs numeric x and y and a summary`);
-    }
-    for (const n of W.notes ?? []) if (!Number.isFinite(n[0]) || typeof n[1] !== "string") fail("wiring: notes must be [y, text]");
   }
-  for (const b of def.model3d?.blocks ?? []) if (!isRect(b.rect) || !Number.isFinite(b.heightMm)) fail(`model3d block ${String(b.rect)}`);
-  for (const c of def.model3d?.cables ?? []) if (c.color !== undefined && !/^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20})$/.test(String(c.color))) fail(`model3d cable colour ${String(c.color)} must be a hex colour or a colour name`);
+  const point = (p: unknown): p is [number, number] => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite);
+  if (def.model3d) {
+    const M = def.model3d;
+    if (!Array.isArray(M.blocks)) fail("model3d.blocks must be an array");
+    else for (const b of M.blocks) if (!object(b) || !isRect(b.rect) || !Number.isFinite(b.heightMm) || b.heightMm <= 0 || typeof b.finish !== "string") fail("model3d block needs rect, positive heightMm and finish");
+    if (M.cables !== undefined && !Array.isArray(M.cables)) fail("model3d.cables must be an array");
+    else for (const c of M.cables ?? []) {
+      if (!object(c) || !["dc", "usb-b", "usb-mini", "usb-micro"].includes(c.kind) || !point(c.at) || !point(c.dir) || c.dir.every((n) => n === 0) || !Number.isFinite(c.heightMm) || c.heightMm < 0) { fail("model3d cable needs kind, at, nonzero dir and heightMm"); continue; }
+      if (c.color !== undefined && !/^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20})$/.test(String(c.color))) fail(`model3d cable colour ${String(c.color)} must be a hex colour or a colour name`);
+    }
+    if (M.standoffs !== undefined && (!Array.isArray(M.standoffs) || !M.standoffs.every(point))) fail("model3d.standoffs must be coordinate pairs");
+    if (M.cover !== undefined) {
+      const c = M.cover;
+      if (!object(c) || !isRect(c.rect) || !Number.isFinite(c.heightMm) || !Number.isFinite(c.thicknessMm) || !Array.isArray(c.standoffs) || !c.standoffs.every(point) || (c.outline !== undefined && (!Array.isArray(c.outline) || !c.outline.every(point)))) fail("model3d.cover needs rect, heights and coordinate arrays");
+    }
+  }
   for (const pin in def.pads ?? {}) { const p = def.pads![pin]; if (!Array.isArray(p) || p.length !== 2 || !p.every(Number.isFinite)) fail(`pad ${pin} must be [x, y]`); }
   return errors;
 }

@@ -1,77 +1,131 @@
 import { pinKey, type CircuitDoc } from "./model.ts";
 import type { Nets } from "./nets.ts";
+import type { PinDef } from "./catalog.ts";
 
 export type Level = 0 | 1 | null;
 export interface CircuitState {
   level: (key: string) => Level;
-  leds: Map<string, boolean>;
-  segments: Map<string, Record<string, boolean>>;
+  voltage: (key: string) => number | null;
+  leds: Map<string, boolean | null>;
+  segments: Map<string, Record<string, boolean | null>>;
   warnings: string[];
 }
-
 export interface SimInput {
-  /** Pins driven by a running board or chip (pin key to level). */
   drive?: Map<string, 0 | 1>;
-  /** Parts whose power pins are off. */
+  weak?: Map<string, 0 | 1>;
+  voltages?: Map<string, number>;
   unpowered?: Set<string>;
 }
-
 export const SEGMENTS = ["a", "b", "c", "d", "e", "f", "g", "dp"];
 
-/** Evaluates logic levels: strong drivers per net, then resistors carry levels to undriven nets. */
+/** Nominal supply domains only; unregulated VIN/VSYS are not known voltages. */
+export function supplyVoltage(pin: PinDef): number | null {
+  if (pin.power === 0) return 0;
+  const label = pin.label ?? pin.id;
+  if (/^(3V3|3\.3|3V3\(OUT\))$/.test(label)) return 3.3;
+  if (/^(5V|5V0|VBUS|IOREF)$/.test(label)) return 5;
+  return null;
+}
+
+/** Digital connectivity, with nominal voltage domains; no conductance/current solver. */
 export function evaluate(doc: CircuitDoc, nets: Nets, input: SimInput = {}): CircuitState {
-  const strong = new Map<string, Set<number>>();
-  const put = (key: string, v: 0 | 1) => { const n = nets.net(key); let s = strong.get(n); if (!s) strong.set(n, (s = new Set())); s.add(v); };
+  const strong = new Map<string, Set<number>>(), weak = new Map<string, Set<number>>();
+  const volts = new Map<string, Set<number | null>>(), weakVolts = new Map<string, Set<number | null>>();
+  const put = (key: string, v: 0 | 1, voltage: number | null, isWeak = false) => {
+    const n = nets.net(key), drivers = isWeak ? weak : strong, domains = isWeak ? weakVolts : volts;
+    if (!drivers.has(n)) drivers.set(n, new Set());
+    if (!domains.has(n)) domains.set(n, new Set());
+    drivers.get(n)!.add(v); domains.get(n)!.add(voltage);
+  };
   const warnings: string[] = [];
+  const connected = new Map<string, number>();
+  for (const p of doc.parts) for (const pin of nets.defs.get(p.id)?.pins ?? []) { const n = nets.net(pinKey(p.id, pin.id)); connected.set(n, (connected.get(n) ?? 0) + 1); }
   for (const p of doc.parts) {
     const d = nets.defs.get(p.id);
     if (!d || input.unpowered?.has(p.id)) continue;
-    for (const pin of d.pins) if (pin.power !== undefined) put(pinKey(p.id, pin.id), pin.power);
+    for (const pin of d.pins) if (pin.power !== undefined) put(pinKey(p.id, pin.id), pin.power, supplyVoltage(pin));
   }
-  for (const [k, v] of input.drive ?? []) put(k, v);
-  const level = new Map<string, Level>();
+  for (const [k, v] of input.drive ?? []) put(k, v, input.voltages?.get(k) ?? (v ? 5 : 0));
+  for (const [k, v] of input.weak ?? []) put(k, v, input.voltages?.get(k) ?? (v ? 5 : 0), true);
+  const level = new Map<string, Level>(), voltage = new Map<string, number | null>();
   for (const [n, s] of strong) {
-    if (s.size > 1) { level.set(n, null); warnings.push(`short:${n}`); } else level.set(n, s.has(1) ? 1 : 0);
+    const domains = volts.get(n)!;
+    if (s.size > 1) { level.set(n, null); warnings.push(`short:${n}`); }
+    else if (domains.size > 1 && [...domains].filter(v => v !== null).length > 1) { level.set(n, null); warnings.push(`supply-conflict:${n}`); }
+    else level.set(n, s.has(1) ? 1 : 0);
+    voltage.set(n, domains.size === 1 ? [...domains][0] : null);
+    if (domains.has(null)) { level.set(n, null); if ((connected.get(n) ?? 0) > 1) warnings.push(`not-modelled:voltage:${n}`); }
   }
   const edges = new Map<string, string[]>();
-  const link = (a: string, b: string) => { let l = edges.get(a); if (!l) edges.set(a, (l = [])); l.push(b); };
+  const link = (a: string, b: string) => { if (!edges.has(a)) edges.set(a, []); edges.get(a)!.push(b); };
   for (const p of doc.parts) {
     if (nets.defs.get(p.id)?.role !== "resistor") continue;
     const a = nets.net(pinKey(p.id, "1")), b = nets.net(pinKey(p.id, "2"));
     if (a !== b) { link(a, b); link(b, a); }
   }
-  // Each group of undriven nets joined by resistors takes the level of the drivers around it, or none if they disagree.
   const seen = new Set<string>();
-  for (const start of edges.keys()) {
+  for (const start of new Set([...edges.keys(), ...weak.keys()])) {
     if (strong.has(start) || seen.has(start)) continue;
-    const group: string[] = [], values = new Set<Level>(), stack = [start];
+    const group: string[] = [], values = new Set<Level>(), domains = new Set<number | null>(), stack = [start];
+    const weakValues = new Set<Level>(), weakDomains = new Set<number | null>();
     seen.add(start);
     while (stack.length) {
-      const n = stack.pop()!;
-      group.push(n);
+      const n = stack.pop()!; group.push(n);
+      for (const v of weak.get(n) ?? []) weakValues.add(v as Level);
+      for (const v of weakVolts.get(n) ?? []) weakDomains.add(v);
       for (const m of edges.get(n) ?? []) {
-        if (strong.has(m)) { values.add(level.get(m) ?? null); continue; }
+        if (strong.has(m)) { values.add(level.get(m) ?? null); domains.add(voltage.get(m) ?? null); continue; }
         if (!seen.has(m)) { seen.add(m); stack.push(m); }
       }
     }
-    const v: Level = values.size === 1 ? [...values][0] : null;
-    if (values.size) for (const n of group) level.set(n, v);
+    const source = values.size ? values : weakValues, vs = values.size ? domains : weakDomains;
+    const supported = source.size === 1 && vs.size <= 1;
+    for (const n of group) { level.set(n, supported ? [...source][0] : null); voltage.set(n, supported ? [...vs][0] ?? null : null); }
+    if (values.size > 1 || domains.size > 1) warnings.push(`not-modelled:divider:${start}`);
   }
   const lv = (key: string): Level => level.get(nets.net(key)) ?? null;
-  const leds = new Map<string, boolean>(), segments = new Map<string, Record<string, boolean>>();
+  const leds = new Map<string, boolean | null>(), segments = new Map<string, Record<string, boolean | null>>();
+  const anodes = new Map<string, Set<string>>(), cathodes = new Map<string, Set<string>>();
+  const diode = (a: string, k: string, id: string) => {
+    for (const [key, terminals] of [[a, anodes], [k, cathodes]] as const) {
+      const n = nets.net(key); if (!terminals.has(n)) terminals.set(n, new Set()); terminals.get(n)!.add(id);
+    }
+  };
+  for (const p of doc.parts) {
+    const role = nets.defs.get(p.id)?.role;
+    if (role === "led") diode(pinKey(p.id, "A"), pinKey(p.id, "K"), p.id);
+    if (role === "seg7") for (const s of SEGMENTS) {
+      const com = pinKey(p.id, "COM"), segment = pinKey(p.id, s);
+      diode(p.props?.common === "anode" ? com : segment, p.props?.common === "anode" ? segment : com, `${p.id}.${s}`);
+    }
+  }
+  const seriesTerminal = (key: string, opposite: Map<string, Set<string>>, id: string) => {
+    const stack = [nets.net(key)], seen = new Set<string>();
+    while (stack.length) {
+      const n = stack.pop()!; if (seen.has(n) || strong.has(n)) continue; seen.add(n);
+      if ([...(opposite.get(n) ?? [])].some(other => other !== id)) return true;
+      stack.push(...(edges.get(n) ?? []));
+    }
+    return false;
+  };
+  const branch = (a: string, k: string, id: string): boolean | null => {
+    if ((lv(a) === null || lv(k) === null) && (seriesTerminal(a, cathodes, id) || seriesTerminal(k, anodes, id))) { warnings.push(`not-modelled:diodes:${id}`); return null; }
+    if (lv(a) === null || lv(k) === null) {
+      return (level.has(nets.net(a)) && lv(a) === null) || (level.has(nets.net(k)) && lv(k) === null) ? null : false;
+    }
+    const on = lv(a) === 1 && lv(k) === 0;
+    if (on && strong.has(nets.net(a)) && strong.has(nets.net(k))) warnings.push(`no-resistor:${id}`);
+    return on;
+  };
   for (const p of doc.parts) {
     const d = nets.defs.get(p.id);
-    if (d?.role === "led") {
-      const a = pinKey(p.id, "A"), k = pinKey(p.id, "K");
-      const on = lv(a) === 1 && lv(k) === 0;
-      leds.set(p.id, on);
-      if (on && strong.has(nets.net(a)) && strong.has(nets.net(k))) warnings.push(`no-resistor:${p.id}`);
-    } else if (d?.role === "seg7") {
-      const anode = p.props?.common === "anode", com = lv(pinKey(p.id, "COM"));
-      const seg: Record<string, boolean> = {};
-      for (const s of SEGMENTS) seg[s] = anode ? com === 1 && lv(pinKey(p.id, s)) === 0 : com === 0 && lv(pinKey(p.id, s)) === 1;
+    if (d?.role === "led") leds.set(p.id, branch(pinKey(p.id, "A"), pinKey(p.id, "K"), p.id));
+    else if (d?.role === "seg7") {
+      const anode = p.props?.common === "anode", com = pinKey(p.id, "COM");
+      const seg: Record<string, boolean | null> = {};
+      for (const s of SEGMENTS) seg[s] = branch(anode ? com : pinKey(p.id, s), anode ? pinKey(p.id, s) : com, `${p.id}.${s}`);
       segments.set(p.id, seg);
     }
   }
-  return { level: lv, leds, segments, warnings };
+  return { level: lv, voltage: key => voltage.get(nets.net(key)) ?? null, leds, segments, warnings };
 }

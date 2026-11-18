@@ -29,9 +29,9 @@ const TEMPLATES: Template[] = [
 const kind = (p: PartDef["pins"][number]) => (p.power === 1 ? "power" : p.power === 0 ? "ground" : "signal");
 
 function pinout(d: PartDef): string {
-  return `<div class="lib-pinout"><div class="lib-left"><svg viewBox="-1.2 -1.2 ${d.w + 1.4} ${d.h + 1.4}" class="lib-big" role="img" aria-label="${esc(d.name)}">${drawPart(d, { id: "x", type: d.type, x: 0, y: 0 })}</svg>
-    ${d.style?.components?.length ? `<div class="lib-table" tabindex="0" role="region" aria-label="${esc(d.name)} ${t("On-board components")}"><table class="sb-table"><thead><tr><th>${t("Ref.")}</th><th>${t("Part")}</th><th>${t("Function")}</th></tr></thead><tbody>${d.style.components.map((c) => `<tr><td><code>${esc(c.ref)}</code></td><td>${esc(c.name)}</td><td>${esc(c.detail)}</td></tr>`).join("")}</tbody></table></div>` : ""}
-    <div class="lib-table" tabindex="0" role="region" aria-label="${esc(d.name)} ${t("Pinout")}"><table class="sb-table"><thead><tr><th>${t("Pin")}</th><th>${t("Name")}</th><th>${t("Type")}</th></tr></thead><tbody>${d.pins.map((p) => `<tr><td><code>${esc(p.id)}</code></td><td>${esc(p.label ?? p.id)}</td><td class="lib-${kind(p)}">${t(kind(p))}</td></tr>`).join("")}</tbody></table></div></div>`;
+  return `<div class="lib-pinout"><div class="lib-left"><svg viewBox="-1.2 -1.2 ${d.w + 1.4} ${d.h + 1.4}" class="lib-big" role="img" aria-label="${esc(t(d.name))}">${drawPart(d, { id: "x", type: d.type, x: 0, y: 0 })}</svg>
+    ${d.style?.components?.length ? `<div class="lib-table" tabindex="0" role="region" aria-label="${esc(t(d.name))} ${t("On-board components")}"><table class="sb-table"><thead><tr><th>${t("Ref.")}</th><th>${t("Part")}</th><th>${t("Function")}</th></tr></thead><tbody>${d.style.components.map((c) => `<tr><td><code>${esc(c.ref)}</code></td><td>${esc(t(c.name))}</td><td>${esc(t(c.detail))}</td></tr>`).join("")}</tbody></table></div>` : ""}
+    <div class="lib-table" tabindex="0" role="region" aria-label="${esc(t(d.name))} ${t("Pinout")}"><table class="sb-table"><thead><tr><th>${t("Pin")}</th><th>${t("Name")}</th><th>${t("Type")}</th></tr></thead><tbody>${d.pins.map((p) => `<tr><td><code>${esc(p.id)}</code></td><td>${esc(p.label ?? p.id)}</td><td class="lib-${kind(p)}">${t(kind(p))}</td></tr>`).join("")}</tbody></table></div></div>`;
 }
 
 export function buildLibrary(root: HTMLElement, base: string) {
@@ -41,16 +41,16 @@ export function buildLibrary(root: HTMLElement, base: string) {
     <h2>${icon("board")}${t("Boards")}</h2>
     <div class="lib-grid">${boards.map((d) => `<article class="lib-card">
       <div class="lib-thumb"><svg viewBox="-1.2 -1.2 ${d.w + 1.4} ${d.h + 1.4}" aria-hidden="true">${drawPart(d, { id: "x", type: d.type, x: 0, y: 0 })}</svg></div>
-      <h3>${esc(d.name)}</h3>
-      <dl>${d.mcu ? `<dt>${t("Processor")}</dt><dd>${esc(d.mcu)}</dd>` : ""}${d.run ? `<dt>${t("Simulation")}</dt><dd>${esc(d.run)}</dd>` : ""}${d.licence ? `<dt>${t("Licence")}</dt><dd>${esc(d.licence)}</dd>` : ""}</dl>
-      ${d.style?.components?.length ? `<p class="lib-parts">${d.style.components.filter((c) => c.kind !== "passive").map((c) => `<span title="${esc(c.detail)}">${esc(c.name)}</span>`).join("")}</p>` : ""}
-      ${d.note ? `<p class="sb-note">${esc(d.note)}</p>` : ""}
-      <div class="lib-actions"><button class="sb-btn" data-pinout="${esc(d.type)}" aria-expanded="false">${icon("pin")}<span>${t("Pinout")}</span></button>${(d.docs ?? []).map((x) => `<a class="sb-btn sb-ghost" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${icon("doc")}<span>${esc(x.label)}</span></a>`).join("")}</div>
+      <h3>${esc(t(d.name))}</h3>
+      <dl>${d.mcu ? `<dt>${t("Processor")}</dt><dd>${esc(d.mcu)}</dd>` : ""}${d.run ? `<dt>${t("Simulation")}</dt><dd>${esc(t(d.run))}</dd>` : ""}${d.licence ? `<dt>${t("Licence")}</dt><dd>${esc(t(d.licence))}</dd>` : ""}</dl>
+      ${d.style?.components?.length ? `<p class="lib-parts">${d.style.components.filter((c) => c.kind !== "passive").map((c) => `<span title="${esc(t(c.detail))}">${esc(t(c.name))}</span>`).join("")}</p>` : ""}
+      ${d.note ? `<p class="sb-note">${esc(t(d.note))}</p>` : ""}
+      <div class="lib-actions"><button class="sb-btn" data-pinout="${esc(d.type)}" aria-expanded="false">${icon("pin")}<span>${t("Pinout")}</span></button>${(d.docs ?? []).map((x) => `<a class="sb-btn sb-ghost" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${icon("doc")}<span>${esc(t(x.label))}</span></a>`).join("")}</div>
       <div class="lib-more" hidden></div></article>`).join("")}</div>
     <h2>${icon("download")}${t("Open-source templates")}</h2>
     <p class="sb-note">${t("Example code from the official vendor repositories. Each card shows the licence as the repository states it; check the notice in each file before reuse. The links open GitHub, and the ZIP holds source code only.")}</p>
     <div class="lib-grid">${TEMPLATES.map((x) => `<article class="lib-card lib-tpl"${x.local ? " data-local" : ""}>
-      <h3>${esc(x.title)}</h3><span class="lib-licence">${esc(x.licence)}</span>
+      <h3>${esc(t(x.title))}</h3><span class="lib-licence">${esc(t(x.licence))}</span>
       <p>${esc(t(x.text))}</p>
       <dl><dt>${t("Publisher")}</dt><dd>${esc(x.publisher)}</dd><dt>${t("Boards")}</dt><dd>${esc(x.boards)}</dd></dl>
       <div class="lib-actions">${x.local ? `<a class="sb-btn sb-primary" href="${esc(base + x.browse)}" download>${icon("download")}<span>${t("Download")}</span></a>` : `<a class="sb-btn" href="${esc(x.browse)}" target="_blank" rel="noopener noreferrer">${icon("external")}<span>${t("Browse")}</span></a>${x.zip ? `<a class="sb-btn sb-primary" href="${esc(x.zip)}" rel="noopener noreferrer">${icon("download")}<span>${t("Download ZIP")}</span></a>` : ""}`}</div></article>`).join("")}</div>

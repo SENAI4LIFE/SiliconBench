@@ -30,6 +30,20 @@ export function sizeOf(def: PartDef, rot: Rot = 0): [number, number] {
   return rot === 90 || rot === 270 ? [def.h, def.w] : [def.w, def.h];
 }
 
+export const CIRCUIT_LIMITS = { min: -1000, max: 5000, parts: 2000, wires: 5000, joints: 20000 };
+
+/** Snap the first physical header contact to the integer hole grid. */
+export function snapOrigin(def: PartDef, x: number, y: number, rot: Rot = 0): [number, number] {
+  const [ax, ay] = def.category === "boards" && def.pins.length ? rotate(def, def.pins[0], rot) : [0, 0];
+  const snap = (v: number, a: number) => Math.max(CIRCUIT_LIMITS.min, Math.min(CIRCUIT_LIMITS.max, Math.round(v + a) - a));
+  return [snap(x, ax), snap(y, ay)];
+}
+
+export function validEndpoint(doc: CircuitDoc, key: string, extra: PartDef[] = []): boolean {
+  const [id, pin] = splitKey(key), p = doc.parts.find(p => p.id === id);
+  return !!p && !!partDef(p.type, extra)?.pins.some(p => p.id === pin);
+}
+
 const ID = /^[A-Za-z][\w-]{0,40}$/;
 const num = (v: unknown, lo: number, hi: number) => typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi;
 
@@ -38,6 +52,9 @@ export function readCircuit(raw: unknown, extra: PartDef[] = []): CircuitDoc {
   const doc = emptyCircuit();
   if (!raw || typeof raw !== "object") return doc;
   const r = raw as Partial<CircuitDoc>;
+  for (const name of ["parts", "wires", "joints"] as const) {
+    if (Array.isArray(r[name]) && r[name]!.length > CIRCUIT_LIMITS[name]) throw new Error("Circuit exceeds document limits");
+  }
   const ids = new Set<string>();
   for (const p of Array.isArray(r.parts) ? r.parts.slice(0, 2000) : []) {
     if (!p || typeof p.id !== "string" || !ID.test(p.id) || ids.has(p.id) || typeof p.type !== "string" || !partDef(p.type, extra)) continue;
@@ -46,7 +63,7 @@ export function readCircuit(raw: unknown, extra: PartDef[] = []): CircuitDoc {
     const props: Record<string, string> = {};
     if (p.props && typeof p.props === "object") for (const [k, v] of Object.entries(p.props).slice(0, 16)) if (typeof v === "string") props[k.slice(0, 32)] = v.slice(0, 64);
     ids.add(p.id);
-    doc.parts.push({ id: p.id, type: p.type, x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, rot, props, ...(p.pressed ? { pressed: true } : {}), ...(p.pos === 1 ? { pos: 1 as const } : {}) });
+    doc.parts.push({ id: p.id, type: p.type, x: p.x, y: p.y, rot, props, ...(p.pressed ? { pressed: true } : {}), ...(p.pos === 1 ? { pos: 1 as const } : {}) });
   }
   const pinSets = new Map(doc.parts.map((p) => [p.id, new Set(partDef(p.type, extra)?.pins.map((q) => q.id) ?? [])]));
   const solderable = new Set(doc.parts.filter((p) => partDef(p.type, extra)?.solder).map((p) => p.id));

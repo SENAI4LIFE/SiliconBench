@@ -27,6 +27,12 @@ export interface Tool {
 const MAX_FILE = 32 * 1024 * 1024;
 const MAX_STEPS = 500;
 const MAX_CYCLES = 200_000_000;
+export function qsfSources(text: string): string[] {
+  return text.split(/[\n\r\v\f\x1c-\x1e\u0085\u2028\u2029]/).flatMap((line) => {
+    const m = /^\s*set_global_assignment\s+-name\s+VHDL_FILE\s+(?:"([^"]*)"|\{([^}]*)\}|(\S+))/i.exec(line);
+    return m ? [(m[1] ?? m[2] ?? m[3]).trim().replace(/\\/g, "/")] : [];
+  });
+}
 const ID = /^[a-z0-9][a-z0-9-]*$/;
 
 const canonical = (p: string) => {
@@ -325,14 +331,14 @@ export const tools: Tool[] = [
     run: (a, ctx) => {
       const path = (k: string) => allowed(ctx, String(a[k]));
       const cmd = [join(ctx.root, "tools", "package_project.py"), path("constraints"), "--out", path("out")];
-      const given = (a.sources as string[] | undefined) ?? [];
+      let given = (a.sources as string[] | undefined) ?? [];
       if (!/\.(qsf|xdc|pcf)$/i.test(String(a.constraints))) throw new Error("constraints must be a .qsf, .xdc or .pcf file");
       if (/\.qsf$/i.test(String(a.constraints)) && !given.length) {
         const folder = dirname(path("constraints"));
-        for (const m of readText(ctx, String(a.constraints)).matchAll(/^\s*set_global_assignment\s+-name\s+VHDL_FILE\s+(?:"([^"]*)"|\{([^}]*)\}|(\S+))/gim)) allowed(ctx, resolve(folder, (m[1] ?? m[2] ?? m[3]).trim().replace(/\\/g, "/")));
+        given = qsfSources(readText(ctx, String(a.constraints))).map((s) => resolve(folder, s));
       }
       if (typeof a.top === "string") { if (!/^\w+$/.test(a.top)) throw new Error("top must be an entity name"); cmd.push("--top", a.top); }
-      for (const s of given) cmd.push("--source", allowed(ctx, s));
+      cmd.push("--source-manifest", JSON.stringify(given.map((s) => allowed(ctx, s))));
       if (typeof a.std === "string") cmd.push("--std", a.std);
       if (typeof a.board === "string") { if (!ID.test(a.board)) throw new Error("board must be a board id"); cmd.push("--board", a.board); }
       for (const g of (a.generics as string[] | undefined) ?? []) { if (!/^\w+=[\w.+-]+$/.test(g)) throw new Error(`Generic ${g} must be NAME=VALUE`); cmd.push("-g", g); }

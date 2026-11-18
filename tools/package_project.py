@@ -14,7 +14,7 @@ STANDARD_NAMES = {"87": "VHDL-1987", "93c": "VHDL-1993", "08": "VHDL-2008"}
 STANDARD_FLAGS = {"87": "87", "93": "93c", "08": "08"}
 
 
-def read_qsf(path, given_sources=(), given_top=None):
+def read_qsf(path, given_sources=None, given_top=None):
     text = open(path, encoding="utf-8", errors="replace").read()
     folder = os.path.dirname(os.path.abspath(path))
     sources, top, version = [], None, None
@@ -33,7 +33,7 @@ def read_qsf(path, given_sources=(), given_top=None):
             top = value
         elif name == "VHDL_INPUT_VERSION":
             version = value
-    if given_sources:
+    if given_sources is not None:
         sources = [os.path.abspath(s) for s in given_sources]
     top = given_top or top
     if not sources:
@@ -81,6 +81,7 @@ def main():
     p.add_argument("qsf", metavar="constraints", help="Quartus .qsf project file, or a .xdc or .pcf pin file used with --top and --source")
     p.add_argument("--top", help="top entity (read from the .qsf when omitted)")
     p.add_argument("--source", action="append", default=[], help="VHDL source in analysis order; repeat for each file (read from the .qsf when omitted)")
+    p.add_argument("--source-manifest", help="Explicit JSON source array; never fall back to QSF sources")
     p.add_argument("--std", choices=sorted(STANDARD_FLAGS), help="VHDL standard (read from the .qsf, else 08)")
     p.add_argument("-g", "--generic", action="append", default=[], help="top-level generic, NAME=VALUE")
     p.add_argument("--clock-hz", type=float, default=50_000_000, help="clock rate the synthesised design assumes")
@@ -97,15 +98,20 @@ def main():
     p.add_argument("--title")
     p.add_argument("--subtitle")
     a = p.parse_args()
+    sources = a.source or None
+    if a.source_manifest is not None:
+        sources = json.loads(a.source_manifest)
+        if not isinstance(sources, list) or not all(isinstance(s, str) for s in sources):
+            p.error("source manifest must be an array of paths")
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", a.board) or not os.path.isfile(os.path.join(ROOT, "public", "boards", a.board, "board.json")):
         boards = sorted(d for d in os.listdir(os.path.join(ROOT, "public", "boards")) if os.path.isdir(os.path.join(ROOT, "public", "boards", d)))
         sys.exit(f"Unknown board {a.board}. Boards: {', '.join(boards)}")
     if not os.path.isfile(a.qsf):
         sys.exit(f"Constraints file not found: {a.qsf}")
     if a.qsf.lower().endswith((".xdc", ".pcf")):
-        qsf, sources, top, std = read_plain(a.qsf, a.source, a.top, a.std)
+        qsf, sources, top, std = read_plain(a.qsf, sources, a.top, a.std)
     else:
-        qsf, sources, top, std = read_qsf(a.qsf, a.source, a.top)
+        qsf, sources, top, std = read_qsf(a.qsf, sources, a.top)
         std = STANDARD_FLAGS[a.std] if a.std else std
     netlist = synthesise(find_ghdl(a.ghdl), sources, top, std, a.generic)
     project = {

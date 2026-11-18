@@ -1,4 +1,8 @@
 import type { PartDef, PinDef } from "./catalog.ts";
+import type { BoardPcb } from "./pcb/types.ts";
+import { pcb as nanoPcb } from "./pcb/arduino-nano.ts";
+import { pcb as megaPcb } from "./pcb/arduino-mega-2560.ts";
+import { pcb as icePcb } from "./pcb/icebreaker.ts";
 
 /** An on-board component drawn on a board, in the board's grid units (0.1 in). */
 export interface BoardComponent {
@@ -13,12 +17,17 @@ export interface BoardComponent {
   detail: string;
   /** For a LED: the pin label that lights it, for example D13. */
   pin?: string;
+  /** PCB body rotation about its centre, and populated face. */
+  rot?: number; side?: "top" | "bottom";
 }
 
 /** Silkscreen text or mark printed on a board. */
 export interface BoardSilk { x: number; y: number; text: string; size: number; rotate?: 0 | 90 | 270; anchor?: "start" | "middle" | "end" }
 
 export interface BoardStyle {
+  pcb?: BoardPcb;
+  /** Label centres/baselines placed clear of populated bodies. */
+  pinLabels?: Record<string, [number, number, number]>;
   /** Board outline as a polygon in grid units; a plain rectangle when absent. */
   outline?: [number, number][];
   /** Mounting holes: x, y, radius in grid units. */
@@ -28,6 +37,62 @@ export interface BoardStyle {
   /** Solder mask colour finish: "glossy" or "matte". */
   finish?: "glossy" | "matte";
   color: string; chip?: [number, number, number, number, string]; usb?: [number, number, number, number]; led?: [number, number]; headers: [number, number, number, number][]; components?: BoardComponent[] }
+
+export function pcbPins(pins: PinDef[], pcb: BoardPcb): PinDef[] {
+  return pins.map(p => {
+    const pad = pcb.pads[pcb.pinPads[p.id]];
+    if (!pad) throw new Error(`Missing PCB header pad for ${p.id}`);
+    return { ...p, x: pad[0], y: pad[1] };
+  });
+}
+
+export function pcbSize(pcb: BoardPcb): { w: number; h: number } {
+  const xs = pcb.outline.map(p => p[0]), ys = pcb.outline.map(p => p[1]);
+  return { w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+}
+
+type ComponentInfo = Pick<BoardComponent, "kind" | "name" | "detail" | "pin">;
+export function pcbStyle(pcb: BoardPcb, color: string, info: Record<string, ComponentInfo> = {}, outsideLabels = false): BoardStyle {
+  const components = pcb.parts.map(p => {
+      const pkg = p.package.toUpperCase();
+      const kind: BoardComponent["kind"] = /USB/.test(pkg + p.value.toUpperCase()) ? "usb" : /POWERSUPPLY_DC/.test(pkg) ? "jack"
+        : /LED|D_0603/.test(pkg) ? "led" : /^SW\d|^RESET$/.test(p.ref) ? "button"
+        : /1117|2985/.test(p.value) ? "regulator" : /^U\d|^IC\d|^ZU\d/.test(p.ref) ? "ic"
+        : /^Y\d/.test(p.ref) ? "crystal" : /HEADER|SOCKET|^1X|^2X|HEAD15/.test(pkg) ? "connector"
+        : /JUMPER|^SJ$/.test(pkg) ? "jumper" : /^L\d/.test(p.ref) ? "inductor" : "passive";
+      // Test points, fiducials and solder jumpers have copper, but no populated body.
+      const bare = /FID|^FD-|^TP|^SJ$|(?:^|:)J_|PKL_PADS:/.test(pkg);
+      const w = bare ? 0 : p.w, h = bare ? 0 : p.h;
+      return { ...(info[p.ref] ?? { kind, name: p.value, detail: `${p.ref}: ${p.package}.` }),
+        ref: p.ref, x: p.x - w / 2, y: p.y - h / 2, w, h, rot: p.rot, side: p.side };
+    });
+  const pinLabels: Record<string, [number, number, number]> = {};
+  const pins = Object.entries(pcb.pinPads).map(([id, i]) => ({ id, x: pcb.pads[i][0], y: pcb.pads[i][1] }));
+  const near = (x: number, y: number) => pins.some(p => Math.abs(p.x - x) < 0.02 && Math.abs(p.y - y) < 0.02);
+  const { w, h } = pcbSize(pcb);
+  const bodies = components.filter(c => c.kind !== "passive" && c.w && c.h).map(c => {
+    const a = (c.rot ?? 0) * Math.PI / 180, w = Math.abs(Math.cos(a)) * c.w + Math.abs(Math.sin(a)) * c.h, h = Math.abs(Math.sin(a)) * c.w + Math.abs(Math.cos(a)) * c.h;
+    return [c.x + c.w / 2 - w / 2, c.y + c.h / 2 - h / 2, w, h];
+  });
+  const placed: number[][] = [];
+  for (const p of pins) {
+    const vertical = (near(p.x, p.y + 1) || near(p.x, p.y - 1)) && !near(p.x + 2, p.y) && !near(p.x - 2, p.y);
+    const sign = vertical ? near(p.x + 1, p.y) ? -1 : 1 : near(p.x, p.y - 1) ? 1 : near(p.x, p.y + 1) ? -1 : p.y < h / 2 ? 1 : -1;
+    const candidates: [number, number][] = [];
+    for (const direction of [sign, -sign]) for (const offset of [1, 1.35, 1.7, 2.05, 2.4, 2.75, 3.1, 0.6, 0.67, 0.75]) candidates.push(vertical ? [p.x + direction * offset, p.y + 0.12] : [p.x, p.y + direction * offset + 0.12]);
+    if (!vertical && p.y < 0.1) candidates.push([p.x, -0.55]);
+    const clear = ([x, y]: [number, number], size: number) => {
+      const r = [x - 0.43, y - size, 0.86, size + 0.02];
+      return x > -0.5 && x < w - 0.5 && y > -0.6 && y < h - 0.1 && ![...bodies, ...placed].some(b => r[0] < b[0] + b[2] + 0.01 && b[0] < r[0] + r[2] + 0.01 && r[1] < b[1] + b[3] + 0.01 && b[1] < r[1] + r[3] + 0.01);
+    };
+    if (outsideLabels && !vertical) { const top = p.y < h / 2; pinLabels[p.id] = [p.x, top ? p.y - 0.78 : p.y + 1.12, 0.3]; continue; }
+    const sizes = [0.32, 0.24, 0.18];
+    const fit = sizes.map(size => ({ size, pos: candidates.find(p => clear(p, size)) })).find(f => f.pos);
+    const pos = fit?.pos ?? candidates[0], size = fit?.size ?? 0.32;
+    pinLabels[p.id] = [pos[0], pos[1], size]; placed.push([pos[0] - 0.43, pos[1] - size, 0.86, size + 0.02]);
+  }
+  return { pcb, color, finish: "matte", outline: pcb.outline, holes: pcb.holes, headers: [], components, pinLabels };
+}
 
 // A polygonal approximation of rounded PCB corners, using the renderer's -0.5 origin.
 const roundedOutline = (w: number, h: number, r = 0.35): [number, number][] => [
@@ -49,30 +114,19 @@ const NANO_A = ["D1", "D0", "RESET", "GND", "D2", "D3", "D4", "D5", "D6", "D7", 
 const NANO_B = ["D13", "3V3", "AREF", "A0", "A1", "A2", "A3", "A4", "A5", "A6", "A7", "5V", "RESET", "GND", "VIN"];
 const nanoPins = [...row(NANO_A, 1, 1, (n, i) => `P${i + 1}`), ...row([...NANO_B].reverse(), 1, 7, (n, i) => `P${30 - i}`)];
 export const arduinoNano: PartDef & { style: BoardStyle } = {
-  type: "arduino-nano", name: "Arduino Nano", category: "boards", role: "avr", w: 17, h: 8, pins: nanoPins,
+  type: "arduino-nano", name: "Arduino Nano", category: "boards", role: "avr", ...pcbSize(nanoPcb), pins: pcbPins(nanoPins, nanoPcb),
   groups: [gnds(nanoPins), supplies(nanoPins, "RESET")],
-  style: {
-    color: "#1766a3", finish: "glossy", outline: roundedOutline(17, 8), holes: [],
-    silk: [{ x: 9.8, y: 5.65, text: "ARDUINO NANO", size: 0.3, rotate: 270, anchor: "start" }], headers: [[0.5, 0.5, 15, 1], [0.5, 6.5, 15, 1]],
-    components: [
-      { kind: "ic", x: 6.4, y: 2.5, w: 2.8, h: 2.8, ref: "U1", name: "ATmega328P", detail: "Runs sketches using its internal flash and a 16 MHz clock." },
-      { kind: "usb", x: -0.9, y: 2.5, w: 3, h: 3, ref: "USB", name: "Mini-B USB", detail: "Connects USB power and serial data to the host." },
-      // Underside parts are offset into free space in this single-face drawing.
-      { kind: "ic", x: 2.5, y: 2.4, w: 3.4, h: 1.5, ref: "U2", name: "FT232RL", detail: "Provides USB-to-UART conversion and the 3.3 V output from the underside." },
-      { kind: "regulator", x: 10.4, y: 4.6, w: 2.5, h: 1.3, ref: "U3", name: "LM1117IMPX-5.0 (5 V)", detail: "Regulates VIN to 5 V from the underside of the board." },
-      { kind: "crystal", x: 6.8, y: 5.4, w: 2, h: 0.5, ref: "Y1", name: "16 MHz", detail: "Provides the ATmega328P clock reference." },
-      { kind: "button", x: 10.4, y: 2.4, w: 2, h: 1.5, ref: "RESET", name: "Reset button", detail: "Restarts the ATmega328P." },
-      { kind: "led", x: 3, y: 4.3, w: 0.65, h: 0.35, ref: "PWR", name: "Power LED", detail: "Indicates that the 5 V rail is powered." },
-      { kind: "led", x: 4.3, y: 4.3, w: 0.65, h: 0.35, ref: "L", name: "User LED", detail: "Indicates the D13 output state.", pin: "D13" },
-      { kind: "led", x: 3, y: 4.85, w: 0.65, h: 0.35, ref: "TX", name: "Transmit LED", detail: "Shows serial transmit activity controlled by the FT232RL." },
-      { kind: "led", x: 4.3, y: 4.85, w: 0.65, h: 0.35, ref: "RX", name: "Receive LED", detail: "Shows serial receive activity controlled by the FT232RL." },
-      { kind: "connector", x: 13.8, y: 2.5, w: 2, h: 3, ref: "ICSP", name: "2x3 AVR ICSP header", detail: "Exposes SPI and reset for programming the ATmega328P." }
-    ]
-  },
-  mcu: "ATmega328P, 16 MHz", run: "Runs compiled sketches (.hex) in avr8js.", licence: "Creative Commons BY-SA (Arduino reference design; the version is on the schematic)",
+  style: pcbStyle(nanoPcb, "#1766a3", {
+    "Y1": { kind: "crystal", name: "16 MHz", detail: "Provides the ATmega328P clock reference." },
+    "PWR": { kind: "led", name: "Power LED", detail: "Indicates that the 5 V rail is powered." },
+    "L": { kind: "led", name: "User LED", detail: "Indicates the D13 output state.", pin: "D13" },
+    "TX": { kind: "led", name: "Transmit LED", detail: "Shows serial transmit activity controlled by the FT232RL." },
+    "RX": { kind: "led", name: "Receive LED", detail: "Shows serial receive activity controlled by the FT232RL." }
+  }, true),
+  mcu: "ATmega328P, 16 MHz", run: "Runs compiled sketches (.hex) in avr8js.", licence: "CC BY-SA 4.0 (License.txt in Arduino's CAD files)",
   source: { label: "Arduino Nano documentation", url: "https://docs.arduino.cc/hardware/nano/" },
-  docs: [{ label: "Schematic (PDF)", url: "https://docs.arduino.cc/resources/schematics/A000005-schematics.pdf" }, { label: "Documentation", url: "https://docs.arduino.cc/hardware/nano/" }],
-  note: "Pin numbers follow the Arduino documentation. The D13 LED is on the board. Drawing positions are approximate."
+  docs: [{ label: "Official PCB design files", url: nanoPcb.source.url }, { label: "Schematic (PDF)", url: "https://docs.arduino.cc/resources/schematics/A000005-schematics.pdf" }, { label: "Documentation", url: "https://docs.arduino.cc/hardware/nano/" }],
+  note: "Pin numbers follow the Arduino documentation. The D13 LED is on the board. PCB geometry and header locations follow the official CAD layout."
 };
 
 // Arduino Mega 2560 Rev3.
@@ -93,38 +147,31 @@ for (let r = 0; r < 18; r++) {
   megaPins.push({ id: r === 0 ? "5V_a" : r === 17 ? "GND_a" : a, label: a, x: 37, y: r + 1, power: powerOf(a) }, { id: r === 0 ? "5V_b" : r === 17 ? "GND_b" : b, label: b, x: 38, y: r + 1, power: powerOf(b) });
 }
 export const arduinoMega: PartDef & { style: BoardStyle } = {
-  type: "arduino-mega-2560", name: "Arduino Mega 2560 Rev3", category: "boards", role: "board", w: 40, h: 21, pins: megaPins,
+  type: "arduino-mega-2560", name: "Arduino Mega 2560 Rev3", category: "boards", role: "board", ...pcbSize(megaPcb), pins: pcbPins(megaPins, megaPcb),
   groups: [gnds(megaPins), ["SDA", "D20"], ["SCL", "D21"], ["5V_p", "5V_a", "5V_b", "IOREF"]],
-  style: {
-    color: "#00878f", finish: "glossy", outline: rectangularOutline(40, 21),
-    // Mega R3 mounting pattern in mm; reflect Eagle's bottom-origin Y into canvas Y.
-    holes: [[13.97, 2.54], [66.04, 7.62], [96.52, 2.54], [90.17, 50.8], [66.04, 35.56], [15.24, 50.8]]
-      .map(([x, y]): [number, number, number] => [x / 2.54 - 0.5, (53.34 - y) / 2.54 - 0.5, 1.6 / 2.54]),
-    silk: [{ x: 20.5, y: 17.5, text: "MEGA", size: 0.8 }], headers: [[7.5, 0.5, 10, 1], [18.1, 0.5, 8, 1], [26.5, 0.5, 8, 1], [9.1, 19.5, 8, 1], [18.1, 19.5, 8, 1], [26.5, 19.5, 8, 1], [36.5, 0.5, 2, 18]],
-    components: [
-      { kind: "ic", x: 18, y: 8, w: 6.3, h: 6.3, ref: "IC3", name: "ATmega2560", detail: "Runs sketches using its internal flash and a 16 MHz clock." },
-      { kind: "ic", x: 6, y: 4.5, w: 2.8, h: 2.8, ref: "IC4", name: "ATmega16U2-MU", detail: "Bridges the USB port to the main processor UART." },
-      { kind: "usb", x: -1.4, y: 2.5, w: 6.2, h: 4.8, ref: "X2", name: "USB Type-B", detail: "Connects USB power and serial data to the host." },
-      { kind: "jack", x: -1, y: 15.2, w: 5.5, h: 3.5, ref: "X1", name: "2.1 mm DC barrel jack", detail: "Accepts an external supply for the VIN power path." },
-      { kind: "regulator", x: 2.5, y: 11.5, w: 2.6, h: 1.8, ref: "IC1", name: "5 V LDO regulator", detail: "Regulates the external VIN supply to 5 V." },
-      { kind: "regulator", x: 8, y: 15.5, w: 1.2, h: 1.2, ref: "IC6", name: "LP2985-33 (3.3 V)", detail: "Produces the 3.3 V rail from the 5 V supply." },
-      { kind: "ic", x: 9.6, y: 12.2, w: 1.2, h: 1.2, ref: "IC7", name: "LMV358", detail: "Controls automatic power selection and buffers the D13 LED." },
-      { kind: "crystal", x: 15.3, y: 9, w: 1.8, h: 0.8, ref: "Y1", name: "16 MHz ceramic resonator", detail: "Provides the ATmega2560 clock reference." },
-      { kind: "crystal", x: 6, y: 8.1, w: 2.6, h: 1.1, ref: "Y2", name: "16 MHz crystal", detail: "Provides the ATmega16U2 USB interface clock reference." },
-      { kind: "button", x: 3, y: 8.1, w: 2.2, h: 1.8, ref: "RESET", name: "Reset button", detail: "Restarts the ATmega2560." },
-      { kind: "led", x: 10, y: 2.5, w: 0.65, h: 0.35, ref: "L", name: "Yellow user LED", detail: "Indicates the buffered D13 output state.", pin: "D13" },
-      { kind: "led", x: 10, y: 4, w: 0.65, h: 0.35, ref: "TX", name: "Yellow transmit LED", detail: "Shows serial transmit activity controlled by the ATmega16U2." },
-      { kind: "led", x: 10, y: 5.5, w: 0.65, h: 0.35, ref: "RX", name: "Yellow receive LED", detail: "Shows serial receive activity controlled by the ATmega16U2." },
-      { kind: "led", x: 30, y: 3, w: 0.65, h: 0.35, ref: "ON", name: "Green power LED", detail: "Indicates that the 5 V rail is powered." },
-      { kind: "connector", x: 29, y: 9, w: 2, h: 3, ref: "ICSP", name: "2x3 AVR ICSP header", detail: "Exposes SPI and reset for programming the ATmega2560." },
-      { kind: "connector", x: 5.5, y: 10, w: 3, h: 2, ref: "ICSP1", name: "2x3 USB MCU ICSP header", detail: "Programs the ATmega16U2 USB interface firmware." },
-      { kind: "jumper", x: 11.5, y: 7, w: 1, h: 0.5, ref: "RESET-EN", name: "Auto-reset solder jumper", detail: "Enables the USB serial DTR reset path." }
-    ]
-  },
-  mcu: "ATmega2560, 16 MHz", run: "Pinout and wiring only. The ATmega2560 is not emulated yet.", licence: "Creative Commons BY-SA (Arduino reference design; the version is on the schematic)",
+  style: pcbStyle(megaPcb, "#00878f", {
+    "IC3": { kind: "ic", name: "ATmega2560", detail: "Runs sketches using its internal flash and a 16 MHz clock." },
+    "IC4": { kind: "ic", name: "ATmega16U2-MU", detail: "Bridges the USB port to the main processor UART." },
+    "X2": { kind: "usb", name: "USB Type-B", detail: "Connects USB power and serial data to the host." },
+    "X1": { kind: "jack", name: "2.1 mm DC barrel jack", detail: "Accepts an external supply for the VIN power path." },
+    "IC1": { kind: "regulator", name: "5 V LDO regulator", detail: "Regulates the external VIN supply to 5 V." },
+    "IC6": { kind: "regulator", name: "LP2985-33 (3.3 V)", detail: "Produces the 3.3 V rail from the 5 V supply." },
+    "IC7": { kind: "ic", name: "LMV358", detail: "Controls automatic power selection and buffers the D13 LED." },
+    "Y1": { kind: "crystal", name: "16 MHz ceramic resonator", detail: "Provides the ATmega2560 clock reference." },
+    "Y2": { kind: "crystal", name: "16 MHz crystal", detail: "Provides the ATmega16U2 USB interface clock reference." },
+    "RESET": { kind: "button", name: "Reset button", detail: "Restarts the ATmega2560." },
+    "L": { kind: "led", name: "Yellow user LED", detail: "Indicates the buffered D13 output state.", pin: "D13" },
+    "TX": { kind: "led", name: "Yellow transmit LED", detail: "Shows serial transmit activity controlled by the ATmega16U2." },
+    "RX": { kind: "led", name: "Yellow receive LED", detail: "Shows serial receive activity controlled by the ATmega16U2." },
+    "ON": { kind: "led", name: "Green power LED", detail: "Indicates that the 5 V rail is powered." },
+    "ICSP": { kind: "connector", name: "2x3 AVR ICSP header", detail: "Exposes SPI and reset for programming the ATmega2560." },
+    "ICSP1": { kind: "connector", name: "2x3 USB MCU ICSP header", detail: "Programs the ATmega16U2 USB interface firmware." },
+    "RESET-EN": { kind: "jumper", name: "Auto-reset solder jumper", detail: "Enables the USB serial DTR reset path." }
+  }),
+  mcu: "ATmega2560, 16 MHz", run: "Pinout and wiring only. The ATmega2560 is not emulated yet.", licence: "CC BY-SA 4.0 (License.txt in Arduino's CAD files)",
   source: { label: "Arduino Mega 2560 Rev3 documentation", url: "https://docs.arduino.cc/hardware/mega-2560/" },
-  docs: [{ label: "Schematic (PDF)", url: "https://docs.arduino.cc/resources/schematics/A000067-schematics.pdf" }, { label: "Documentation", url: "https://docs.arduino.cc/hardware/mega-2560/" }],
-  note: "Header order from the Arduino documentation; SDA/SCL beside AREF are the same signals as D20/D21. Drawing positions are approximate."
+  docs: [{ label: "Official PCB design files", url: megaPcb.source.url }, { label: "Schematic (PDF)", url: "https://docs.arduino.cc/resources/schematics/A000067-schematics.pdf" }, { label: "Documentation", url: "https://docs.arduino.cc/hardware/mega-2560/" }],
+  note: "Header order from the Arduino documentation; SDA/SCL beside AREF are the same signals as D20/D21. PCB geometry and header locations follow the official CAD layout."
 };
 
 // Raspberry Pi Pico: pins 1-20 down one side, 21-40 up the other (pin 40 opposite pin 1).
@@ -202,7 +249,7 @@ export const bluePill: PartDef & { style: BoardStyle } = {
   note: "Header pins are numbered from the same end, as on STM32-base. The LED is on PC13. Clones differ; check your board."
 };
 
-// iCEBreaker v1.1a: PMOD connectors with FPGA package pins from icebreaker.pcf.
+// iCEBreaker v1.0e layout: PMOD connectors with FPGA package pins from icebreaker.pcf.
 const PMODS: [string, number, (number | string)[]][] = [
   ["P1A", 2, [4, 2, 47, 45, "GND", "3V3", 3, 48, 46, 44, "GND", "3V3"]],
   ["P1B", 11, [43, 38, 34, 31, "GND", "3V3", 42, 36, 32, 28, "GND", "3V3"]],
@@ -214,46 +261,34 @@ for (const [name, x0, map] of PMODS) map.forEach((v, i) => {
   iceboxPins.push({ id: `${name}_${n}`, label, x: x0 + (i % 6), y: i < 6 ? 12 : 13, power: typeof v === "string" ? powerOf(v) : undefined, fpga: typeof v === "number" ? String(v) : undefined });
 });
 export const iceBreaker: PartDef & { style: BoardStyle } = {
-  type: "icebreaker", name: "iCEBreaker v1.1a (iCE40UP5K)", category: "boards", role: "board", w: 28, h: 15, pins: iceboxPins,
+  type: "icebreaker", name: "iCEBreaker v1.0e layout (iCE40UP5K)", category: "boards", role: "board", ...pcbSize(icePcb), pins: pcbPins(iceboxPins, icePcb),
   groups: [gnds(iceboxPins), iceboxPins.filter((p) => p.label === "3V3").map((p) => p.id)],
-  style: {
-    color: "#592c82", finish: "matte", outline: rectangularOutline(28, 15),
-    silk: [{ x: 9.5, y: 1.2, text: "iCEBreaker", size: 0.45 }], headers: [[1.5, 11.5, 6, 2], [10.5, 11.5, 6, 2], [19.5, 11.5, 6, 2]],
-    components: [
-      { kind: "ic", x: 12, y: 4, w: 2.8, h: 2.8, ref: "U6", name: "iCE40UP5K-SG48", detail: "Implements user logic in the Lattice UltraPlus FPGA." },
-      { kind: "usb", x: -1, y: 4.3, w: 3.2, h: 3.5, ref: "J1", name: "USB Type-C", detail: "Connects USB power and data to the FT2232H on revision v1.1a." },
-      { kind: "ic", x: 4, y: 3.5, w: 3.9, h: 3.9, ref: "U4", name: "FT2232H", detail: "Provides FPGA programming and a USB UART interface." },
-      { kind: "ic", x: 3.5, y: 1.5, w: 1.2, h: 0.8, ref: "U1", name: "93C46B", detail: "Stores the FT2232H USB configuration in serial EEPROM." },
-      { kind: "ic", x: 15.7, y: 3.5, w: 2.1, h: 2.5, ref: "U5", name: "W25Q128JV-DTR", detail: "Stores FPGA configuration and user data in 16 MB of QSPI flash." },
-      { kind: "ic", x: 15.7, y: 7, w: 2.1, h: 2.5, ref: "U8", name: "LY68L6400", detail: "Provides 8 MB of external QSPI pseudo-static RAM." },
-      { kind: "oscillator", x: 9, y: 4.8, w: 1.3, h: 1, ref: "U7", name: "12 MHz oscillator", detail: "Supplies the shared FT2232H and FPGA reference clock." },
-      { kind: "regulator", x: 4, y: 8.5, w: 1.2, h: 1.2, ref: "U2", name: "3.3 V LDO regulator", detail: "Supplies the FPGA IO, flash and peripheral power rail." },
-      { kind: "regulator", x: 10, y: 7.5, w: 1.2, h: 1.2, ref: "U3", name: "1.2 V LDO regulator", detail: "Supplies the FPGA core power rail." },
-      { kind: "button", x: 12.2, y: 8, w: 1.6, h: 1.2, ref: "SW1", name: "User button", detail: "Provides an active-low user input on FPGA pin 10." },
-      { kind: "button", x: 18.5, y: 1, w: 1.6, h: 1.2, ref: "SW5", name: "CRESET button", detail: "Pulls CRESET low to restart FPGA configuration." },
-      { kind: "led", x: 1, y: 1.5, w: 0.65, h: 0.35, ref: "D1", name: "Green power LED", detail: "Indicates that the 3.3 V rail is powered." },
-      { kind: "led", x: 18.7, y: 3.3, w: 0.65, h: 0.35, ref: "D3", name: "Blue CDONE LED", detail: "Indicates successful FPGA configuration." },
-      { kind: "led", x: 12, y: 1.8, w: 0.65, h: 0.35, ref: "D4", name: "Green user LED", detail: "Provides an active-low indicator on FPGA pin 37." },
-      { kind: "led", x: 13.8, y: 1.8, w: 0.65, h: 0.35, ref: "D5", name: "Red user LED", detail: "Provides an active-low indicator on FPGA pin 11." },
-      { kind: "led", x: 18.7, y: 5, w: 0.8, h: 0.8, ref: "D2", name: "FM-B2020RGBA-HG RGB LED", detail: "Connects to the dedicated FPGA RGB current-driver outputs." },
-      // PMOD mating bodies sit above the separately drawn header contact strips.
-      { kind: "connector", x: 1.5, y: 9.9, w: 6, h: 1, ref: "P1A", name: "12-pin PMOD", detail: "Exposes eight FPGA signals with 3.3 V and ground contacts." },
-      { kind: "connector", x: 10.5, y: 9.9, w: 6, h: 1, ref: "P1B", name: "12-pin PMOD", detail: "Exposes a second group of eight FPGA signals and power." },
-      { kind: "connector", x: 19.5, y: 9.9, w: 6, h: 1, ref: "P2", name: "12-pin PMOD", detail: "Connects eight FPGA signals to the detachable LED and button section." },
-      { kind: "button", x: 21, y: 3, w: 1.6, h: 1.2, ref: "SW2", name: "Break-off button 1", detail: "Provides a user input on the detachable PMOD section." },
-      { kind: "button", x: 21, y: 5, w: 1.6, h: 1.2, ref: "SW3", name: "Break-off button 2", detail: "Provides a second user input on the detachable PMOD section." },
-      { kind: "button", x: 21, y: 7, w: 1.6, h: 1.2, ref: "SW4", name: "Break-off button 3", detail: "Provides a third user input on the detachable PMOD section." },
-      { kind: "led", x: 24, y: 3, w: 0.65, h: 0.35, ref: "D7", name: "Green break-off LED", detail: "Provides a user indicator on the detachable PMOD section.", pin: "P2.8 · pin 23" },
-      { kind: "led", x: 23, y: 5, w: 0.65, h: 0.35, ref: "D6", name: "Green break-off LED", detail: "Provides a user indicator on the detachable PMOD section.", pin: "P2.1 · pin 27" },
-      { kind: "led", x: 24, y: 5, w: 0.65, h: 0.35, ref: "D8", name: "Red break-off LED", detail: "Provides a user indicator on the detachable PMOD section.", pin: "P2.7 · pin 26" },
-      { kind: "led", x: 25, y: 5, w: 0.65, h: 0.35, ref: "D10", name: "Green break-off LED", detail: "Provides a user indicator on the detachable PMOD section.", pin: "P2.2 · pin 25" },
-      { kind: "led", x: 24, y: 7, w: 0.65, h: 0.35, ref: "D9", name: "Green break-off LED", detail: "Provides a user indicator on the detachable PMOD section.", pin: "P2.3 · pin 21" }
-    ]
-  },
-  mcu: "Lattice iCE40UP5K FPGA, 12 MHz clock", run: "Pinout and wiring only. The iCE40 FPGA pins are not simulated in the circuit.", licence: "Open hardware; design files on GitHub (no licence file in the repository)",
+  style: pcbStyle(icePcb, "#592c82", {
+    "U6": { kind: "ic", name: "iCE40UP5K-SG48", detail: "Implements user logic in the Lattice UltraPlus FPGA." },
+    "U4": { kind: "ic", name: "FT2232H", detail: "Provides FPGA programming and a USB UART interface." },
+    "U1": { kind: "ic", name: "93C46B", detail: "Stores the FT2232H USB configuration in serial EEPROM." },
+    "U5": { kind: "ic", name: "W25Q128JV-DTR", detail: "Stores FPGA configuration and user data in 16 MB of QSPI flash." },
+    "U7": { kind: "oscillator", name: "12 MHz oscillator", detail: "Supplies the shared FT2232H and FPGA reference clock." },
+    "U2": { kind: "regulator", name: "3.3 V LDO regulator", detail: "Supplies the FPGA IO, flash and peripheral power rail." },
+    "U3": { kind: "regulator", name: "1.2 V LDO regulator", detail: "Supplies the FPGA core power rail." },
+    "SW1": { kind: "button", name: "User button", detail: "Provides an active-low user input on FPGA pin 10." },
+    "D1": { kind: "led", name: "Green power LED", detail: "Indicates that the power rail is powered." },
+    "D3": { kind: "led", name: "Blue CDONE LED", detail: "Indicates successful FPGA configuration." },
+    "D4": { kind: "led", name: "Green user LED", detail: "Provides an active-low indicator on FPGA pin 37." },
+    "D5": { kind: "led", name: "Red user LED", detail: "Provides an active-low indicator on FPGA pin 11." },
+    "SW2": { kind: "button", name: "Break-off button 1", detail: "Provides a user input on the detachable PMOD section." },
+    "SW3": { kind: "button", name: "Break-off button 2", detail: "Provides a second user input on the detachable PMOD section." },
+    "SW4": { kind: "button", name: "Break-off button 3", detail: "Provides a third user input on the detachable PMOD section." },
+    "D7": { kind: "led", name: "Green break-off LED", detail: "Provides a user indicator on the detachable PMOD section.", pin: "P2.8 · pin 23" },
+    "D6": { kind: "led", name: "Green break-off LED", detail: "Provides a user indicator on the detachable PMOD section.", pin: "P2.1 · pin 27" },
+    "D8": { kind: "led", name: "Red break-off LED", detail: "Provides a user indicator on the detachable PMOD section.", pin: "P2.7 · pin 26" },
+    "D10": { kind: "led", name: "Green break-off LED", detail: "Provides a user indicator on the detachable PMOD section.", pin: "P2.2 · pin 25" },
+    "D9": { kind: "led", name: "Green break-off LED", detail: "Provides a user indicator on the detachable PMOD section.", pin: "P2.3 · pin 21" }
+  }),
+  mcu: "Lattice iCE40UP5K FPGA, 12 MHz clock", run: "Pinout and wiring only. The iCE40 FPGA pins are not simulated in the circuit.", licence: "CC BY-SA 4.0 (KiCad title block)",
   source: { label: "iCEBreaker repository", url: "https://github.com/icebreaker-fpga/icebreaker" },
-  docs: [{ label: "Schematic v1.1a (PDF)", url: "https://github.com/icebreaker-fpga/icebreaker/blob/master/hardware/v1.1a/icebreaker-sch.pdf" }, { label: "Pin constraints (icebreaker.pcf)", url: "https://github.com/icebreaker-fpga/icebreaker-verilog-examples/blob/main/icebreaker/icebreaker.pcf" }],
-  note: "Each PMOD label shows its FPGA package pin from icebreaker.pcf. Pins 5 and 11 are GND, 6 and 12 are 3.3 V. Connector positions are approximate."
+  docs: [{ label: "Official PCB design files", url: icePcb.source.url }, { label: "Schematic v1.0e (PDF)", url: "https://github.com/icebreaker-fpga/icebreaker/blob/master/hardware/v1.0e/icebreaker-sch.pdf" }, { label: "Pin constraints (icebreaker.pcf)", url: "https://github.com/icebreaker-fpga/icebreaker-verilog-examples/blob/main/icebreaker/icebreaker.pcf" }],
+  note: "Drawn from the published v1.0e PCB (internal title block V1.0d), with Micro-B USB and the detachable PMOD section. Pin IDs and FPGA mappings are retained."
 };
 
 // Header names and order are transcribed from each linked esp-dev-kits guide.

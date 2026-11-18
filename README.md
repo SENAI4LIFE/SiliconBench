@@ -242,7 +242,7 @@ npm run desktop:build
 
 On Windows it puts `SiliconBench.exe` and the installer `SiliconBench_<version>_x64-setup.exe` in the repository root (also in `src-tauri/target/release/`). On Ubuntu it also builds a `.deb` and an AppImage, after installing `libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf`. The `Desktop builds` workflow (`.github/workflows/desktop.yml`) builds the Windows installer, the `.deb` and the AppImage on a version tag or by hand. `npm run desktop:dev` opens the app on the Vite dev server.
 
-The window grants the page no native commands. **Save project** and the exports go to the Downloads folder.
+The window grants only the narrowly scoped `opener:allow-open-url` native permission, used to open validated HTTPS links in the system browser. **Save project** and the exports go to the Downloads folder.
 
 ## Single-file build
 
@@ -335,3 +335,16 @@ SiliconBench/
 ├── tests/                  node --test suites
 └── docs/readme-assets/     README screenshots
 ```
+
+
+## Circuit and timing limits
+
+Circuit evaluation is a digital connectivity model. Nominal 3.3 V and 5 V supply domains are tracked and incompatible joined rails warn; this is not an electrical safety check. Resistance values, currents, power dissipation, loading, component ratings and diode drops are ignored. Dividers, series LEDs and unknown analog supply levels are reported as **not modelled**; displayed states in those circuits are not definitive. MCU pull-ups are weak sources. ADC channels receive known net voltages, using the firmware-selected AVR reference.
+
+ATmega328P boards use 2 KiB SRAM and 1 KiB EEPROM. EEPROM persists across MCU resets during the session. RESET is active low with a pull-up and holds GPIOs as inputs. MCU execution retains timing debt and displays slowdown when it falls behind 16 MHz. Local AVR connections resolve on GPIO changes before dependent instructions execute. FPGA and MCU clocks still run independently: cross-device pulses, feedback timing and ordering between multiple MCUs are not modelled. The speed control scales FPGA execution only. These connections are unsuitable for timing assertions.
+
+Automated Tests and documentation scenarios isolate the FPGA from circuit-driven inputs and suspend circuit MCU execution while running; they do not test a combined circuit/MCU system. Replay checks use exact timestamp boundaries and sample before stimulus at the same time. Both replay and step runs respect Real time mode. Incomplete or failed scenarios make aggregate runs unsuccessful.
+
+Circuit editing supports keyboard placement (select a library part, focus the canvas and press Enter), tool shortcuts, rotation, deletion and undo. Full keyboard selection of parts/terminals and wiring are not supported. Touch mutations wait until a single-finger tap completes; moving fingers pan or pinch without placement, deletion or wiring.
+
+The ESP32 client bounds startup to 30 seconds and reports premature bridge closure. The bridge starts the QEMU UART with `wait=on`, so no startup output is lost, and it reports an error and stops QEMU if the serial port cannot be attached.

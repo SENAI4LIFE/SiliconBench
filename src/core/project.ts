@@ -42,19 +42,22 @@ export function normalizeProject(raw: unknown): ProjectPackage {
   }
   if (r.format !== undefined) throw new Error(`Unknown project format ${String(r.format)}`);
   if (typeof r.netlist === "string") {
-    return {
+    const field = (old: string, current: string, fallback?: unknown) => r[old] !== undefined ? r[old] : r[current] !== undefined ? r[current] : fallback;
+    return normalizeProject({
       format: PROJECT_FORMAT,
       formatVersion: PROJECT_FORMAT_VERSION,
-      name: str(r.nome) ?? str(r.name) ?? "project",
-      board: str(r.placa) ?? str(r.board) ?? "c5g",
-      top: str(r.topo) ?? str(r.top),
+      name: field("nome", "name", "project"),
+      board: field("placa", "board", "c5g"),
+      top: field("topo", "top"),
       clockHz: rate(r.clockHz),
       netlist: r.netlist,
-      constraints: { name: "project.qsf", text: typeof r.qsf === "string" ? r.qsf : "" },
-      details: Array.isArray(r.detalhes) ? (r.detalhes as [string, string][]) : undefined,
-      roles: (r.papeis as Record<string, string>) ?? undefined,
-      roleLabel: str(r.rotuloPapel)
-    };
+      constraints: { name: "project.qsf", text: r.qsf === undefined ? "" : r.qsf },
+      details: field("detalhes", "details"),
+      roles: field("papeis", "roles"),
+      roleLabel: field("rotuloPapel", "roleLabel"),
+      docs: r.docs,
+      tests: r.tests
+    });
   }
   throw new Error("Not a SiliconBench project package");
 }

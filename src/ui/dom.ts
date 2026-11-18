@@ -37,5 +37,5 @@ export function download(name: string, data: Blob | string, type = "application/
 
 export const storage = {
   get(key: string): string | null { try { return localStorage.getItem("siliconbench:" + key); } catch { return null; } },
-  set(key: string, value: string) { try { localStorage.setItem("siliconbench:" + key, value); } catch { /* storage unavailable */ } }
+  set(key: string, value: string): boolean { try { localStorage.setItem("siliconbench:" + key, value); return true; } catch { return false; } }
 };

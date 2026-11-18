@@ -13,6 +13,7 @@ export class TestRunner {
   private readonly bench: Workbench;
   constructor(bench: Workbench) { this.bench = bench; }
 
+  get wasCancelled() { return this.cancelled; }
   cancel() { this.cancelled = true; }
 
   private guard() { if (this.cancelled) throw new Cancelled("Stopped"); }
@@ -33,21 +34,38 @@ export class TestRunner {
     this.cancelled = false;
     try {
       const host = this.bench.host;
+      this.bench.testExecution = true;
+      host.send({ type: "external", levels: Object.fromEntries(Object.keys(this.bench.info?.pins ?? {}).map(k => [k, null])) });
       host.send({ type: "running", value: false });
       if (reset) {
         host.send({ type: "power", value: true });
         for (const i of this.bench.board.def.inputs) for (let k = 0; k < inputCount(i); k++) host.send({ type: "input", id: i.id, index: k, value: i.initial ?? 0, force: true });
         host.send({ type: "reset" });
       }
-      await this.bench.settled();
-    } catch (e) { busy = false; throw e; }
+      await this.bench.settled(); this.guard();
+    } catch (e) { this.finish(); throw e; }
   }
 
   private async pause() { await new Promise((r) => setTimeout(r, 0)); }
 
-  private finish() { busy = false; this.bench.redraw(); }
+  private finish() { busy = false; this.bench.testExecution = false; this.bench.circuit?.resumeAfterTest(); this.bench.redraw(); }
 
-  async runSteps(steps: ScenarioStep[], onStep: (i: number, results: CheckResult[] | null) => void, reset = false) {
+  private async runCycles(cycles: number, realTime: boolean) {
+    let left = cycles;
+    while (left > 0) {
+      this.guard();
+      const speed = this.bench.speed(), hz = this.bench.project.clockHz;
+      const n = Math.min(left, 4096, realTime ? Math.max(1, Math.floor(hz * speed * 0.033)) : 4096);
+      const start = performance.now();
+      this.bench.host.send({ type: "run", cycles: n });
+      await this.bench.settled(); this.guard();
+      if (realTime) { await new Promise(r => setTimeout(r, Math.max(0, n / hz / speed * 1000 - (performance.now() - start)))); this.guard(); }
+      else { await this.pause(); this.guard(); }
+      left -= n;
+    }
+  }
+
+  async runSteps(steps: ScenarioStep[], onStep: (i: number, results: CheckResult[] | null) => void, reset = false, realTime = false) {
     await this.start(reset);
     try {
       for (let i = 0; i < steps.length; i++) {
@@ -55,8 +73,8 @@ export class TestRunner {
         const s = steps[i], h = this.bench.host;
         for (const [input, index, value] of s.set ?? []) h.send({ type: "input", id: input, index, value });
         if (s.press) { h.send({ type: "input", id: s.press[0], index: s.press[1], value: 1 }); h.send({ type: "input", id: s.press[0], index: s.press[1], value: 0 }); }
-        if (s.run) h.send({ type: "run", cycles: s.run });
-        await this.bench.settled();
+        if (s.run) await this.runCycles(s.run, realTime);
+        await this.bench.settled(); this.guard();
         onStep(i, s.expect?.length ? s.expect.map((x) => this.evaluate(x as Expectation)) : null);
       }
     } finally { this.finish(); }
@@ -69,39 +87,22 @@ export class TestRunner {
       for (const [input, levels] of levelsAt(suite, sc.from!)) inputStates(def, input, levels).forEach((v, i) => h.send({ type: "input", id: input, index: i, value: v, force: true }));
       const events = (suite.stimulus ?? []).filter(([t]) => t > sc.from! && t <= sc.to!);
       const checks = [...(sc.checks ?? [])].map((c, i) => ({ c, i })).sort((a, z) => a.c.at - z.c.at);
-      let t = Math.floor(sc.from!), e = 0, k = 0, carry = 0, last = performance.now();
-      const t0 = t;
-      if (k < checks.length && checks[k].c.at < t + 0.5) {
-        await b.settled();
-        while (k < checks.length && checks[k].c.at < t + 0.5) { onCheck(checks[k].i, checks[k].c.expect.map((x) => this.evaluate(x))); k++; }
-      }
-      while (t <= sc.to!) {
+      const from = sc.from!, to = sc.to!;
+      const times = [...new Set([from, to, ...events.map(([t]) => t), ...checks.map(({ c }) => c.at)])].sort((a, b) => a - b);
+      let e = 0, k = 0, cycles = 0;
+      for (const time of times) {
         this.guard();
-        let budget = Number.POSITIVE_INFINITY;
-        if (realTime) {
-          await new Promise((r) => setTimeout(r, 33));
-          const now = performance.now(), speed = b.speed();
-          budget = (now - last) * speed + carry;
-          last = now;
-          carry = budget % 1;
-          budget = Math.floor(budget);
+        const target = Math.floor((time - from) * perMs);
+        await this.runCycles(target - cycles, realTime); this.guard(); cycles = target;
+        await b.settled(); this.guard();
+        // Checks sample the boundary before stimulus at the same timestamp.
+        while (k < checks.length && checks[k].c.at === time) {
+          this.guard(); onCheck(checks[k].i, checks[k].c.expect.map(x => this.evaluate(x))); k++;
         }
-        let done = 0;
-        while (t <= sc.to! && done < budget) {
-          while (e < events.length && events[e][0] <= t + 0.5) { const [, input, levels] = events[e++]; inputStates(def, input, levels).forEach((v, i) => h.send({ type: "input", id: input, index: i, value: v, force: true })); }
-          const cycles = Math.floor((t + 1 - t0) * perMs) - Math.floor((t - t0) * perMs);
-          if (cycles > 0) h.send({ type: "run", cycles });
-          t++; done++;
-          if (k < checks.length && checks[k].c.at < t + 0.5) {
-            await b.settled();
-            while (k < checks.length && checks[k].c.at < t + 0.5) { onCheck(checks[k].i, checks[k].c.expect.map((x) => this.evaluate(x))); k++; }
-            this.guard();
-          }
-          if (!realTime && done % 500 === 0) { await b.settled(); await this.pause(); this.guard(); onTime?.(t - sc.from!); }
-        }
-        if (realTime) { await b.settled(); onTime?.(t - sc.from!); }
+        while (e < events.length && events[e][0] === time) { const [, input, levels] = events[e++]; inputStates(def, input, levels).forEach((v, i) => h.send({ type: "input", id: input, index: i, value: v, force: true })); }
+        onTime?.(time - from);
       }
-      await b.settled();
+      await b.settled(); this.guard();
     } finally { this.finish(); }
   }
 }

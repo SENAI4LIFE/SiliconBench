@@ -61,6 +61,8 @@ export function evaluateExpectation(x: Expectation, board: BoardDef, probe: Prob
     return { pass: got === want, text: `${x.display} ${got ?? "?"}${got === want ? "" : ` ≠ ${want}`}` };
   }
   if ("leds" in x) {
+    const output = board.outputs.find((o) => o.id === x.leds && o.kind === "led");
+    if (!output || x.indices.some((i) => !Number.isInteger(i) || i < 0 || i >= (output.pins?.length ?? 0))) return { pass: false, text: `${x.leds}: missing LED output or index` };
     const got = x.indices.map((i) => (probe.lit(`${x.leds}:${i}:0`) ? "1" : "0")).join("");
     return { pass: got === x.value, text: `${x.leds} ${got}${got === x.value ? "" : ` ≠ ${x.value}`}` };
   }

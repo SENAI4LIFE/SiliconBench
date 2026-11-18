@@ -66,7 +66,10 @@ export function validateDocs(raw: unknown): DocPage[] {
 }
 
 export function expectedValue(v: number | string): bigint {
-  if (typeof v === "number") return BigInt(Math.trunc(v));
+  if (typeof v === "number") {
+    if (!Number.isSafeInteger(v)) throw new Error("Expected numbers must be safe integers; use a string for larger exact values");
+    return BigInt(v);
+  }
   const s = v.trim().toLowerCase().replace(/_/g, "");
   if (/^0b[01]+$/.test(s)) return BigInt(s);
   if (/^0x[0-9a-f]+$/.test(s)) return BigInt(s);

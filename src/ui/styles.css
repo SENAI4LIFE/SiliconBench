@@ -569,3 +569,18 @@ body.sb-capturing .sb-pane { border-radius: 0; }
 .cv-onboard { cursor: help; }
 .cv-hole-ring { stroke: #d8c27a; }
 .cv-print { font-weight: 700; letter-spacing: .02em; }
+
+/* Keep model notes in normal flow and preserve a usable circuit canvas. */
+.cv { overflow: auto; }
+.cv-limits { margin: 0; padding: 6px 10px; color: var(--sb-text-2); font-size: var(--sb-text-xs); flex-shrink: 0; }
+.cv-body { min-height: 260px; }
+.cv-canvas { min-height: 260px; }
+.cv-props[hidden] { display: none; }
+.cv-model { min-width: 0; max-width: 100%; }
+.cv-model p { position: static; width: min(380px, 100%); max-height: 180px; overflow: auto; overflow-wrap: anywhere; box-sizing: border-box; }
+.cv-solder-set { flex-wrap: wrap; min-width: 0; max-width: 100%; }
+@container (max-width: 720px) {
+  .cv-body { grid-template-rows: auto minmax(260px, 1fr) auto; overflow: auto; flex-shrink: 0; }
+  .cv-lib { max-height: 86px; }
+  .cv-props { max-height: 160px; overflow: auto; }
+}

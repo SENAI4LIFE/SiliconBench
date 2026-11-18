@@ -42,7 +42,7 @@ function shapePoints(e: SExpr[]): Pt[] | null {
     const r = Math.hypot(p[0] - c[0], p[1] - c[1]), t0 = Math.atan2(p[1] - c[1], p[0] - c[0]);
     return Array.from({ length: 17 }, (_, k): Pt => { const t = t0 + ((sweep * Math.PI) / 180) * (k / 16); return [c[0] + r * Math.cos(t), c[1] + r * Math.sin(t)]; });
   }
-  if (kind === "poly") return (child(e, "pts") ?? []).filter((p): p is SExpr[] => Array.isArray(p) && p[0] === "xy").map(xy);
+  if (kind === "poly") { const pts = (child(e, "pts") ?? []).filter((p): p is SExpr[] => Array.isArray(p) && p[0] === "xy").map(xy); return pts.length ? [...pts, pts[0]] : pts; }
   return null;
 }
 
@@ -52,6 +52,32 @@ const bboxOf = (pts: Pt[]): [number, number, number, number] => {
   for (const [x, y] of pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
   return [x0, y0, x1 - x0, y1 - y0];
 };
+
+const samePoint = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-5;
+function stitchOutline(edges: Pt[][]): Pt[][] {
+  const key = (p: Pt, dx = 0, dy = 0) => `${Math.round(p[0] * 1e5) + dx},${Math.round(p[1] * 1e5) + dy}`;
+  const endpoints = new Map<string, number[]>(), used = new Set<number>(), contours: Pt[][] = [];
+  edges.forEach((p, i) => { if (p.length) for (const end of [p[0], p[p.length - 1]]) { const k = key(end); endpoints.set(k, [...(endpoints.get(k) ?? []), i]); } });
+  edges.forEach((edge, i) => {
+    if (used.has(i) || !edge.length) return;
+    used.add(i);
+    const contour = [...edge];
+    while (!samePoint(contour[0], contour[contour.length - 1])) {
+      const end = contour[contour.length - 1];
+      let next: number | undefined;
+      for (let dx = -1; dx <= 1 && next === undefined; dx++) for (let dy = -1; dy <= 1 && next === undefined; dy++) {
+        next = (endpoints.get(key(end, dx, dy)) ?? []).find((j) => !used.has(j) && (samePoint(edges[j][0], end) || samePoint(edges[j][edges[j].length - 1], end)));
+      }
+      if (next === undefined) break;
+      used.add(next);
+      const points = samePoint(edges[next][0], end) ? edges[next] : [...edges[next]].reverse();
+      contour.push(...points.slice(1));
+    }
+    if (contour.length > 2 && samePoint(contour[0], contour[contour.length - 1])) contour[contour.length - 1] = contour[0];
+    contours.push(contour);
+  });
+  return contours;
+}
 
 export function parseKicadPcb(text: string): BoardGeometry {
   const root = parseSExpr(text).find((e) => Array.isArray(e) && e[0] === "kicad_pcb") as SExpr[] | undefined;
@@ -116,12 +142,13 @@ export function parseKicadPcb(text: string): BoardGeometry {
     if (net) t.net = net;
     tracks.push(t);
   }
-  const all = outline.flat();
+  const contours = stitchOutline(outline);
+  const all = contours.flat();
   const bbox = all.length ? bboxOf(all) : bboxOf(footprints.flatMap((f): Pt[] => [[f.bbox[0], f.bbox[1]], [f.bbox[0] + f.bbox[2], f.bbox[1] + f.bbox[3]]]));
   return {
     units: "mm",
     thickness: num(child(child(root, "general") ?? [], "thickness"), 1, 1.6),
-    outline, bbox, footprints, tracks,
+    outline: contours, bbox, footprints, tracks,
     nets: Object.values(netNames).filter(Boolean),
     silk
   };
@@ -156,7 +183,7 @@ export function geometryToBoard(g: BoardGeometry, meta: { id: string; name: stri
   const side = (s: "front" | "back") => {
     const parts: string[] = [];
     const flip = s === "back" ? ` transform="translate(${width} 0) scale(-1 1)"` : "";
-    parts.push(`<path class="layer-main" d="${g.outline.map((p) => "M" + p.map(([x, y]) => `${X(x)} ${Y(y)}`).join(" L")).join(" ")}" fill="#1d5e3a" stroke="#0e3320" stroke-width="2"/>`);
+    parts.push(`<path class="layer-main" d="${g.outline.map((p) => "M" + p.map(([x, y]) => `${X(x)} ${Y(y)}`).join(" L") + (p.length > 2 && samePoint(p[0], p[p.length - 1]) ? " Z" : "")).join(" ")}" fill="#1d5e3a" fill-rule="evenodd" stroke="#0e3320" stroke-width="2"/>`);
     const cu = s === "front" ? "F.Cu" : "B.Cu";
     for (const t of g.tracks.filter((t) => t.layer === cu)) parts.push(`<line class="layer-tracks" x1="${X(t.x1)}" y1="${Y(t.y1)}" x2="${X(t.x2)}" y2="${Y(t.y2)}" stroke="#c98b3a" stroke-opacity="0.7" stroke-width="${(t.width * k).toFixed(2)}" stroke-linecap="round"/>`);
     for (const f of g.footprints.filter((f) => f.side === s)) {

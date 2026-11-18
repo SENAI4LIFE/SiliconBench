@@ -1,12 +1,35 @@
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { createInterface } from "node:readline";
+import type { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { checkArgs, tools, type Context } from "./tools.ts";
 
 const VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const MAX_LINE = 8 * 1024 * 1024;
+export function receiveLines(input: Readable, line: (s: string) => void, oversized: () => void, maxBytes = MAX_LINE) {
+  let buffer = Buffer.alloc(0), size = 0, dropping = false;
+  input.on("data", (chunk: Buffer | string) => {
+    const data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    let start = 0;
+    while (start < data.length) {
+      const newline = data.indexOf(10, start), end = newline < 0 ? data.length : newline;
+      const length = end - start;
+      if (!dropping && size + length > maxBytes) { buffer = Buffer.alloc(0); size = 0; dropping = true; oversized(); }
+      if (!dropping && length) {
+        if (size + length > buffer.length) {
+          const grown = Buffer.allocUnsafe(Math.min(maxBytes, Math.max(size + length, buffer.length * 2, 4096)));
+          buffer.copy(grown, 0, 0, size); buffer = grown;
+        }
+        data.copy(buffer, size, start, end); size += length;
+      }
+      if (newline < 0) break;
+      if (!dropping) line(buffer.toString("utf8", 0, size));
+      size = 0; dropping = false; start = newline + 1;
+    }
+  });
+  input.on("end", () => { if (!dropping && size) line(buffer.toString("utf8", 0, size)); buffer = Buffer.alloc(0); size = 0; });
+}
 const INSTRUCTIONS = "SiliconBench tools for FPGA board packages and projects. Start with list_boards and describe_board; use format_reference for the file formats. scaffold_board creates a new board, validate_board checks it, check_constraints compares a pin file with a board, package_project builds a project package, and simulate and run_tests execute a package without a browser. File paths must be inside the SiliconBench folder or a folder given with --allow.";
 
 interface Request { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> }
@@ -57,14 +80,13 @@ function main() {
   const version = (JSON.parse(readFileSync(resolve(root, "package.json"), "utf8")) as { version: string }).version;
   const handle = createServer({ root, allow: (values.allow ?? []).map((p) => resolve(p)) }, version);
   const send = (r: Response) => process.stdout.write(JSON.stringify(r) + "\n");
-  createInterface({ input: process.stdin, crlfDelay: Infinity }).on("line", (line) => {
+  receiveLines(process.stdin, (line) => {
     if (!line.trim()) return;
-    if (line.length > MAX_LINE) { send({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Request too large" } }); return; }
     let msg: unknown;
     try { msg = JSON.parse(line); } catch { send({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }); return; }
     const out = handle(msg);
     if (out) send(out);
-  });
+  }, () => send({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Request too large" } }));
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();

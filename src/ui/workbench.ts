@@ -1,3 +1,5 @@
+import { bindPaneFocus, inputAccessibility, supportsImageExport, toggleRun } from "./interaction.ts";
+import { projectIdentity } from "./identity.ts";
 import { inputCount, outputPins, type BoardPackage, type ComponentDef, type InputDef } from "../core/board.ts";
 import { bitOffset, type Port } from "../core/netlist.ts";
 import type { ProjectPackage } from "../core/project.ts";
@@ -56,6 +58,7 @@ export class Workbench {
   testsView: TestsView | null = null;
   circuit: CircuitView | null = null;
   readonly litState: Record<string, boolean> = {};
+  testExecution = false;
   readonly externalTicks: (() => void)[] = [];
   private frozenAt = 0;
   private readonly held = new Set<string>();
@@ -189,7 +192,7 @@ export class Workbench {
     if (info.warnings.length) { $(this.root, "[data-field=warnings-card]").hidden = false; $(this.root, "[data-field=warnings]").innerHTML = info.warnings.map((w) => `<li>${esc(w)}</li>`).join(""); }
     $(this.root, "[data-field=ports]").innerHTML = this.ports().map((x) => `<div class="sb-port"><span class="sb-dir ${x.dir === "input" ? "in" : "out"}">${x.dir === "input" ? "IN" : "OUT"}</span><code>${esc(x.name)}${x.width > 1 ? `[${x.left}:${x.right}]` : ""}</code><code class="sb-value" data-port="${esc(x.name)}"></code></div>`).join("");
     for (const x of this.ports()) this.history[x.name] = [[0, "0"]];
-    this.notebook = new Notebook($(this.root, "[data-notes]"), this.project.name, this.project.docs, () => this, true);
+    this.notebook = new Notebook($(this.root, "[data-notes]"), projectIdentity(this.project), this.project.docs, () => this, true);
     this.testsView = new TestsView($(this.root, "[data-tests]"), this);
     this.circuit = new CircuitView($(this.root, "[data-circuit]"), this);
     this.buildNets();
@@ -211,6 +214,10 @@ export class Workbench {
     });
     if (this.frame && f.cycles < this.frame.cycles && !this.frozen) for (const x of this.ports()) this.history[x.name] = [[f.cycles, f.ports[x.name] ?? "0"]];
     if (f.trace && !this.frozen) for (const n in f.trace) { const h = this.history[n]; if (!h) continue; for (const e of f.trace[n]) if (h[h.length - 1][1] !== e[1]) h.push(e); }
+    for (const view of [this.front, this.back]) for (const touch of view?.touches ?? []) {
+      const mode = this.inputDef(touch.id)?.mode;
+      inputAccessibility(touch.el, mode ?? "", f.inputs[touch.id]?.[touch.index] ?? 0);
+    }
     this.frame = f;
     this.view3d?.setPowered(f.powered);
     this.front.setCables(f.powered);
@@ -312,7 +319,7 @@ export class Workbench {
 
   private wireControls() {
     const r = this.root;
-    $(r, "[data-act=run]").onclick = () => { this.fire(); this.host.send({ type: "running", value: !(this.frame?.running ?? true) }); };
+    $(r, "[data-act=run]").onclick = () => toggleRun(this);
     $(r, "[data-act=reset]").onclick = () => { this.fire(); this.powerCycle(); };
     $(r, "[data-act=power]").onclick = () => { this.fire(); this.host.send({ type: "power", value: !(this.frame?.powered ?? true) }); };
     $(r, "[data-act=save-project]").onclick = () => this.saveProject();
@@ -352,6 +359,8 @@ export class Workbench {
 
   powerCycle() { this.host.send({ type: "reset" }); }
 
+  interact() { this.fire(); }
+
   private fire() { this.interactions.forEach((f) => f()); }
 
   private inputDef(id: string): InputDef | undefined { return this.board.def.inputs.find((i) => i.id === id); }
@@ -364,6 +373,7 @@ export class Workbench {
   private wireBoards() {
     for (const v of [this.front, this.back]) {
       if (!v) continue;
+      v.svg.setAttribute("role", "group");
       for (const tch of v.touches) {
         const def = this.inputDef(tch.id);
         if (!def) continue;
@@ -376,6 +386,7 @@ export class Workbench {
         }
         tch.el.setAttribute("tabindex", "0");
         tch.el.setAttribute("role", def.mode === "toggle" ? "switch" : "button");
+        tch.el.setAttribute(def.mode === "toggle" ? "aria-checked" : "aria-pressed", String(!!this.frame?.inputs[tch.id]?.[tch.index]));
         tch.el.setAttribute("aria-label", tch.el.querySelector("title")?.textContent ?? `${def.label}${tch.index}`);
         tch.el.addEventListener("keydown", (e) => {
           if (e.key !== " " && e.key !== "Enter") return;
@@ -403,7 +414,7 @@ export class Workbench {
     if (e.ctrlKey || e.altKey || e.metaKey || !this.root.offsetParent) return;
     const active = document.activeElement as HTMLElement | null;
     if (active && active !== document.body && active.closest("input, select, textarea, button, a, [role=button], [role=switch], [role=menuitem], [contenteditable]")) return;
-    if (k === " ") { e.preventDefault(); this.host.send({ type: "running", value: !(this.frame?.running ?? true) }); return; }
+    if (k === " ") { e.preventDefault(); toggleRun(this); return; }
     for (const i of this.board.def.inputs) {
       const n = (i.keys ?? "").indexOf(k);
       if (n < 0 || e.repeat) continue;
@@ -546,7 +557,8 @@ export class Workbench {
       const view = VIEWS.find((x) => x[0] === this.layout.views[k])!;
       el.innerHTML = `<header><span class="sb-pane-title">${icon(view[2])}${t(view[1])}</span><button class="sb-btn sb-ghost sb-icon-only" data-max title="${this.maximised === k ? t("Restore") : t("Maximise")}">${icon(this.maximised === k ? "restore" : "maximize")}</button></header><div class="sb-pane-body"></div>`;
       $(el, "[data-max]").onclick = () => { this.maximised = this.maximised === k ? null : k; this.mount(); };
-      el.addEventListener("pointerdown", () => { if (this.focus !== k) { this.focus = k; area.querySelectorAll(".sb-pane").forEach((p) => p.classList.toggle("sb-focus", Number((p as HTMLElement).dataset.k) === k)); this.markView(); } }, true);
+      const focusPane = () => { if (this.focus !== k) { this.focus = k; area.querySelectorAll(".sb-pane").forEach((p) => p.classList.toggle("sb-focus", Number((p as HTMLElement).dataset.k) === k)); this.markView(); } };
+      bindPaneFocus(el, focusPane);
       const v = this.root.querySelector(`.sb-stash [data-v="${this.layout.views[k]}"]`);
       if (v) $(el, ".sb-pane-body").appendChild(v);
       return el;
@@ -723,6 +735,7 @@ export class Workbench {
     const def = this.board.def, base = (this.project.name || def.id).replace(/[^\w.-]+/g, "_");
     const csv = (rows: (string | number)[][]) => rows.map((r) => r.map((x) => `"${String(x).replace(/"/g, '""')}"`).join(",")).join("\r\n") + "\r\n";
     const view = this.focusedView();
+    if ((kind === "png" || kind === "svg") && !supportsImageExport(view, kind)) { this.toast(t("Image export supports Top, Bottom, 3D and Logic analyser; SVG supports Top and Bottom.")); return; }
     if (kind === "png") {
       if (view === "3d" && this.view3d) { download(`${base}_3d.png`, await (await fetch(this.view3d.snapshot())).blob()); return; }
       if (view === "analyser") { const c = this.root.querySelector<HTMLCanvasElement>(".sb-area .sb-waves"); if (c) c.toBlob((b) => b && download(`${base}_analyser.png`, b)); return; }
@@ -761,6 +774,7 @@ export class Workbench {
   private startRecording(): boolean {
     if (typeof MediaRecorder === "undefined") { this.toast("MediaRecorder unavailable"); return false; }
     const view = this.focusedView();
+    if (!supportsImageExport(view, "png")) { this.toast(t("Image export supports Top, Bottom, 3D and Logic analyser; SVG supports Top and Bottom.")); return false; }
     let source: HTMLCanvasElement | null = view === "3d" && this.view3d ? this.view3d.canvas : view === "analyser" ? this.root.querySelector<HTMLCanvasElement>(".sb-area .sb-waves") : null;
     if (!source) {
       const v = view === "bottom" && this.back ? this.back : this.front;

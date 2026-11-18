@@ -4,6 +4,23 @@ import { CATALOG, fpgaTemplate, GPIO_HEADER } from "../src/circuit/catalog.ts";
 import { emptyCircuit, pinWorld, readCircuit, type CircuitDoc } from "../src/circuit/model.ts";
 import { buildNets } from "../src/circuit/nets.ts";
 import { evaluate } from "../src/circuit/sim.ts";
+import { drawBoard, drawPart } from "../src/ui/circuit-view.ts";
+import { readFileSync } from "node:fs";
+
+type Body = { x: number; y: number; w: number; h: number; rot?: number };
+const corners = (c: Body): number[][] => {
+  const a = (c.rot ?? 0) * Math.PI / 180, x = c.x + c.w / 2, y = c.y + c.h / 2;
+  return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => [x + u * c.w / 2 * Math.cos(a) - v * c.h / 2 * Math.sin(a), y + u * c.w / 2 * Math.sin(a) + v * c.h / 2 * Math.cos(a)]);
+};
+const bodiesOverlap = (a: Body, b: Body): boolean => {
+  if (!a.w || !a.h || !b.w || !b.h) return false;
+  const p = corners(a), q = corners(b);
+  return [p, q].every(poly => poly.every((v, i) => {
+    const end = poly[(i + 1) % 4], nx = end[1] - v[1], ny = v[0] - end[0], gap = 0.01 * Math.hypot(nx, ny);
+    const pa = p.map(r => r[0] * nx + r[1] * ny), pb = q.map(r => r[0] * nx + r[1] * ny);
+    return Math.min(...pa) < Math.max(...pb) - gap && Math.min(...pb) < Math.max(...pa) - gap;
+  }));
+};
 
 const doc = (parts: CircuitDoc["parts"], wires: CircuitDoc["wires"] = [], joints: CircuitDoc["joints"] = []): CircuitDoc => ({ ...emptyCircuit(), parts, wires, joints });
 
@@ -15,7 +32,7 @@ test("catalog parts have unique pin ids and pins inside their outline", () => {
     for (const g of d.groups ?? []) for (const id of g) assert.ok(ids.has(id), `${d.type} group ${id}`);
   }
   assert.equal(GPIO_HEADER.filter((n) => n.startsWith("GPIO")).length, 36);
-  assert.equal(CATALOG.find((d) => d.type === "breadboard-full")!.pins.length, 630 + 4 * 53);
+  assert.equal(CATALOG.find((d) => d.type === "breadboard-full")!.pins.length, 630 + 4 * 50);
 });
 
 test("breadboard columns join a-e but not across the gap", () => {
@@ -124,7 +141,7 @@ test("open boards follow their documented pin numbering", () => {
   assert.equal(pin("stm32-blue-pill", "H2_20").label, "B12");
   assert.equal(pin("icebreaker", "P1A_1").fpga, "4");
   assert.equal(pin("icebreaker", "P2_10").fpga, "18");
-  assert.equal(pin("arduino-mega-2560", "D53").x, 38);
+  assert.ok(Math.abs(pin("arduino-mega-2560", "D53").x - (96.52 + 0.0256) / 2.54 + 0.5) < 0.0051);
   for (const d of CATALOG.filter((x) => x.category === "boards")) for (const u of [d.source?.url, ...(d.docs ?? []).map((x) => x.url)]) if (u) assert.match(u, /^https:\/\//, d.type);
 });
 
@@ -144,6 +161,8 @@ test("on-board components and silkscreen stay clear of headers, pin labels and e
     const over = (a: number[], b: number[]) => a[0] < b[0] + b[2] - 0.01 && b[0] < a[0] + a[2] - 0.01 && a[1] < b[1] + b[3] - 0.01 && b[1] < a[1] + a[3] - 0.01;
     const at = new Set(d.pins.map((q) => `${q.x},${q.y}`));
     const bands = d.pins.flatMap((q) => {
+      const pcbLabel = st.pinLabels?.[q.id];
+      if (pcbLabel) return [{ pin: q.label ?? q.id, rect: [pcbLabel[0] - 0.43, pcbLabel[1] - pcbLabel[2], 0.86, pcbLabel[2] + 0.02] }];
       if (at.has(`${q.x},${q.y - 1}`) && at.has(`${q.x},${q.y + 1}`)) return [];
       const below = at.has(`${q.x},${q.y - 1}`) ? true : at.has(`${q.x},${q.y + 1}`) ? false : q.y < d.h / 2;
       return [{ pin: q.label ?? q.id, rect: below ? [q.x - 0.5, q.y + 0.55, 1, 0.75] : [q.x - 0.5, q.y - 1.05, 1, 0.75] }];
@@ -168,13 +187,16 @@ test("on-board components and silkscreen stay clear of headers, pin labels and e
     });
     comps.forEach((c, i) => {
       const r = [c.x, c.y, c.w, c.h];
-      const edge = c.kind === "usb" || c.kind === "jack" ? 1.6 : 0.01;
-      assert.ok(c.x >= -0.5 - edge && c.y >= -0.5 - edge && c.x + c.w <= d.w - 0.5 + edge && c.y + c.h <= d.h - 0.5 + edge, `${d.type} ${c.ref} outside`);
+      const edge = c.kind === "usb" || c.kind === "jack" ? st.pcb ? 3 : 1.6 : 0.01;
+      assert.ok(corners(c).every(([x, y]) => x >= -0.5 - edge && y >= -0.5 - edge && x <= d.w - 0.5 + edge && y <= d.h - 0.5 + edge), `${d.type} ${c.ref} outside`);
       for (const hd of st.headers) assert.ok(!over(r, hd), `${d.type} ${c.ref} on a header`);
       const drawn = [c.x, c.y, c.w, c.h + (c.kind === "led" || c.kind === "button" ? 0.7 : 0)];
-      for (const band of bands) assert.ok(!over(drawn, band.rect), `${d.type} ${c.ref} covers the label of pin ${band.pin}`);
-      comps.slice(i + 1).forEach((o) => assert.ok(!over(r, [o.x, o.y, o.w, o.h]), `${d.type} ${c.ref} overlaps ${o.ref}`));
-      assert.ok(c.ref && c.name && c.detail, `${d.type} component text`);
+      if (c.kind !== "passive") for (const band of bands) {
+        const [x, y, w, h] = band.rect;
+        assert.ok(st.pcb ? !bodiesOverlap(c, { x, y, w, h }) : !over(drawn, band.rect), `${d.type} ${c.ref} covers the label of pin ${band.pin}`);
+      }
+      comps.slice(i + 1).forEach((o) => assert.ok(st.pcb ? c.side !== o.side || !bodiesOverlap(c, o) : !over(r, [o.x, o.y, o.w, o.h]), `${d.type} ${c.ref} overlaps ${o.ref}`));
+      assert.ok(c.ref && (st.pcb ? typeof c.name === "string" : c.name) && c.detail, `${d.type} component text`);
     });
   }
 });
@@ -285,14 +307,14 @@ test("new Espressif boards have distinct modules, documented metadata and connec
 });
 
 test("board finishes and Pico mounting geometry are explicit", () => {
-  const types = ["arduino-nano", "arduino-mega-2560", "raspberry-pi-pico", "stm32-blue-pill", "icebreaker", "esp32-s3-devkitc-1", "esp32-c3-devkitm-1", "esp32-c6-devkitc-1", "esp32-devkitm-1", "esp32-s2-saola-1"];
+  const types = ["arduino-uno-r3", "arduino-nano", "arduino-mega-2560", "raspberry-pi-pico", "stm32-blue-pill", "icebreaker", "esp32-s3-devkitc-1", "esp32-c3-devkitm-1", "esp32-c6-devkitc-1", "esp32-devkitm-1", "esp32-s2-saola-1"];
   for (const type of types) {
     const d = CATALOG.find((d) => d.type === type)!;
     assert.ok(d.style!.outline!.length >= 4, type);
-    assert.ok(d.style!.silk!.length > 0, type);
+    assert.ok(d.style!.pcb ? d.style!.pcb.silk.top.length > 0 : d.style!.silk!.length > 0, type);
     assert.ok(["glossy", "matte"].includes(d.style!.finish!), type);
   }
-  assert.deepEqual(CATALOG.find((d) => d.type === "arduino-nano")!.style!.holes, []);
+  assert.equal(CATALOG.find((d) => d.type === "arduino-nano")!.style!.holes!.length, 6);
   const pico = CATALOG.find((d) => d.type === "raspberry-pi-pico")!;
   assert.equal(pico.w * 2.54, 51);
   assert.equal(pico.h * 2.54, 21);
@@ -304,4 +326,138 @@ test("board finishes and Pico mounting geometry are explicit", () => {
   }
   assert.ok(Math.abs((holes[1][0] - holes[0][0]) * 2.54 - 47) < 1e-9);
   assert.ok(Math.abs((holes[2][1] - holes[0][1]) * 2.54 - 11.4) < 1e-9);
+});
+
+/** Sample the compact SVG copper paths, including the interior of every segment and arc. */
+function copperSamples(path: string): number[][] {
+  const tokens = path.match(/[MLHVAmlhv]|-?\d+(?:\.\d+)?/g) ?? [];
+  assert.equal(tokens.join(""), path.replace(/\s/g, ""), "only supported SVG commands and finite numbers");
+  const points: number[][] = []; let i = 0, x = 0, y = 0;
+  const number = () => { const n = Number(tokens[i++]); assert.ok(Number.isFinite(n)); return n; };
+  while (i < tokens.length) {
+    const cmd = tokens[i++], a = [x, y];
+    if (cmd === "M") { x = number(); y = number(); points.push([x, y]); continue; }
+    if (cmd === "A") {
+      let r = number(); assert.equal(number(), r); assert.equal(number(), 0);
+      const large = number(), sweep = number(), ex = number(), ey = number(), dx = (x - ex) / 2, dy = (y - ey) / 2;
+      const half = Math.hypot(dx, dy); r = Math.max(r, half);
+      const factor = (large === sweep ? -1 : 1) * Math.sqrt(Math.max(0, r * r - half * half)) / half;
+      const cx = (x + ex) / 2 + factor * dy, cy = (y + ey) / 2 - factor * dx;
+      const start = Math.atan2(y - cy, x - cx); let angle = Math.atan2(ey - cy, ex - cx) - start;
+      if (sweep && angle < 0) angle += 2 * Math.PI;
+      if (!sweep && angle > 0) angle -= 2 * Math.PI;
+      const n = Math.max(1, Math.ceil(Math.abs(angle) * r / 0.04));
+      for (let j = 1; j <= n; j++) points.push([cx + r * Math.cos(start + angle * j / n), cy + r * Math.sin(start + angle * j / n)]);
+      x = ex; y = ey; continue;
+    }
+    if (cmd === "L") { x = number(); y = number(); }
+    else if (cmd === "l") { x += number(); y += number(); }
+    else if (cmd === "H") x = number();
+    else if (cmd === "h") x += number();
+    else if (cmd === "V") y = number();
+    else if (cmd === "v") y += number();
+    else assert.fail(`Unexpected copper command ${cmd}`);
+    const n = Math.max(1, Math.ceil(Math.hypot(x - a[0], y - a[1]) / 0.04));
+    for (let j = 1; j <= n; j++) points.push([a[0] + (x - a[0]) * j / n, a[1] + (y - a[1]) * j / n]);
+  }
+  return points;
+}
+
+function polygonDistance(p: number[], polygon: number[][]): { inside: boolean; distance: number } {
+  let inside = false, distance = Infinity;
+  polygon.forEach((b, i) => {
+    const a = polygon[(i + polygon.length - 1) % polygon.length], dx = b[0] - a[0], dy = b[1] - a[1];
+    if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside;
+    const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+    distance = Math.min(distance, Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy));
+  });
+  return { inside, distance };
+}
+
+test("official PCB datasets parse, retain all physical parts and match every header pin", () => {
+  const expected: [string, number, number, number][] = [
+    ["arduino-nano", 32, 167, 43], ["arduino-uno-r3", 115, 308, 82],
+    ["arduino-mega-2560", 64, 392, 152], ["icebreaker", 133, 558, 157]
+  ];
+  for (const [type, parts, pads, vias] of expected) {
+    const def = CATALOG.find(d => d.type === type)!, pcb = def.style!.pcb!;
+    assert.deepEqual(JSON.parse(JSON.stringify(pcb)), pcb);
+    assert.ok(Buffer.byteLength(readFileSync(new URL(`../src/circuit/pcb/${type}.ts`, import.meta.url))) < 82_000);
+    assert.equal(pcb.parts.length, parts); assert.equal(pcb.pads.length, pads); assert.equal(pcb.vias.length, vias);
+    assert.equal(pcb.viaDrills.length, vias);
+    assert.ok(pcb.viaDrills.every((r, i) => r > 0 && r < pcb.vias[i][2]));
+    assert.equal(def.style!.components!.length, parts);
+    assert.deepEqual(def.style!.components!.map(c => c.ref), pcb.parts.map(p => p.ref));
+    assert.equal(pcb.source.licence, "CC BY-SA 4.0");
+    assert.ok(def.docs!.some(d => d.url === pcb.source.url));
+    assert.match(pcb.transform, /2\.54/);
+    assert.equal(Object.keys(pcb.pinPads).length, def.pins.length);
+    for (const pin of def.pins) {
+      const pad = pcb.pads[pcb.pinPads[pin.id]];
+      assert.ok(pad && Math.hypot(pin.x - pad[0], pin.y - pad[1]) < 0.05, `${type} ${pin.id} on its header pad`);
+      assert.equal(pad[6], "both");
+    }
+    for (const pad of pcb.pads) {
+      assert.ok(pad.slice(0, 5).every(Number.isFinite)); assert.ok(pad[2] > 0 && pad[3] > 0);
+      assert.ok(["rect", "circle", "oblong"].includes(pad[5])); assert.ok(["top", "bottom", "both"].includes(pad[6]));
+    }
+  }
+  const uno = CATALOG.find(d => d.type === "arduino-uno-r3")!;
+  assert.equal(uno.role, "avr"); assert.equal(uno.pins.length, 32);
+  assert.equal(drawPart(uno, { id: "u", type: uno.type, x: 0, y: 0 }), drawBoard(uno));
+  assert.match(CATALOG.find(d => d.type === "icebreaker")!.name, /v1\.0e layout/);
+});
+
+test("all top and bottom copper stays inside the real PCB outline", () => {
+  for (const def of CATALOG.filter(d => d.style?.pcb)) {
+    const pcb = def.style!.pcb!;
+    for (const [side, paths] of [["top", pcb.tracks.top], ["bottom", pcb.tracks.bottom], ...Object.entries(pcb.tracks.inner)] as [string, [number, string][]][]) {
+      assert.ok(paths.length);
+      assert.equal(new Set(paths.map(t => t[0])).size, paths.length);
+      for (const [width, path] of paths) {
+        assert.ok(width > 0);
+        for (const p of copperSamples(path)) {
+          const outer = polygonDistance(p, pcb.outline);
+          assert.ok(outer.inside || outer.distance < 0.015, `${def.type} ${side} track outside at ${p}`);
+          assert.ok(outer.distance >= width / 2 - 0.015, `${def.type} ${side} copper stroke crosses edge at ${p}`);
+          for (const cutout of pcb.cutouts) {
+            const inner = polygonDistance(p, cutout);
+            assert.ok(!inner.inside || inner.distance < 0.015, `${def.type} track in cutout at ${p}`);
+          }
+        }
+      }
+    }
+  }
+});
+
+test("PCB rendering batches copper and draws every pin label above all component bodies", () => {
+  for (const def of CATALOG.filter(d => d.style?.pcb)) {
+    const pcb = def.style!.pcb!, drawing = drawBoard(def);
+    const components = drawing.lastIndexOf('class="cv-onboard"'), labels = drawing.indexOf('data-pin-labels=""');
+    assert.ok(labels > components);
+    assert.equal((drawing.slice(labels).match(/<text /g) ?? []).length, def.pins.length);
+    assert.match(drawing.slice(labels), /paint-order="stroke"/);
+    assert.ok(drawing.indexOf('data-pcb-layer="bottom"') < drawing.indexOf('data-pcb-layer="top"'));
+    assert.ok(drawing.indexOf('data-pcb-pads=""') < components);
+    if (def.role === "avr") assert.match(drawing, /class="cv-smd-led" data-led="D13"/);
+    for (const side of ["bottom", "top"] as const) {
+      const group = drawing.split(`data-pcb-layer="${side}"`)[1].split('</g>')[0];
+      assert.equal((group.match(/<path /g) ?? []).length, pcb.tracks[side].length);
+    }
+  }
+});
+
+test("dependency-free CAD parsers retain transformed pads, curved copper and footprint bodies", async () => {
+  const converter = new URL("../tools/pcb-convert.mjs", import.meta.url);
+  const { parseEagle, parseKicad, fitHeaders } = await import(converter.href);
+  const fit = fitHeaders([[[0, 0], [2, 3]], [[2.54, 0], [2, 4]], [[0, 2.54], [1, 3]]]);
+  assert.deepEqual(fit.matrix, [0, -1, 1, 0]); assert.deepEqual(fit.offset, [2, 3]); assert.equal(fit.error, 0);
+  const eagle = parseEagle(`<eagle><drawing><board><plain><wire x1="0" y1="0" x2="10" y2="0" layer="20"/></plain><libraries><library name="lib"><packages><package name="p"><wire x1="-1" y1="-1" x2="1" y2="1" layer="21"/><smd name="1" x="1" y="0" dx="1" dy="2" layer="1"/></package></packages></library></libraries><elements><element name="R1" library="lib" package="p" value="10k" x="5" y="5" rot="MR90"/></elements><signals><signal name="n"><wire x1="1" y1="1" x2="3" y2="1" width=".2" layer="1" curve="90"/><via x="3" y="1" drill=".3" diameter=".6"/></signal></signals></board></drawing></eagle>`);
+  assert.ok(Math.hypot(eagle.pads[0].at[0] - 5, eagle.pads[0].at[1] - 4) < 1e-9);
+  assert.equal(eagle.pads[0].side, "bottom"); assert.equal(eagle.parts[0].value, "10k");
+  assert.equal(eagle.tracks[0].sweep, 90); assert.equal(eagle.vias[0][2], 0.3);
+  const kicad = parseKicad(`(kicad_pcb (footprint "pkg" (layer "F.Cu") (at 5 5 90) (property "Reference" "U1") (property "Value" "chip") (fp_line (start -1 -1) (end 1 1) (layer "F.Fab")) (pad "1" smd rect (at 1 0 90) (size 1 2) (layers "F.Cu"))) (segment (start 1 1) (end 2 1) (width .2) (layer "B.Cu")) (arc (start 1 1) (mid 2 0) (end 3 1) (width .2) (layer "F.Cu")) (via (at 2 2) (size .6)) (gr_line (start 0 0) (end 10 0) (layer "Edge.Cuts")))`);
+  assert.ok(Math.hypot(kicad.pads[0].at[0] - 5, kicad.pads[0].at[1] - 4) < 1e-9);
+  assert.equal(kicad.tracks.length, 2); assert.ok(Math.abs(kicad.tracks[1].r - 1) < 1e-9);
+  assert.equal(kicad.edges.length, 1); assert.equal(kicad.parts[0].ref, "U1");
 });

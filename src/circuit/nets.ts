@@ -34,7 +34,7 @@ export function buildNets(doc: CircuitDoc, extra: PartDef[] = []): Nets {
   for (const p of doc.parts) {
     const d = defs.get(p.id);
     if (!d || (d.role !== "breadboard" && d.role !== "perfboard")) continue;
-    for (const pin of d.pins) { const [x, y] = pinWorld(d, p, pin); holes.set(`${x},${y}`, pinKey(p.id, pin.id)); }
+    for (const pin of d.pins) { const [x, y] = pinWorld(d, p, pin); holes.set(`${x.toFixed(5)},${y.toFixed(5)}`, pinKey(p.id, pin.id)); }
   }
   for (const p of doc.parts) {
     const d = defs.get(p.id);
@@ -49,7 +49,7 @@ export function buildNets(doc: CircuitDoc, extra: PartDef[] = []): Nets {
     if (!d || d.role === "breadboard" || d.role === "perfboard") continue;
     for (const pin of d.pins) {
       const [x, y] = pinWorld(d, p, pin);
-      const hole = holes.get(`${x},${y}`);
+      const hole = holes.get(`${x.toFixed(5)},${y.toFixed(5)}`);
       if (!hole) continue;
       const key = pinKey(p.id, pin.id);
       seated.set(key, hole);
@@ -63,7 +63,7 @@ export function buildNets(doc: CircuitDoc, extra: PartDef[] = []): Nets {
   for (const j of doc.joints) if (j.quality === "bridge" && j.bridge) uf.join(j.at, j.bridge);
   for (const w of doc.wires) {
     const [part] = splitKey(w.a);
-    const at = (k: string) => { const host = defs.get(splitKey(k)[0]); return host?.solder && (joints.get(k)?.quality ?? "cold") === "cold" ? null : k; };
+    const at = (k: string) => { const host = defs.get(splitKey(k)[0]); if (host?.solder && !joints.has(k) && !unsoldered.includes(k)) unsoldered.push(k); return host?.solder && (joints.get(k)?.quality ?? "cold") === "cold" ? null : k; };
     const a = at(w.a), b = at(w.b);
     if (a && b && part) uf.join(a, b);
   }

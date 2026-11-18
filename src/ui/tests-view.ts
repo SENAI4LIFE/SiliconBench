@@ -34,6 +34,7 @@ export class TestsView {
           <label class="sb-btn sb-ghost sb-icon-only" title="${t("Import tests (JSON)")}">${icon("upload")}<input type="file" accept=".json,application/json" class="sb-visually-hidden" data-import></label>
         </div></div>
       <p class="sb-note" data-summary>${this.suites.length ? t("Each scenario powers the board off and on, then replays its inputs and checks the outputs.") : t("This project has no tests. Import a tests.json or add tests to the project package.")}</p>
+      <p class="sb-note">${t("Tests isolate FPGA inputs from the circuit and suspend MCUs; connected-system tests are not supported.")}</p>
       <div class="sb-error" data-err hidden></div>
       ${this.suites.map((s, si) => `<section class="sb-panel sb-suite"><h3>${esc(s.name)}</h3>${s.description ? `<p class="sb-note">${esc(s.description)}</p>` : ""}
         ${s.scenarios.map((sc, ci) => `<div class="sb-scn" data-scn="${si}:${ci}"><div class="sb-nb-scn-head"><b>${esc(sc.name)}</b><span class="sb-scn-res" data-res></span><button class="sb-btn" data-run="${si}:${ci}">${icon("play")}<span>${t("Run")}</span></button></div>
@@ -64,7 +65,7 @@ export class TestsView {
     const buttons = [...r.querySelectorAll<HTMLButtonElement>("[data-run], [data-all]")];
     buttons.forEach((b) => { b.disabled = true; });
     $<HTMLButtonElement>(r, "[data-stop]").disabled = false;
-    let passed = 0, total = 0;
+    let passed = 0, total = 0, completed = 0, unsuccessful = 0;
     const wasRunning = this.bench.frame?.running ?? true;
     try {
       for (const [si, ci] of list) {
@@ -88,22 +89,28 @@ export class TestsView {
         this.runner = new TestRunner(this.bench);
         try {
           if (sc.checks) await this.runner.runReplay(suite, sc, this.realTime, mark);
-          else await this.runner.runSteps(sc.steps ?? [], mark, true);
+          else await this.runner.runSteps(sc.steps ?? [], mark, true, this.realTime);
           res.textContent = t("{ok} of {n} checks passed", { ok, n });
           res.className = `sb-scn-res ${ok === n ? "sb-pass" : "sb-fail"}`;
-          passed += ok; total += n;
+          passed += ok; total += n; completed++; if (ok !== n) unsuccessful++;
         } catch (e) {
+          unsuccessful++;
           res.textContent = e instanceof Cancelled ? t("Stopped") : e instanceof Error ? e.message : String(e);
           res.className = "sb-scn-res sb-fail";
           if (e instanceof Cancelled) break;
         }
       }
-      if (list.length > 1) $(r, "[data-summary]").textContent = t("{ok} of {n} checks passed", { ok: passed, n: total });
+      if (list.length > 1) {
+        const summary = $(r, "[data-summary]");
+        summary.textContent = t("{ok} of {n} checks passed", { ok: passed, n: total }) + " · " + t("{done} of {all} scenarios completed", { done: completed, all: list.length }) + (unsuccessful || completed !== list.length ? " · " + t("Unsuccessful test run") : "");
+        summary.classList.toggle("sb-fail", !!unsuccessful || completed !== list.length);
+      }
     } finally {
+      const cancelled = this.runner?.wasCancelled;
       this.runner = null;
       buttons.forEach((b) => { b.disabled = false; });
       $<HTMLButtonElement>(r, "[data-stop]").disabled = true;
-      this.bench.host.send({ type: "running", value: wasRunning });
+      if (!cancelled) this.bench.host.send({ type: "running", value: wasRunning });
     }
   }
 }

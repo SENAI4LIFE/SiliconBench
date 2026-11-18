@@ -103,9 +103,7 @@ test("a replay check reads the outputs before the stimulus of the same instant",
 });
 
 test("review fixes: signed literals, clock from a bus, disjoint assignment kinds and limits", () => {
-  const add = compile("module t(input [7:0] a, output [7:0] b); assign b = a + 8'sh01; endmodule");
-  add.write("a", 4); add.settle();
-  assert.equal(Number(add.read("b")), 5);
+  assert.throws(() => compile("module t(input [7:0] a, output [7:0] b); assign b = a + 8'sh01; endmodule"), /Model limit: Signed literals/);
   assert.throws(() => compile("module t(input [7:0] a, output b); assign b = a < 8'shff; endmodule"), /Signed literals/);
   assert.equal(compile("module c(input k, output reg q); always @(posedge k) q <= ~q; endmodule module t(input [1:0] clks, output q); wire [1:0] w; assign w = clks; c u(.k(w[0]), .q(q)); endmodule").registers, 1);
   compile("module t(input clk, output reg [1:0] q); always @(posedge clk) begin q[0] <= ~q[0]; q[1] = q[0]; end endmodule");

@@ -1,9 +1,11 @@
+import { bindMomentary } from "./interaction.ts";
+import { fingerprint } from "./identity.ts";
 import { renderMarkdown, validateDocs, type DocBlock, type DocPage, type ScenarioStep } from "../core/docs.ts";
 import { $, download, esc, h, storage } from "./dom.ts";
 import { t } from "./i18n.ts";
 import { icon } from "./icons.ts";
 import type { Workbench } from "./workbench.ts";
-import { TestRunner } from "./test-runner.ts";
+import { runnerBusy, TestRunner } from "./test-runner.ts";
 
 const TEMPLATES: Record<string, DocBlock> = {
   markdown: { type: "markdown", text: "## Title\n\nText with **bold**, `code` and a [link](https://example.com)." },
@@ -26,6 +28,8 @@ export class Notebook {
   private readonly original: DocPage[];
   private live: (() => void)[] = [];
   private urls: string[] = [];
+  private saveFailed = false;
+  private runner: TestRunner | null = null;
 
   private template(kind: string): DocBlock {
     const b = structuredClone(TEMPLATES[kind]), bench = this.bench();
@@ -46,7 +50,8 @@ export class Notebook {
     this.root = root;
     this.bench = bench;
     this.original = structuredClone(pages ?? []);
-    this.key = "docs:" + projectName;
+    this.key = "docs:" + projectName + ":" + fingerprint(this.original);
+    this.bench()?.onInteract(() => this.runner?.cancel());
     let saved: DocPage[] | null = null;
     try { const raw = storage.get(this.key); saved = raw ? validateDocs(JSON.parse(raw)) : null; } catch { saved = null; }
     this.pages = saved ?? structuredClone(this.original);
@@ -58,12 +63,16 @@ export class Notebook {
   tick() { this.live.forEach((f) => f()); }
 
   refresh() {
+    if (this.saveFailed) { this.render(); return; }
     try { const raw = storage.get(this.key); this.pages = raw ? validateDocs(JSON.parse(raw)) : structuredClone(this.original); } catch { this.pages = structuredClone(this.original); }
     if (this.current >= this.pages.length) this.current = 0;
     this.render();
   }
 
-  private save() { storage.set(this.key, JSON.stringify(this.pages)); }
+  private save() {
+    this.saveFailed = !storage.set(this.key, JSON.stringify(this.pages));
+    if (this.saveFailed) this.error(t("Changes are shown but could not be saved. Export documentation before closing."));
+  }
 
   private render() {
     this.live = [];
@@ -81,7 +90,7 @@ export class Notebook {
         </div>
       </div>
       <div class="sb-nb-body">${page ? "" : `<div class="sb-nb-empty">${icon("doc")}<p>${t("No documentation yet. Create a page and add text, live signals, controls or test scenarios.")}</p></div>`}</div>
-      <div class="sb-error" data-nb-error hidden></div>`;
+      <div class="sb-error" data-nb-error${this.saveFailed ? "" : " hidden"}>${this.saveFailed ? t("Changes are shown but could not be saved. Export documentation before closing.") : ""}</div>`;
     this.root.querySelectorAll<HTMLElement>("[data-page]").forEach((b) => { b.onclick = () => { this.current = Number(b.dataset.page); this.render(); }; });
     $(this.root, "[data-act=new]").onclick = () => {
       const n = this.pages.length + 1;
@@ -103,7 +112,7 @@ export class Notebook {
       const title = f.name.replace(/\.pdf$/i, "");
       this.pages.push({ id: `pdf-${Date.now().toString(36)}`, title, blocks: [{ type: "pdf", src, title }] });
       this.current = this.pages.length - 1;
-      try { this.save(); } catch { this.error(t("The PDF is shown but too large to keep in browser storage.")); }
+      this.save();
       this.render();
     };
     if (!page) return;
@@ -128,7 +137,7 @@ export class Notebook {
         const blocks = JSON.parse(area.value);
         const [checked] = validateDocs([{ ...page, blocks }]);
         page.blocks = checked.blocks;
-        err.hidden = true;
+        err.hidden = !this.saveFailed;
         this.live = [];
         preview.innerHTML = "";
         page.blocks.forEach((b) => preview.appendChild(this.block(b)));
@@ -147,7 +156,7 @@ export class Notebook {
       apply();
     };
     $(body, "[data-ed=delete]").onclick = () => { this.pages.splice(this.current, 1); this.current = 0; this.save(); this.render(); };
-    $(body, "[data-ed=revert]").onclick = () => { this.pages = structuredClone(this.original); this.current = 0; storage.set(this.key, ""); this.render(); };
+    $(body, "[data-ed=revert]").onclick = () => { this.pages = structuredClone(this.original); this.current = 0; this.save(); this.render(); };
   }
 
   private value(item: { port?: string; pin?: string }): bigint | null {
@@ -196,12 +205,7 @@ export class Notebook {
         el.querySelectorAll<HTMLElement>("[data-ctl]").forEach((btn) => {
           const it = b.items[Number(btn.dataset.ctl)];
           if (it.action === "toggle") btn.onclick = () => this.bench()?.toggleInput(it.input, it.index);
-          else {
-            const up = () => this.bench()?.setInput(it.input, it.index, 0);
-            btn.addEventListener("pointerdown", (e) => { e.preventDefault(); this.bench()?.setInput(it.input, it.index, 1); });
-            btn.addEventListener("pointerup", up);
-            btn.addEventListener("pointerleave", up);
-          }
+          else bindMomentary(btn, value => this.bench()?.setInput(it.input, it.index, value));
         });
         const update = () => el.querySelectorAll<HTMLElement>("[data-ctl]").forEach((btn) => { const it = b.items[Number(btn.dataset.ctl)]; btn.setAttribute("aria-pressed", String(!!this.bench()?.frame?.inputs[it.input]?.[it.index])); });
         update();
@@ -210,7 +214,7 @@ export class Notebook {
       }
       case "scenario": {
         el.innerHTML = `<div class="sb-nb-scn-head"><h4>${esc(b.title)}</h4><button class="sb-btn sb-primary" data-run>${icon("play")}<span>${t("Run scenario")}</span></button></div>${b.description ? renderMarkdown(b.description) : ""}
-          <ol class="sb-nb-steps">${b.steps.map((s, i) => `<li data-step="${i}"><span>${esc(s.label)}</span><code data-got></code><b data-res></b></li>`).join("")}</ol><p class="sb-note" data-sum></p>`;
+          <p class="sb-note">${t("Tests isolate FPGA inputs from the circuit and suspend MCUs; connected-system tests are not supported.")}</p><ol class="sb-nb-steps">${b.steps.map((s, i) => `<li data-step="${i}"><span>${esc(s.label)}</span><code data-got></code><b data-res></b></li>`).join("")}</ol><p class="sb-note" data-sum></p>`;
         $(el, "[data-run]").onclick = () => void this.runScenario(el, b.steps);
         break;
       }
@@ -220,13 +224,15 @@ export class Notebook {
 
   private async runScenario(el: HTMLElement, steps: ScenarioStep[]) {
     const b = this.bench();
-    if (!b) return;
+    if (!b || this.runner || runnerBusy()) return;
+    const wasRunning = b.frame?.running ?? true;
     el.querySelectorAll<HTMLElement>("[data-step]").forEach((li) => { li.className = ""; li.querySelector("[data-got]")!.textContent = ""; li.querySelector("[data-res]")!.textContent = ""; });
     const buttons = [...document.querySelectorAll<HTMLButtonElement>("[data-run]")];
     buttons.forEach((x) => { x.disabled = true; });
     let ok = 0, checked = 0;
     try {
-      await new TestRunner(b).runSteps(steps, (i, results) => {
+      this.runner = new TestRunner(b);
+      await this.runner.runSteps(steps, (i, results) => {
         const li = el.querySelector<HTMLElement>(`[data-step="${i}"]`)!;
         if (!results) return;
         checked++;
@@ -235,11 +241,13 @@ export class Notebook {
         li.querySelector("[data-got]")!.textContent = results.map((r) => r.text).join(" ");
         li.querySelector("[data-res]")!.textContent = pass ? "✓" : "✗";
         li.classList.add(pass ? "sb-pass" : "sb-fail");
-      });
+      }, true);
       $(el, "[data-sum]").textContent = t("{ok} of {n} checks passed", { ok, n: checked });
     } catch (e) {
-      $(el, "[data-sum]").textContent = e instanceof Error ? e.message : String(e);
+      $(el, "[data-sum]").textContent = e instanceof Error ? t(e.message) : String(e);
     } finally {
+      if (!this.runner?.wasCancelled) b.host.send({ type: "running", value: wasRunning });
+      this.runner = null;
       document.querySelectorAll<HTMLButtonElement>("[data-run]").forEach((x) => { x.disabled = false; });
     }
   }

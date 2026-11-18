@@ -34,7 +34,7 @@ function shell(embedded: Embedded | null): HTMLElement {
     </nav>
     <div class="sb-tools">
       <label class="sb-tool" title="${t("Language")}">${icon("globe")}<select data-top="lang" aria-label="${t("Language")}"><option value="en">EN</option><option value="pt">PT</option></select></label>
-      <div class="sb-menu"><button class="sb-tool" data-top="export" aria-haspopup="menu" aria-expanded="false">${icon("download")}<span>${t("Export")}</span></button>
+      <div class="sb-menu"><button class="sb-tool" data-top="export" aria-label="${t("Export")}" aria-haspopup="menu" aria-expanded="false">${icon("download")}<span>${t("Export")}</span></button>
         <div role="menu" hidden>
           <button role="menuitem" data-export="png">${icon("camera")}${t("PNG image of the focused view")}</button>
           <button role="menuitem" data-export="svg">${icon("front")}${t("Board drawing (SVG)")}</button>
@@ -70,7 +70,7 @@ function shell(embedded: Embedded | null): HTMLElement {
   document.addEventListener("siliconbench:show-simulator", () => { if (!$(app, '[data-page="board"]').classList.contains("sb-visible")) show("board"); });
   const lang = $<HTMLSelectElement>(app, "[data-top=lang]");
   lang.value = getLang();
-  lang.onchange = () => { setLang(lang.value as "en" | "pt"); location.reload(); };
+  lang.onchange = () => { setLang(lang.value as "en" | "pt"); };
   const themes: Theme[] = ["system", "light", "dark"], names = { system: "System", light: "Light", dark: "Dark" } as const;
   const themeBtn = $(app, "[data-top=theme]");
   const setTheme = (th: Theme) => { applyTheme(th); themeBtn.dataset.theme = th; themeBtn.innerHTML = `${icon(th === "dark" ? "moon" : th === "light" ? "sun" : "contrast")}<span>${t(names[th])}</span>`; };
@@ -110,7 +110,7 @@ async function start() {
     boards.set(id, b);
     return b;
   };
-  const error = (m: string) => { const el = welcome.querySelector<HTMLElement>("[data-error]"); if (el) { el.hidden = false; el.textContent = m; } else alert(m); };
+  const error = (m: string) => { m = t(m); const el = welcome.querySelector<HTMLElement>("[data-error]"); if (el) { el.hidden = false; el.textContent = m; } else alert(m); };
   const open = async (project: ProjectPackage) => {
     welcome.querySelector<HTMLElement>("[data-error]")?.setAttribute("hidden", "");
     const status = welcome.querySelector<HTMLElement>("[data-loading]");
@@ -258,12 +258,12 @@ function buildImport(el: HTMLElement, addBoard: (b: BoardPackage) => void) {
 
 function buildHelp(el: HTMLElement) {
   el.innerHTML = `<div class="sb-doc"><h2>${t("How it works")}</h2>
-    <p>SiliconBench compiles the structural Verilog netlist of a synthesised design into JavaScript and runs it cycle by cycle in a Web Worker. Pins come from the constraints file (.qsf, .xdc or .pcf): each top-level port is tied to a switch, button, LED or display of the board by its pin name.</p>
-    <h3>1. Package a project</h3><pre class="sb-cmd">python tools/package_project.py path/to/project.qsf -g CLK_HZ=1000 --clock-hz 1000</pre>
-    <p>The tool reads the VHDL files, language version and top entity from the .qsf, synthesises with GHDL and writes a project package. With <code>--html</code> it also writes a single page that opens with the project loaded.</p>
-    <h3>2. Clock</h3><p>A browser runs a few million cycles per second, well below a 50 MHz board clock. Synthesise with reduced timing generics and pass the same value to <code>--clock-hz</code>, so times on screen match the real board.</p>
-    <h3>${t("Keyboard")}</h3><ul><li><kbd>Space</kbd> ${t("Run or pause")}</li><li>Board definitions bind keys to inputs (C5G: <kbd>0</kbd>–<kbd>9</kbd> switches, <kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd> <kbd>R</kbd> buttons).</li></ul>
-    <h3>${t("Limits")}</h3><ul><li>Synchronous logic with one rising-edge clock.</li><li>Simulated peripherals: switches, buttons, LEDs and 7-segment displays. Video, audio, memories and expansion headers are drawn but not simulated.</li><li>X and Z values from synthesis are treated as 0.</li></ul></div>`;
+    <p>${t("SiliconBench compiles the structural Verilog netlist of a synthesised design into JavaScript and runs it cycle by cycle in a Web Worker. Pins come from the constraints file (.qsf, .xdc or .pcf): each top-level port is tied to a switch, button, LED or display of the board by its pin name.")}</p>
+    <h3>${t("1. Package a project")}</h3><pre class="sb-cmd">python tools/package_project.py path/to/project.qsf -g CLK_HZ=1000 --clock-hz 1000</pre>
+    <p>${t("The tool reads the VHDL files, language version and top entity from the .qsf, synthesises with GHDL and writes a project package. With <code>--html</code> it also writes a single page that opens with the project loaded.")}</p>
+    <h3>${t("2. Clock")}</h3><p>${t("A browser runs a few million cycles per second, well below a 50 MHz board clock. Synthesise with reduced timing generics and pass the same value to <code>--clock-hz</code>, so times on screen match the real board.")}</p>
+    <h3>${t("Keyboard")}</h3><ul><li><kbd>Space</kbd> ${t("Run or pause")}</li><li>${t("Board definitions bind keys to inputs (C5G: <kbd>0</kbd>–<kbd>9</kbd> switches, <kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd> <kbd>R</kbd> buttons).")}</li></ul>
+    <h3>${t("Limits")}</h3><ul><li>${t("Synchronous logic with one rising-edge clock.")}</li><li>${t("Simulated peripherals: switches, buttons, LEDs and 7-segment displays. Video, audio, memories and expansion headers are drawn but not simulated.")}</li><li>${t("X and Z values from synthesis remain undefined.")}</li></ul></div>`;
 }
 
 void start();

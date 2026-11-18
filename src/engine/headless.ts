@@ -1,7 +1,7 @@
 import type { BoardDef } from "../core/board.ts";
 import type { ScenarioStep } from "../core/docs.ts";
 import type { ProjectPackage } from "../core/project.ts";
-import { evaluateExpectation, inputStates, levelsAt, readDisplay, type CheckResult, type Expectation, type Probe, type TestScenario, type TestSuite } from "../core/tests.ts";
+import { evaluateExpectation, inputStates, levelsAt, readDisplay, validateTests, type CheckResult, type Expectation, type Probe, type TestScenario, type TestSuite } from "../core/tests.ts";
 import { Engine } from "./engine.ts";
 
 export interface CheckReport { label: string; pass: boolean; results: CheckResult[] }
@@ -69,26 +69,24 @@ function runReplay(engine: Engine, board: BoardDef, hz: number, suite: TestSuite
   const events = (suite.stimulus ?? []).filter(([t]) => t > from && t <= to);
   const checks = (sc.checks ?? []).map((c, i) => ({ c, i })).sort((a, z) => a.c.at - z.c.at);
   const out: CheckReport[] = [];
-  let t = Math.floor(from), e = 0, k = 0;
-  const t0 = t;
-  const due = () => {
-    while (k < checks.length && checks[k].c.at < t + 0.5) {
+  let e = 0, k = 0, cycles = 0;
+  const times = [...new Set([from, to, ...events.map(([t]) => t), ...checks.map(({ c }) => c.at)])].sort((a, b) => a - b);
+  for (const t of times) {
+    const target = Math.floor((t - from) * perMs);
+    engine.run(target - cycles);
+    cycles = target;
+    while (k < checks.length && checks[k].c.at === t) {
       const results = evaluate(engine, board, checks[k].c.expect);
       out[checks[k].i] = { label: checks[k].c.label, pass: results.every((r) => r.pass), results };
       k++;
     }
-  };
-  due();
-  while (t <= to) {
-    while (e < events.length && events[e][0] <= t + 0.5) { force(events[e][1], events[e][2]); e++; }
-    engine.run(Math.floor((t + 1 - t0) * perMs) - Math.floor((t - t0) * perMs));
-    t++;
-    due();
+    while (e < events.length && events[e][0] === t) { force(events[e][1], events[e][2]); e++; }
   }
   return out;
 }
 
 export function runScenario(board: BoardDef, project: ProjectPackage, suite: TestSuite, sc: TestScenario, cycleLimit = Number.POSITIVE_INFINITY): ScenarioReport {
+  validateTests([{ ...suite, scenarios: [sc] }], board);
   const engine = new Engine(board, project);
   engine.reset();
   engine.cycleLimit = cycleLimit;
@@ -97,6 +95,7 @@ export function runScenario(board: BoardDef, project: ProjectPackage, suite: Tes
 }
 
 export function runTests(board: BoardDef, project: ProjectPackage, suites: TestSuite[] = project.tests ?? [], cycleLimit = Number.POSITIVE_INFINITY): ScenarioReport[] {
+  validateTests(suites, board);
   let left = cycleLimit;
   return suites.flatMap((suite) => suite.scenarios.map((sc) => { const r = runScenario(board, project, suite, sc, left); left -= r.cycles; return r; }));
 }

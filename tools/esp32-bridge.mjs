@@ -12,6 +12,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { serialSink } from "./serial-flow.ts";
 
 const arg = (name, def) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : def; };
 const PORT = Number(arg("--port", "8765"));
@@ -35,7 +36,7 @@ const children = new Set();
 function closeFrame(sock) { if (!sock.destroyed) sock.end(Buffer.from([0x88, 0])); }
 
 function session(sock, initial) {
-  let buf = initial, parts = [], uploaded = 0, qemu = null, serial = null, dir = null, gen = 0;
+  let buf = initial, parts = [], uploaded = 0, qemu = null, serial = null, sink = null, dir = null, gen = 0;
   const timers = new Set();
   const later = (f, ms) => { const t = setTimeout(() => { timers.delete(t); f(); }, ms); timers.add(t); };
   const send = (o) => {
@@ -46,6 +47,7 @@ function session(sock, initial) {
   const removeDir = (d) => { let tries = 0; const go = () => { try { rmSync(d, { recursive: true, force: true }); } catch { if (++tries < 20) setTimeout(go, 250); } }; go(); };
   const stop = () => {
     gen++;
+    sink?.dispose(); sink = null;
     timers.forEach(clearTimeout); timers.clear();
     parts = []; uploaded = 0;
     serial?.destroy(); serial = null;
@@ -65,17 +67,22 @@ function session(sock, initial) {
       const port = srv.address().port;
       srv.close(() => {
         if (my !== gen) return;
-        const child = spawn(QEMU, [...PRE, "-nographic", "-machine", "esp32", "-drive", `file=${file},if=mtd,format=raw`, "-serial", `tcp:127.0.0.1:${port},server,nowait`, "-monitor", "none"], { stdio: ["ignore", "ignore", "pipe"] });
+        const child = spawn(QEMU, [...PRE, "-nographic", "-machine", "esp32", "-drive", `file=${file},if=mtd,format=raw`, "-serial", `tcp:127.0.0.1:${port},server=on,wait=on`, "-monitor", "none"], { stdio: ["ignore", "ignore", "pipe"] });
         qemu = child;
         child.on("error", (e) => { if (qemu === child) { send({ type: "error", message: `Could not start ${QEMU}: ${e.message}` }); qemu = null; const d = dir; dir = null; if (d) removeDir(d); } });
         child.stderr.on("data", (d) => { if (qemu === child) send({ type: "log", data: String(d).slice(0, 2000) }); });
-        child.on("exit", (code) => { if (qemu === child) { send({ type: "stopped", code }); qemu = null; serial?.destroy(); serial = null; } });
+        child.on("exit", (code) => { if (qemu === child) { send({ type: "stopped", code }); qemu = null; sink?.dispose(); sink = null; serial?.destroy(); serial = null; parse(); } });
         const attach = (tries) => {
           if (my !== gen) return;
           const s = connect(port, "127.0.0.1");
-          s.on("connect", () => { if (my !== gen) { s.destroy(); return; } serial = s; send({ type: "running" }); });
+          s.on("connect", () => { if (my !== gen) { s.destroy(); return; } serial = s; sink = serialSink(sock, s, parse); send({ type: "running" }); });
+          s.on("close", () => { if (serial === s) { sink?.dispose(); sink = null; serial = null; parse(); } });
           s.on("data", (d) => send({ type: "serial", data: d.toString("latin1") }));
-          s.on("error", () => { if (tries > 0 && qemu === child) later(() => attach(tries - 1), 200); });
+          s.on("error", () => {
+            if (qemu !== child) return;
+            if (tries > 0) later(() => attach(tries - 1), 200);
+            else { send({ type: "error", message: "Could not connect to the QEMU serial port" }); stop(); }
+          });
         };
         later(() => attach(25), 300);
       });
@@ -92,11 +99,11 @@ function session(sock, initial) {
       if (uploaded > MAX_UPLOAD) { parts = []; uploaded = 0; send({ type: "error", message: "The flash image is larger than 16 MB" }); return; }
       parts.push(chunk);
       if (m.last === true) { const bin = Buffer.concat(parts); parts = []; uploaded = 0; start(bin); }
-    } else if (m.type === "input" && typeof m.data === "string") serial?.write(Buffer.from(m.data.slice(0, 4096), "latin1"));
+    } else if (m.type === "input" && typeof m.data === "string") sink?.write(Buffer.from(m.data.slice(0, 4096), "latin1"));
     else if (m.type === "stop") stop();
   };
   const parse = () => {
-    while (buf.length >= 2) {
+    while (buf.length >= 2 && !sink?.blocked && !sock.destroyed) {
       const fin = buf[0] & 128, op = buf[0] & 15, masked = buf[1] & 128;
       let len = buf[1] & 127, off = 2;
       if (!masked || !fin || op === 0) { closeFrame(sock); return; }

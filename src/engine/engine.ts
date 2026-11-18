@@ -2,6 +2,9 @@ import { bitOffset, compile, type Port, type Simulation } from "../core/netlist.
 import { parseConstraints, type PinAssignment } from "../core/constraints.ts";
 import { inputCount, type BoardDef } from "../core/board.ts";
 import type { ProjectPackage } from "../core/project.ts";
+import { MAX_RUN } from "../core/docs.ts";
+
+export const MAX_TRACE_SAMPLES = 4096;
 
 export interface EngineInfo {
   top: string;
@@ -42,6 +45,7 @@ export class Engine {
   private readonly pins: Record<string, PinAssignment>;
   private readonly portsByName: Record<string, Port> = Object.create(null) as Record<string, Port>;
   private readonly inputPorts: Port[];
+  private readonly clockMasks: Record<string, bigint> = Object.create(null) as Record<string, bigint>;
   private readonly state: Record<string, number[]> = Object.create(null) as Record<string, number[]>;
   private readonly pressedAt: Record<string, number> = Object.create(null) as Record<string, number>;
   private readonly minHold: number;
@@ -72,7 +76,12 @@ export class Engine {
     const connected = new Set(Object.values(this.pins).map((l) => l.port));
     this.sim.ports.forEach((p) => { if (!connected.has(p.name)) warnings.push(`Port ${p.name} has no pin in the constraints${p.dir === "input" ? " and stays at 0" : ""}.`); });
     const clockPort = clockPin ? clockPin.port : null;
-    this.inputPorts = this.sim.ports.filter((p) => p.dir === "input" && p.name !== this.sim.clock && p.name !== clockPort);
+    this.inputPorts = this.sim.ports.filter((p) => p.dir === "input");
+    if (this.sim.clock !== null && this.sim.clockBit !== null) this.clockMasks[this.sim.clock] = 1n << BigInt(this.sim.clockBit);
+    if (clockPin && this.portsByName[clockPin.port]?.dir === "input") {
+      const offset = clockPin.bit === null ? 0 : bitOffset(this.portsByName[clockPin.port], clockPin.bit);
+      this.clockMasks[clockPin.port] = (this.clockMasks[clockPin.port] ?? 0n) | (1n << BigInt(offset));
+    }
     for (const i of board.inputs) this.state[i.id] = Array(inputCount(i)).fill(i.initial ?? 0);
     this.minHold = Math.max(3, Math.ceil(this.hz * 0.03));
     this.info = { top: this.sim.top, clock: this.sim.clock, registers: this.sim.registers, signals: this.sim.signals, ports: this.sim.ports, pins: this.pins, clockPort, warnings };
@@ -85,11 +94,13 @@ export class Engine {
     for (const pin in this.external) level[pin] = this.external[pin];
     for (const i of this.board.inputs) (i.pins ?? []).forEach((p, k) => { level[p] = this.state[i.id][k] ? (i.active ?? 1) : 1 - (i.active ?? 1); });
     for (const port of this.inputPorts) {
-      let value = 0n;
+      const clockMask = this.clockMasks[port.name] ?? 0n;
+      let value = BigInt(this.sim.read(port.name)) & clockMask;
       for (const pin in this.pins) {
         const l = this.pins[pin];
         if (l.port !== port.name || !(pin in level)) continue;
-        if (level[pin]) value |= 1n << BigInt(l.bit === null ? 0 : bitOffset(port, l.bit));
+        const bit = 1n << BigInt(l.bit === null ? 0 : bitOffset(port, l.bit));
+        if (level[pin] && !(bit & clockMask)) value |= bit;
       }
       this.sim.write(port.name, this.sim.wide ? value : Number(value));
     }
@@ -143,7 +154,8 @@ export class Engine {
   }
 
   run(n: number) {
-    if (!(n > 0)) return;
+    if (!Number.isSafeInteger(n) || n < 0 || n > MAX_RUN) throw new Error(`Run must be a finite whole number of cycles from 0 to ${MAX_RUN}`);
+    if (n === 0) return;
     if (this.cycles + n > this.cycleLimit) throw new Error(`The run needs more than ${this.cycleLimit} clock cycles`);
     if (!this.tracing) { this.sim.step(n); this.cycles += n; return; }
     for (let k = 0; k < n; k++) { this.sim.step(1); this.cycles++; this.sample(); }
@@ -172,7 +184,7 @@ export class Engine {
     if (def.mode === "momentary") {
       const key = `${id}:${index}`;
       if (this.state[id][index] === v) return;
-      if (!v && this.pressedAt[key] !== undefined) this.run(this.minHold - (this.cycles - this.pressedAt[key]));
+      if (!v && this.pressedAt[key] !== undefined) this.run(Math.max(0, this.minHold - (this.cycles - this.pressedAt[key])));
       if (v) this.pressedAt[key] = this.cycles;
     }
     this.state[id][index] = v;
@@ -208,13 +220,16 @@ export class Engine {
   resetTrace() {
     this.trace = Object.create(null) as Record<string, [number, string][]>;
     this.sent = Object.create(null) as Record<string, number>;
+    if (!this.tracing) return;
     for (const p of this.tracedPorts()) { this.trace[p.name] = [[this.cycles, String(this.sim.read(p.name))]]; this.sent[p.name] = 0; }
   }
 
   private sample() {
+    if (!this.tracing) return;
     for (const p of this.tracedPorts()) {
-      const h = this.trace[p.name], v = String(this.sim.read(p.name));
+      const v = String(this.sim.read(p.name)), h = this.trace[p.name] ??= [[this.cycles, v]];
       if (h[h.length - 1][1] !== v) h.push([this.cycles, v]);
+      if (h.length > MAX_TRACE_SAMPLES) { const removed = h.length - MAX_TRACE_SAMPLES; h.splice(0, removed); this.sent[p.name] = Math.max(0, (this.sent[p.name] ?? 0) - removed); }
     }
   }
 

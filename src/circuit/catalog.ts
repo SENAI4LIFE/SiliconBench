@@ -1,4 +1,5 @@
-import { EXTRA_BOARDS, type BoardStyle } from "./boards.ts";
+import { pcb as unoPcb } from "./pcb/arduino-uno-r3.ts";
+import { EXTRA_BOARDS, pcbPins, pcbSize, pcbStyle, type BoardStyle } from "./boards.ts";
 
 export type Role = "breadboard" | "perfboard" | "avr" | "board" | "esp32-devkitc" | "fpga" | "led" | "resistor" | "button" | "switch" | "seg7";
 
@@ -47,7 +48,7 @@ function breadboard(type: string, name: string, cols: number): PartDef {
   }
   const rail = (id: string, y: number) => {
     const ids: string[] = [];
-    for (let c = 1; c <= cols; c++) { if ((c - 1) % 6 === 5) continue; pins.push({ id: `${id}${c}`, x: c + 1, y }); ids.push(`${id}${c}`); }
+    for (let c = 1; c <= (cols === 63 ? 60 : cols); c++) { if ((c - 1) % 6 === 5) continue; pins.push({ id: `${id}${c}`, x: c + 1, y }); ids.push(`${id}${c}`); }
     groups.push(ids);
   };
   rail("tp", 1); rail("tn", 2); rail("bp", 18); rail("bn", 19);
@@ -71,17 +72,22 @@ const UNO_ANALOG = ["A0", "A1", "A2", "A3", "A4", "A5"];
 const powerOf = (n: string): 0 | 1 | undefined => (n === "GND" ? 0 : /^(5V|3V3|VIN|IOREF)$/.test(n) ? 1 : undefined);
 
 const arduinoUno: PartDef = {
-  type: "arduino-uno-r3", name: "Arduino UNO R3", category: "boards", role: "avr", w: 27, h: 21,
-  pins: [
+  type: "arduino-uno-r3", name: "Arduino UNO R3", category: "boards", role: "avr", ...pcbSize(unoPcb),
+  pins: pcbPins([
     ...UNO_TOP.map((n, i): PinDef => ({ id: `${n}${n === "GND" ? "_t" : ""}`, label: n, x: 8 + i, y: 1, power: powerOf(n) })),
     ...UNO_TOP2.map((n, i): PinDef => ({ id: n, label: n, x: 18.6 + i, y: 1 })),
     ...UNO_POWER.map((n, i): PinDef => ({ id: `${n}${n === "GND" ? `_${i}` : ""}`, label: n, x: 9.6 + i, y: 20, power: powerOf(n) })),
     ...UNO_ANALOG.map((n, i): PinDef => ({ id: n, label: n, x: 18.6 + i, y: 20 }))
-  ],
+  ], unoPcb),
+  style: pcbStyle(unoPcb, "#00878f", {
+    ZU4: { kind: "ic", name: "ATmega328P", detail: "Runs sketches using internal flash and a 16 MHz clock." },
+    L: { kind: "led", name: "User LED", detail: "Indicates the buffered D13 state.", pin: "D13" },
+    RESET: { kind: "button", name: "Reset button", detail: "Restarts the ATmega328P." }
+  }),
   groups: [["GND_t", "GND_5", "GND_6"], ["SDA", "A4"], ["SCL", "A5"], ["5V", "IOREF"]],
   source: { label: "Arduino UNO R3 documentation", url: "https://docs.arduino.cc/hardware/uno-rev3/" },
-  mcu: "ATmega328P, 16 MHz", run: "Runs compiled sketches (.hex) in avr8js.", licence: "Creative Commons BY-SA (Arduino reference design; the version is on the schematic)",
-  docs: [{ label: "Schematic (PDF)", url: "https://docs.arduino.cc/resources/schematics/A000066-schematics.pdf" }, { label: "Documentation", url: "https://docs.arduino.cc/hardware/uno-rev3/" }],
+  mcu: "ATmega328P, 16 MHz", run: "Runs compiled sketches (.hex) in avr8js.", licence: "CC BY-SA 4.0 (License.txt in Arduino's CAD files)",
+  docs: [{ label: "Official PCB design files", url: unoPcb.source.url }, { label: "Schematic (PDF)", url: "https://docs.arduino.cc/resources/schematics/A000066-schematics.pdf" }, { label: "Documentation", url: "https://docs.arduino.cc/hardware/uno-rev3/" }],
   note: "ATmega328P at 16 MHz. The L LED is on D13. Running a sketch needs a compiled .hex file."
 };
 
@@ -90,8 +96,8 @@ const J3 = ["GND", "IO23", "IO22", "TX", "RX", "IO21", "GND", "IO19", "IO18", "I
 const esp32: PartDef = {
   type: "esp32-devkitc-v4", name: "ESP32-DevKitC V4", category: "boards", role: "esp32-devkitc", w: 21, h: 11,
   pins: [
-    ...J2.map((n, i): PinDef => ({ id: `J2_${i + 1}`, label: n, x: 1 + i, y: 1, power: powerOf(n) })),
-    ...J3.map((n, i): PinDef => ({ id: `J3_${i + 1}`, label: n, x: 1 + i, y: 10, power: powerOf(n) }))
+    ...J2.map((n, i): PinDef => ({ id: `J2_${i + 1}`, label: n, x: 19 - i, y: 1, power: powerOf(n) })),
+    ...J3.map((n, i): PinDef => ({ id: `J3_${i + 1}`, label: n, x: 19 - i, y: 10, power: powerOf(n) }))
   ],
   groups: [["J2_14", "J3_1", "J3_7"]],
   source: { label: "ESP32-DevKitC V4 user guide (Espressif)", url: "https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc/user_guide.html" },
