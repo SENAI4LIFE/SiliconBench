@@ -94,6 +94,7 @@ npm run build:single
 - [Circuit builder](#circuit-builder)
 - [Automated tests](#automated-tests)
 - [Project documentation](#project-documentation)
+- [Desktop app](#desktop-app)
 - [Single-file build](#single-file-build)
 - [Importers](#importers)
 - [MCP server](#mcp-server)
@@ -227,6 +228,18 @@ A project can carry its own documentation pages in `docs`. They appear in the **
 
 Pages can also be created and edited inside the app. **Edit** opens the blocks as JSON with a live preview, and **Add block** inserts a template, and **Add PDF** turns a PDF on the device into a new page. Edits are saved in the browser, and **Restore original** goes back to the project's pages. The export and import buttons move the pages as `docs.json`, which `package_project.py --docs` and `build-single.mjs --docs` add to a package. The counter example ships with an overview page and a test scenario.
 
+## Desktop app
+
+The desktop app wraps the same build in [Tauri](https://tauri.app) and runs offline. It needs Rust (rustup.rs) and, on Windows, the Microsoft C++ build tools:
+
+```bash
+npm run desktop:build
+```
+
+On Windows this writes an installer to `src-tauri/target/release/bundle/nsis/`. On Ubuntu it also builds a `.deb` and an AppImage, after installing `libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf`. The `Desktop builds` workflow (`.github/workflows/desktop.yml`) builds the Windows installer, the `.deb` and the AppImage on a version tag or by hand. `npm run desktop:dev` opens the app on the Vite dev server.
+
+The window grants the page no native commands. **Save project** and the exports go to the Downloads folder.
+
 ## Single-file build
 
 ```bash
@@ -314,6 +327,7 @@ SiliconBench/
 │   └── main.ts             app shell
 ├── tools/                  package_project.py, build-single.mjs, equivalence.ts, esp32-bridge.mjs
 │   └── mcp/                MCP server (server.ts) and its tools (tools.ts)
+├── src-tauri/              desktop app (Tauri config, icons, Rust entry point)
 ├── tests/                  node --test suites
 └── docs/readme-assets/     README screenshots
 ```

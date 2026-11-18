@@ -30,6 +30,7 @@ const MAX_UPLOAD = 16 * 1024 * 1024;
 const MAX_FRAME = 4 * 1024 * 1024;
 const MAX_SESSIONS = 2;
 const sessions = new Set();
+const children = new Set();
 
 function closeFrame(sock) { if (!sock.destroyed) sock.end(Buffer.from([0x88, 0])); }
 
@@ -50,7 +51,7 @@ function session(sock, initial) {
     serial?.destroy(); serial = null;
     const child = qemu, d = dir;
     qemu = null; dir = null;
-    if (child && child.exitCode === null) { child.once("exit", () => d && removeDir(d)); child.kill(); setTimeout(() => { if (child.exitCode === null) child.kill("SIGKILL"); }, 2000).unref(); }
+    if (child && child.exitCode === null && child.pid !== undefined && !child.killed) { children.add(child); child.once("close", () => { children.delete(child); if (d) removeDir(d); }); child.kill(); setTimeout(() => { if (child.exitCode === null) child.kill("SIGKILL"); }, 2000).unref(); }
     else if (d) removeDir(d);
   };
   const start = (bin) => {
@@ -66,7 +67,7 @@ function session(sock, initial) {
         if (my !== gen) return;
         const child = spawn(QEMU, [...PRE, "-nographic", "-machine", "esp32", "-drive", `file=${file},if=mtd,format=raw`, "-serial", `tcp:127.0.0.1:${port},server,nowait`, "-monitor", "none"], { stdio: ["ignore", "ignore", "pipe"] });
         qemu = child;
-        child.on("error", (e) => { if (qemu === child) send({ type: "error", message: `Could not start ${QEMU}: ${e.message}` }); });
+        child.on("error", (e) => { if (qemu === child) { send({ type: "error", message: `Could not start ${QEMU}: ${e.message}` }); qemu = null; const d = dir; dir = null; if (d) removeDir(d); } });
         child.stderr.on("data", (d) => { if (qemu === child) send({ type: "log", data: String(d).slice(0, 2000) }); });
         child.on("exit", (code) => { if (qemu === child) { send({ type: "stopped", code }); qemu = null; serial?.destroy(); serial = null; } });
         const attach = (tries) => {
@@ -86,6 +87,7 @@ function session(sock, initial) {
     if (!m || typeof m !== "object") return;
     if (m.type === "flash" && typeof m.chunk === "string") {
       const chunk = Buffer.from(m.chunk, "base64");
+      if ((!chunk.length && m.last !== true) || parts.length >= 256) { parts = []; uploaded = 0; send({ type: "error", message: "Bad flash upload" }); return; }
       uploaded += chunk.length;
       if (uploaded > MAX_UPLOAD) { parts = []; uploaded = 0; send({ type: "error", message: "The flash image is larger than 16 MB" }); return; }
       parts.push(chunk);
@@ -148,6 +150,13 @@ server.listen(PORT, "127.0.0.1", () => {
   console.log(`SiliconBench ESP32 bridge on ws://127.0.0.1:${PORT}`);
   console.log(`Paste this address into the ESP32 part:  ws://127.0.0.1:${PORT}/?token=${TOKEN}`);
 });
-const shutdown = () => { sessions.forEach((end) => end()); server.close(); setTimeout(() => process.exit(0), 500); };
+const shutdown = () => {
+  sessions.forEach((end) => end());
+  server.close();
+  const done = () => { if (!children.size) process.exit(0); };
+  children.forEach((c) => c.once("close", done));
+  setTimeout(() => { children.forEach((c) => c.kill("SIGKILL")); setTimeout(() => process.exit(0), 300); }, 2500).unref();
+  done();
+};
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);

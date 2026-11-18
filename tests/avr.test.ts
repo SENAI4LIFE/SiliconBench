@@ -40,3 +40,9 @@ test("a busy-wait blink toggles D13 about every half second", () => {
   const toggles = seen.filter((s, i) => i && s !== seen[i - 1]).length;
   assert.ok(toggles >= 2 && toggles <= 4, `toggles ${toggles}: ${seen.join(",")}`);
 });
+
+test("analog pins feed the ADC", () => {
+  const uno = new AvrUno(hex([0xcfff]));
+  uno.setInput("A0", true);
+  assert.equal((uno as unknown as { adc: { channelValues: number[] } }).adc.channelValues[0], 5);
+});

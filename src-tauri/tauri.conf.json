@@ -1,0 +1,27 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "SiliconBench",
+  "version": "0.1.0",
+  "identifier": "app.siliconbench.desktop",
+  "build": {
+    "frontendDist": "../dist",
+    "devUrl": "http://localhost:5173",
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build"
+  },
+  "app": {
+    "windows": [{ "label": "main", "title": "SiliconBench", "width": 1400, "height": 900, "minWidth": 360, "minHeight": 480, "dragDropEnabled": false }],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self' blob: 'unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost ws://127.0.0.1:* ws://localhost:* blob: data:; frame-src 'self' blob: data: https:; media-src 'self' blob:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "deb", "appimage"],
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico", "icons/icon.png"],
+    "category": "Education",
+    "shortDescription": "FPGA and circuit simulator",
+    "longDescription": "Simulate synthesised FPGA designs on virtual boards, build circuits on breadboards and perfboards, and run Arduino sketches.",
+    "linux": { "deb": { "depends": [] } }
+  }
+}

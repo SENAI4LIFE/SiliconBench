@@ -141,6 +141,7 @@ export class CircuitView {
   private solderHold: { hole: PinHit; start: number; raf: number } | null = null;
   private readonly mcus = new Map<string, { hex: string; uno: AvrUno | null; error?: string }>();
   private raf = 0;
+  private turn = 0;
   private readonly source: string;
   private readonly esp = new Map<string, Esp32Link>();
   private lastRun = 0;
@@ -154,7 +155,7 @@ export class CircuitView {
     this.extra = [this.fpga];
     this.storeKey = `circuit:${def.id}:${bench.project.name}`;
     this.source = bench.project.circuit === undefined ? "" : JSON.stringify(bench.project.circuit);
-    const saved = (() => { try { const raw = storage.get(this.storeKey); const v = raw ? JSON.parse(raw) : null; return v && v.source === this.source && v.doc ? v.doc : null; } catch { return null; } })();
+    const saved = (() => { try { const raw = storage.get(this.storeKey); const v = raw ? JSON.parse(raw) : null; if (v && v.doc) return v.source === this.source ? v.doc : null; return v && Array.isArray(v.parts) && !this.source ? v : null; } catch { return null; } })();
     const initial = saved ?? bench.project.circuit;
     this.doc = initial ? readCircuit(initial, this.extra) : this.starter();
     root.innerHTML = this.template();
@@ -251,8 +252,9 @@ export class CircuitView {
     this.lastRun = now;
     const f = this.bench.frame;
     if (f?.running !== false) {
-      const budget = Math.max(2, 12 / this.mcus.size);
-      for (const m of this.mcus.values()) m.uno?.run(dt, budget);
+      const deadline = performance.now() + 12, boards = [...this.mcus.values()];
+      const first = this.turn++ % Math.max(1, boards.length);
+      for (let i = 0; i < boards.length; i++) { const left = deadline - performance.now(); if (left <= 0) break; boards[(first + i) % boards.length].uno?.run(dt, left / (boards.length - i)); }
       this.simulate();
       const sel = this.selected && this.mcus.get(this.selected)?.uno;
       const out = sel && this.root.querySelector<HTMLElement>("[data-serial]");

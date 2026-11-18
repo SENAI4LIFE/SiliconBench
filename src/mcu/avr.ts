@@ -42,6 +42,7 @@ export class AvrUno {
   readonly cpu: CPU;
   private readonly ports: Record<"B" | "C" | "D", AVRIOPort>;
   serial = "";
+  private readonly adc: AVRADC;
   onSerial: ((s: string) => void) | null = null;
 
   constructor(hex: string) {
@@ -50,7 +51,7 @@ export class AvrUno {
     new AVRTimer(this.cpu, timer0Config);
     new AVRTimer(this.cpu, timer1Config);
     new AVRTimer(this.cpu, timer2Config);
-    new AVRADC(this.cpu, adcConfig);
+    this.adc = new AVRADC(this.cpu, adcConfig);
     this.ports = { B: new AVRIOPort(this.cpu, portBConfig), C: new AVRIOPort(this.cpu, portCConfig), D: new AVRIOPort(this.cpu, portDConfig) };
     const usart = new AVRUSART(this.cpu, usart0Config, UNO_HZ);
     usart.onByteTransmit = (b) => { const c = String.fromCharCode(b); this.serial = (this.serial + c).slice(-8000); this.onSerial?.(c); };
@@ -74,5 +75,10 @@ export class AvrUno {
     return s === PinState.High ? "high" : s === PinState.Low ? "low" : s === PinState.InputPullUp ? "pullup" : "input";
   }
 
-  setInput(name: string, high: boolean) { const p = UNO_PINS[name]; if (p) this.ports[p[0]].setPin(p[1], high); }
+  setInput(name: string, high: boolean) {
+    const p = UNO_PINS[name];
+    if (!p) return;
+    this.ports[p[0]].setPin(p[1], high);
+    if (p[0] === "C") this.adc.channelValues[p[1]] = high ? 5 : 0;
+  }
 }
