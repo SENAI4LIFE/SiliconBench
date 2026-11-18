@@ -18,6 +18,7 @@ const TEMPLATES: Record<string, DocBlock> = {
 export class Notebook {
   readonly root: HTMLElement;
   private pages: DocPage[];
+  get docs(): DocPage[] { return structuredClone(this.pages); }
   private current = 0;
   private editing = false;
   private readonly key: string;

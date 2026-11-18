@@ -1,0 +1,70 @@
+import { partDef, type PartDef, type PinDef } from "./catalog.ts";
+
+export type Rot = 0 | 90 | 180 | 270;
+export interface PartInst { id: string; type: string; x: number; y: number; rot?: Rot; props?: Record<string, string>; pressed?: boolean; pos?: 0 | 1 }
+export interface WireInst { id: string; a: string; b: string; color?: string }
+export type JointQuality = "good" | "cold" | "bridge";
+export interface Joint { at: string; quality: JointQuality; bridge?: string }
+export interface CircuitDoc { format: "siliconbench-circuit"; version: 1; parts: PartInst[]; wires: WireInst[]; joints: Joint[] }
+
+export const emptyCircuit = (): CircuitDoc => ({ format: "siliconbench-circuit", version: 1, parts: [], wires: [], joints: [] });
+
+export const pinKey = (part: string, pin: string) => `${part}:${pin}`;
+export const splitKey = (key: string): [string, string] => { const i = key.indexOf(":"); return [key.slice(0, i), key.slice(i + 1)]; };
+
+export function rotate(def: PartDef, p: { x: number; y: number }, rot: Rot = 0): [number, number] {
+  switch (rot) {
+    case 90: return [def.h - 1 - p.y, p.x];
+    case 180: return [def.w - 1 - p.x, def.h - 1 - p.y];
+    case 270: return [p.y, def.w - 1 - p.x];
+    default: return [p.x, p.y];
+  }
+}
+
+export function pinWorld(def: PartDef, inst: PartInst, pin: PinDef): [number, number] {
+  const [x, y] = rotate(def, pin, inst.rot);
+  return [inst.x + x, inst.y + y];
+}
+
+export function sizeOf(def: PartDef, rot: Rot = 0): [number, number] {
+  return rot === 90 || rot === 270 ? [def.h, def.w] : [def.w, def.h];
+}
+
+const ID = /^[A-Za-z][\w-]{0,40}$/;
+const num = (v: unknown, lo: number, hi: number) => typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi;
+
+/** Validates untrusted circuit JSON, dropping anything malformed. */
+export function readCircuit(raw: unknown, extra: PartDef[] = []): CircuitDoc {
+  const doc = emptyCircuit();
+  if (!raw || typeof raw !== "object") return doc;
+  const r = raw as Partial<CircuitDoc>;
+  const ids = new Set<string>();
+  for (const p of Array.isArray(r.parts) ? r.parts.slice(0, 2000) : []) {
+    if (!p || typeof p.id !== "string" || !ID.test(p.id) || ids.has(p.id) || typeof p.type !== "string" || !partDef(p.type, extra)) continue;
+    if (!num(p.x, -1000, 5000) || !num(p.y, -1000, 5000)) continue;
+    const rot = ([0, 90, 180, 270] as const).find((v) => v === p.rot) ?? 0;
+    const props: Record<string, string> = {};
+    if (p.props && typeof p.props === "object") for (const [k, v] of Object.entries(p.props).slice(0, 16)) if (typeof v === "string") props[k.slice(0, 32)] = v.slice(0, 64);
+    ids.add(p.id);
+    doc.parts.push({ id: p.id, type: p.type, x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, rot, props, ...(p.pressed ? { pressed: true } : {}), ...(p.pos === 1 ? { pos: 1 as const } : {}) });
+  }
+  const validKey = (k: unknown): k is string => typeof k === "string" && k.length < 100 && ids.has(splitKey(k)[0]);
+  const wids = new Set<string>();
+  for (const w of Array.isArray(r.wires) ? r.wires.slice(0, 5000) : []) {
+    if (!w || typeof w.id !== "string" || !ID.test(w.id) || wids.has(w.id) || !validKey(w.a) || !validKey(w.b) || w.a === w.b) continue;
+    wids.add(w.id);
+    doc.wires.push({ id: w.id, a: w.a, b: w.b, ...(typeof w.color === "string" && /^#[0-9a-f]{6}$/i.test(w.color) ? { color: w.color } : {}) });
+  }
+  const at = new Set<string>();
+  for (const j of Array.isArray(r.joints) ? r.joints.slice(0, 20000) : []) {
+    if (!j || !validKey(j.at) || at.has(j.at) || !["good", "cold", "bridge"].includes(j.quality)) continue;
+    at.add(j.at);
+    doc.joints.push({ at: j.at, quality: j.quality, ...(j.quality === "bridge" && validKey(j.bridge) ? { bridge: j.bridge } : {}) });
+  }
+  return doc;
+}
+
+export function nextId(doc: CircuitDoc, prefix: string): string {
+  const used = new Set([...doc.parts.map((p) => p.id), ...doc.wires.map((w) => w.id)]);
+  for (let i = 1; ; i++) if (!used.has(`${prefix}${i}`)) return `${prefix}${i}`;
+}

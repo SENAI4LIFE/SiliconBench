@@ -133,7 +133,7 @@ async function start() {
 
   welcome.innerHTML = `<div class="sb-welcome">
     <div class="sb-hero"><h1>${t("Open a project")}</h1><p>${t("Simulate synthesised FPGA designs on a virtual board, cycle by cycle, in the browser.")}</p>
-      <label class="sb-drop" data-drop tabindex="0">${icon("upload")}<b>${t("Drop a project package here")}</b><span>${t("or click to choose a .json package, or a netlist (.v) with its constraints (.qsf, .xdc, .pcf)")}</span><input type="file" class="sb-visually-hidden" multiple accept=".json,.v,.qsf,.xdc,.pcf" data-file></label>
+      <label class="sb-drop" data-drop tabindex="0">${icon("upload")}<b>${t("Drop a project package here")}</b><span>${t("or click to choose a .sbproj project or .json package, or a netlist (.v) with its constraints (.qsf, .xdc, .pcf)")}</span><input type="file" class="sb-visually-hidden" multiple accept=".sbproj,.json,.v,.qsf,.xdc,.pcf" data-file></label>
       <div class="sb-form">
         <label>${t("Board")}<select class="sb-select" data-board>${[...boards.values()].map((b) => `<option value="${esc(b.def.id)}">${esc(b.def.name)}</option>`).join("")}${index.map((b) => `<option value="${esc(b.id)}">${esc(b.name)}</option>`).join("")}</select></label>
         <label>${t("Clock (Hz)")}<input class="sb-input" type="number" min="1" value="1000" data-hz></label>
@@ -148,7 +148,7 @@ async function start() {
   </div>`;
   const files = async (list: File[]) => {
     try {
-      const pkg = list.find((f) => /\.json$/i.test(f.name));
+      const pkg = list.find((f) => /\.(json|sbproj)$/i.test(f.name));
       if (pkg) {
         const raw = JSON.parse(await readText(pkg));
         if (raw && raw.def && raw.front) { const errors = validateBoard(raw.def); if (errors.length) throw new Error(errors.join("\n")); boards.set(raw.def.id, raw as BoardPackage); const sel = $<HTMLSelectElement>(welcome, "[data-board]"); sel.insertAdjacentHTML("afterbegin", `<option value="${esc(raw.def.id)}">${esc(raw.def.name)}</option>`); sel.value = raw.def.id; return; }

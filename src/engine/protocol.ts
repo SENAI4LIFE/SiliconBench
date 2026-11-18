@@ -10,6 +10,8 @@ export type Command =
   | { type: "power"; value: boolean }
   | { type: "trace"; value: boolean }
   | { type: "reset" }
+  | { type: "external"; levels: Record<string, number | null> }
+  | { type: "watch"; pins: string[] }
   | { type: "run"; cycles: number }
   | { type: "frame"; seq?: number };
 

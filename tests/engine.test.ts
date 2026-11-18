@@ -128,3 +128,16 @@ test("bundled counter example runs on the C5G board", () => {
   assert.equal(e.lit()["hex:0:0"], false);
   assert.equal(e.lit()["hex:0:1"], true);
 });
+
+test("external pins drive inputs and watched pins report levels", () => {
+  const p = { ...project, constraints: { name: "demo.qsf", text: qsf.replace("PIN_AE10 -to sw[1]", "PIN_T21 -to sw[1]") } };
+  const e = new Engine(board, p);
+  e.watch = ["PIN_F6", "PIN_T21"];
+  assert.deepEqual(e.frame().pins, { PIN_F6: 0, PIN_T21: null });
+  e.setExternal({ PIN_T21: 1 });
+  assert.equal(e.frame().pins?.PIN_F6, 1);
+  e.setExternal({ PIN_T21: null });
+  assert.equal(e.frame().pins?.PIN_F6, 0);
+  e.setPower(false);
+  assert.equal(e.frame().pins?.PIN_F6, null);
+});

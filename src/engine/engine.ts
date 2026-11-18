@@ -23,6 +23,7 @@ export interface Frame {
   inputs: Record<string, number[]>;
   ports: Record<string, string>;
   trace?: Record<string, [cycle: number, value: string][]>;
+  pins?: Record<string, number | null>;
 }
 
 export class Engine {
@@ -47,6 +48,8 @@ export class Engine {
   private trace: Record<string, [number, string][]> = Object.create(null) as Record<string, [number, string][]>;
   private sent: Record<string, number> = Object.create(null) as Record<string, number>;
   private lastLit: Record<string, boolean> = {};
+  private external: Record<string, number> = Object.create(null) as Record<string, number>;
+  watch: string[] = [];
 
   constructor(board: BoardDef, project: ProjectPackage) {
     this.board = board;
@@ -79,6 +82,7 @@ export class Engine {
 
   private applyInputs() {
     const level: Record<string, number> = {};
+    for (const pin in this.external) level[pin] = this.external[pin];
     for (const i of this.board.inputs) (i.pins ?? []).forEach((p, k) => { level[p] = this.state[i.id][k] ? (i.active ?? 1) : 1 - (i.active ?? 1); });
     for (const port of this.inputPorts) {
       let value = 0n;
@@ -90,6 +94,15 @@ export class Engine {
       this.sim.write(port.name, this.sim.wide ? value : Number(value));
     }
     this.sim.settle();
+  }
+
+  setExternal(levels: Record<string, number | null>) {
+    for (const pin in levels) {
+      const v = levels[pin];
+      if (v === null) delete this.external[pin]; else this.external[pin] = v ? 1 : 0;
+    }
+    this.applyInputs();
+    this.sample();
   }
 
   pinLevel(pin: string): number | null {
@@ -213,6 +226,7 @@ export class Engine {
     const ports = Object.create(null) as Record<string, string>;
     for (const p of this.sim.ports) ports[p.name] = String(this.sim.read(p.name));
     const f: Frame = { cycles: this.cycles, ratio: this.ratio, running: this.running, powered: this.powered, lit: changed, inputs: this.inputs(), ports };
+    if (this.watch.length) { const p: Record<string, number | null> = {}; for (const pin of this.watch) p[pin] = this.powered ? this.pinLevel(pin) : null; f.pins = p; }
     if (this.tracing) {
       const t = Object.create(null) as Record<string, [number, string][]>;
       for (const n in this.trace) {

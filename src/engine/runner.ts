@@ -42,6 +42,8 @@ export function createRunner(post: (r: Reply) => void, interval = 16): Runner {
         case "power": engine.setPower(cmd.value); break;
         case "trace": engine.tracing = cmd.value; engine.resetTrace(); break;
         case "reset": engine.reset(); break;
+        case "external": engine.setExternal(cmd.levels); break;
+        case "watch": engine.watch = cmd.pins.filter((p) => typeof p === "string").slice(0, 512); break;
         case "run": engine.run(Math.max(0, Math.floor(cmd.cycles))); break;
         case "frame": break;
         default: throw new Error(`Unknown command ${(cmd as { type: string }).type}`);

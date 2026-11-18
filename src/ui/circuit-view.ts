@@ -1,0 +1,568 @@
+import { CATALOG, fpgaTemplate, partDef, type PartDef, type PinDef } from "../circuit/catalog.ts";
+import { emptyCircuit, nextId, pinKey, pinWorld, readCircuit, sizeOf, splitKey, type CircuitDoc, type JointQuality, type PartInst, type Rot } from "../circuit/model.ts";
+import { buildNets, type Nets } from "../circuit/nets.ts";
+import { evaluate, SEGMENTS, type CircuitState } from "../circuit/sim.ts";
+import { $, esc, h, storage, svg } from "./dom.ts";
+import { addTranslations, t } from "./i18n.ts";
+import { icon } from "./icons.ts";
+import type { Workbench } from "./workbench.ts";
+
+addTranslations("pt", {
+  "Circuit": "Circuito", "Select and move": "Selecionar e mover", "Wire": "Fio", "Solder": "Solda", "Delete": "Apagar", "Rotate": "Girar", "Undo": "Desfazer", "Fit to view": "Enquadrar",
+  "Boards": "Placas", "Prototyping": "Prototipagem", "Parts": "Componentes", "Wire colour": "Cor do fio", "Clear circuit": "Limpar circuito",
+  "Nothing selected. Pick a part from the library, then click the canvas to place it.": "Nada selecionado. Escolha um componente na biblioteca e clique na área de montagem para colocá-lo.",
+  "Remove the whole circuit?": "Apagar todo o circuito?", "Source": "Fonte", "Pins": "Pinos", "Net": "Rede", "Pressed": "Pressionado", "Position": "Posição",
+  "holes to solder": "furos para soldar", "solder bridges": "pontes de solda", "cold joints": "soldas frias", "Short circuit: supply and ground are joined.": "Curto-circuito: alimentação e terra estão ligados.",
+  "{part} has no current-limiting resistor.": "{part} está sem resistor limitador de corrente.",
+  "Click a pin, then another pin, to run a wire. Esc cancels.": "Clique num pino e depois noutro para passar um fio. Esc cancela.",
+  "Hold on a hole to solder it. Release in the green zone; too short leaves a cold joint, too long bridges to the next pad.": "Segure sobre um furo para soldar. Solte na zona verde; pouco tempo deixa uma solda fria, tempo demais faz uma ponte com o furo vizinho.",
+  "Click a part, wire or joint to delete it.": "Clique num componente, fio ou solda para apagar.",
+  "Drag parts to move them. R rotates, Delete removes. Click buttons and switches to use them.": "Arraste para mover. R gira, Delete apaga. Clique em botões e chaves para usá-los.",
+  "Good joint": "Solda boa", "Cold joint: no contact": "Solda fria: sem contato", "Solder bridge to the next pad": "Ponte de solda com o furo vizinho",
+  "Your HDL design drives this header.": "O seu projeto HDL controla este conector.", "pin order from the official guide, positions approximate": "ordem dos pinos do guia oficial, posições aproximadas",
+  "Colour": "Cor", "Label": "Rótulo", "Common": "Comum", "anode": "ânodo", "cathode": "cátodo"
+});
+
+const G = 10;
+const COLORS = ["#d93636", "#1f2937", "#2563eb", "#16a34a", "#e8a400", "#ffffff", "#9333ea"];
+const LED_RGB: Record<string, string> = { red: "#ff3b30", green: "#22d35a", yellow: "#ffd21f", blue: "#3b82ff", white: "#f4f7ff" };
+type Tool = "select" | "wire" | "solder" | "delete";
+const BAND = ["#000", "#7a3f12", "#d42020", "#f07c00", "#f5d000", "#1f9d3a", "#1d4fd8", "#7c3aed", "#808080", "#fff"];
+
+function bands(value: string): string[] {
+  const m = /^([\d.]+)\s*(k|M)?/.exec(value);
+  const ohms = m ? Number(m[1]) * (m[2] === "k" ? 1e3 : m[2] === "M" ? 1e6 : 1) : 330;
+  const exp = Math.max(0, Math.floor(Math.log10(ohms)) - 1), digits = Math.round(ohms / 10 ** exp);
+  return [BAND[Math.floor(digits / 10) % 10], BAND[digits % 10], BAND[Math.min(9, exp)], "#c9a227"];
+}
+
+function matrix(def: PartDef, rot: Rot = 0): string {
+  const w = def.w - 1, hh = def.h - 1;
+  return rot === 90 ? `matrix(0 1 -1 0 ${hh} 0)` : rot === 180 ? `matrix(-1 0 0 -1 ${w} ${hh})` : rot === 270 ? `matrix(0 -1 1 0 0 ${w})` : "";
+}
+
+const holes = (pins: PinDef[], r: number) => pins.map((p) => `M${p.x - r} ${p.y - r}h${2 * r}v${2 * r}h${-2 * r}z`).join("");
+const pads = (pins: PinDef[], r: number) => pins.map((p) => `M${p.x - r} ${p.y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`).join("");
+const label = (x: number, y: number, s: string, size = 0.55, cls = "") => `<text x="${x}" y="${y}" font-size="${size}" class="${cls}" text-anchor="middle">${esc(s)}</text>`;
+
+function drawPart(def: PartDef, inst: PartInst): string {
+  const body = (cls: string, rx = 0.3) => `<rect x="-0.5" y="-0.5" width="${def.w}" height="${def.h}" rx="${rx}" class="${cls}"/>`;
+  const p = inst.props ?? {};
+  switch (def.role) {
+    case "breadboard": {
+      const cols = def.w - 3;
+      let s = body("cv-bb", 0.4) + `<rect x="-0.5" y="9.1" width="${def.w}" height="0.8" class="cv-bb-gap"/>`;
+      for (const [y, cls] of [[0.4, "cv-rail-p"], [2.6, "cv-rail-n"], [17.4, "cv-rail-p"], [19.6, "cv-rail-n"]] as const) s += `<line x1="1.5" x2="${cols + 1.5}" y1="${y}" y2="${y}" class="${cls}"/>`;
+      s += `<path d="${holes(def.pins, 0.16)}" class="cv-hole"/>`;
+      for (let c = 1; c <= cols; c += c === 1 ? 4 : 5) s += label(c + 1, 3.3, String(c), 0.5, "cv-bb-txt") + label(c + 1, 16.9, String(c), 0.5, "cv-bb-txt");
+      "abcde".split("").forEach((r, k) => { s += label(0.6, 4.2 + k, r, 0.5, "cv-bb-txt"); });
+      "fghij".split("").forEach((r, k) => { s += label(0.6, 11.2 + k, r, 0.5, "cv-bb-txt"); });
+      return s;
+    }
+    case "perfboard": {
+      const strips = !!def.groups?.length;
+      let s = body("cv-perf", 0.2);
+      if (strips) for (let r = 1; r < def.h; r++) s += `<rect x="0.55" y="${r - 0.38}" width="${def.w - 2.1}" height="0.76" class="cv-strip"/>`;
+      return s + `<path d="${pads(def.pins, 0.33)}" class="cv-pad"/><path d="${pads(def.pins, 0.13)}" class="cv-drill"/>`;
+    }
+    case "arduino-uno": {
+      let s = body("cv-uno", 0.8) + `<rect x="-1.4" y="2.5" width="4.6" height="4.6" rx="0.2" class="cv-metal"/><rect x="-0.9" y="13.6" width="5" height="3.6" rx="0.3" class="cv-jack"/>`;
+      s += `<rect x="11" y="9" width="13.8" height="3.6" rx="0.2" class="cv-ic"/>` + label(17.9, 11.2, "ATMEGA328P", 0.7, "cv-ic-txt");
+      s += `<rect x="7.5" y="0.5" width="10" height="1" class="cv-header"/><rect x="18.1" y="0.5" width="8" height="1" class="cv-header"/><rect x="9.1" y="19.5" width="8" height="1" class="cv-header"/><rect x="18.1" y="19.5" width="6" height="1" class="cv-header"/>`;
+      s += `<path d="${holes(def.pins, 0.18)}" class="cv-hole"/>` + def.pins.map((q) => label(q.x, q.y === 1 ? 2.3 : 19.1, q.label ?? q.id, 0.42, "cv-silk")).join("");
+      s += label(8, 6, "UNO", 1.6, "cv-silk cv-bold") + `<circle cx="13" cy="4.5" r="0.35" class="${"cv-smd-led"}" data-led="L"/>` + label(13, 3.6, "L", 0.45, "cv-silk");
+      return s;
+    }
+    case "esp32-devkitc": {
+      let s = body("cv-esp", 0.4) + `<rect x="5" y="2" width="15.2" height="7" rx="0.3" class="cv-metal"/>` + label(12.6, 5.9, "ESP32-WROOM-32", 0.9, "cv-ic-txt");
+      s += `<rect x="-0.9" y="4" width="2.4" height="3" rx="0.2" class="cv-metal"/><rect x="2" y="3" width="1.4" height="1.4" class="cv-btn-sq"/><rect x="2" y="6.6" width="1.4" height="1.4" class="cv-btn-sq"/>`;
+      s += label(4.2, 3.9, "EN", 0.45, "cv-silk") + label(4.2, 7.5, "BOOT", 0.45, "cv-silk");
+      s += `<rect x="0.5" y="0.5" width="19" height="1" class="cv-header"/><rect x="0.5" y="9.5" width="19" height="1" class="cv-header"/><path d="${holes(def.pins, 0.18)}" class="cv-hole"/>`;
+      return s + def.pins.map((q) => label(q.x, q.y === 1 ? 2.1 : 9.3, q.label ?? q.id, 0.4, "cv-silk")).join("");
+    }
+    case "fpga": {
+      let s = body("cv-fpga", 0.5) + `<rect x="2.5" y="4.5" width="20" height="2" class="cv-header"/><path d="${holes(def.pins, 0.18)}" class="cv-hole"/>`;
+      s += label(12.5, 1.9, def.name, 0.9, "cv-silk cv-bold") + label(12.5, 3.3, t("Your HDL design drives this header."), 0.55, "cv-silk");
+      def.pins.forEach((q, i) => { s += label(q.x, i % 2 ? 7.4 : 4.1, (q.label ?? "").replace("GPIO", ""), 0.38, "cv-silk"); });
+      return s;
+    }
+    case "led": {
+      const c = LED_RGB[p.color ?? "red"] ?? LED_RGB.red;
+      return `<line x1="0" y1="0.6" x2="0" y2="2" class="cv-lead"/><line x1="1" y1="0.6" x2="1" y2="2" class="cv-lead"/><path d="M-0.35 0.8V0a0.85 0.85 0 0 1 1.7 0v0.8z" fill="${c}" class="cv-led-body"/><path d="M-0.35 0.8V0a0.85 0.85 0 0 1 1.7 0v0.8z" fill="${c}" class="cv-led-glow"/>` + label(1.6, -0.6, p.label ?? "", 0.55, "cv-tag");
+    }
+    case "resistor": {
+      const b = bands(p.value ?? "330 Ω");
+      return `<line x1="0" y1="0" x2="4" y2="0" class="cv-lead"/><rect x="0.9" y="-0.42" width="2.2" height="0.84" rx="0.38" class="cv-res"/>` + b.map((col, i) => `<rect x="${1.25 + i * 0.42 + (i === 3 ? 0.2 : 0)}" y="-0.42" width="0.2" height="0.84" fill="${col}"/>`).join("") + label(2, -0.7, p.label || p.value || "", 0.5, "cv-tag");
+    }
+    case "button":
+      return `<rect x="-0.3" y="-0.3" width="2.6" height="2.6" rx="0.2" class="cv-btn-body"/><circle cx="1" cy="1" r="0.75" class="cv-btn-cap${inst.pressed ? " cv-on" : ""}"/>` + label(1, -0.6, p.label ?? "", 0.55, "cv-tag");
+    case "switch":
+      return `<rect x="-0.4" y="-0.4" width="2.8" height="1.1" rx="0.15" class="cv-btn-body"/><rect x="${inst.pos === 1 ? 1.25 : 0}" y="-0.25" width="0.75" height="0.8" rx="0.1" class="cv-slider"/>` + label(1, -0.7, p.label ?? "", 0.55, "cv-tag");
+    case "seg7": {
+      const S: Record<string, string> = { a: "M1 0.6h2l-.3.4h-1.4z", b: "M3.15 0.75v2.1l-.4.25v-1.95z", c: "M3.15 3.25v2.1l-.4-.35v-1.5z", d: "M1 5.4h2l-.3-.4h-1.4z", e: "M.85 3.25v2.1l.4-.35v-1.5z", f: "M.85 .75v2.1l.4.25v-1.95z", g: "M1.1 3h1.8l-.25.25h-1.3zM1.1 3h1.8l-.25-.25h-1.3z" };
+      const c = LED_RGB[p.color ?? "red"] ?? LED_RGB.red;
+      return `<rect x="-0.4" y="-0.3" width="4.8" height="6.6" rx="0.2" class="cv-seg-body"/><g transform="translate(0 0.1) scale(1.0)">${SEGMENTS.filter((s) => s !== "dp").map((s) => `<path d="${S[s]}" data-seg="${s}" fill="${c}" class="cv-seg"/>`).join("")}<circle cx="3.6" cy="5.3" r="0.22" data-seg="dp" fill="${c}" class="cv-seg"/></g>`;
+    }
+  }
+}
+
+interface PinHit { key: string; x: number; y: number; host: boolean; label: string }
+
+export class CircuitView {
+  readonly root: HTMLElement;
+  private readonly bench: Workbench;
+  doc: CircuitDoc;
+  private readonly fpga: PartDef;
+  private readonly extra: PartDef[];
+  private readonly svgEl: SVGSVGElement;
+  private readonly world: SVGGElement;
+  private readonly overlay: SVGGElement;
+  private tool: Tool = "select";
+  private placing: string | null = null;
+  private selected: string | null = null;
+  private wireFrom: PinHit | null = null;
+  private wireColor = COLORS[0];
+  private view = { x: 20, y: 20, k: 1.6 };
+  private nets: Nets | null = null;
+  private state: CircuitState | null = null;
+  private pins: PinHit[] = [];
+  private undo: string[] = [];
+  private sent: Record<string, number | null> = {};
+  private readonly storeKey: string;
+  private hoverNet: string | null = null;
+  private solderHold: { hole: PinHit; start: number; raf: number } | null = null;
+
+  constructor(root: HTMLElement, bench: Workbench) {
+    this.root = root;
+    this.bench = bench;
+    const def = bench.board.def;
+    const table = def.wiring?.tables["GPIO 2x20"] ?? [];
+    this.fpga = fpgaTemplate(def.name, Object.fromEntries(table.map((r) => [String(r[0]), String(r[1])])));
+    this.extra = [this.fpga];
+    this.storeKey = `circuit:${def.id}:${bench.project.name}`;
+    const saved = (() => { try { const raw = storage.get(this.storeKey); return raw ? JSON.parse(raw) : null; } catch { return null; } })();
+    const initial = saved ?? bench.project.circuit;
+    this.doc = initial ? readCircuit(initial, this.extra) : this.starter();
+    root.innerHTML = this.template();
+    this.svgEl = $(root, ".cv-canvas svg") as unknown as SVGSVGElement;
+    this.world = $(root, ".cv-world") as unknown as SVGGElement;
+    this.overlay = $(root, ".cv-overlay") as unknown as SVGGElement;
+    this.wire();
+    this.rebuild();
+    const pins = this.fpga.pins.map((q) => q.fpga).filter((q): q is string => !!q);
+    bench.host.send({ type: "watch", pins });
+    bench.externalTicks.push(() => this.tick());
+  }
+
+  private starter(): CircuitDoc {
+    const doc = emptyCircuit();
+    doc.parts.push({ id: "board1", type: "fpga-board", x: 0, y: 0 }, { id: "bb1", type: "breadboard-half", x: 0, y: 11 });
+    return doc;
+  }
+
+  private template(): string {
+    const lib = (["boards", "prototyping", "components"] as const).map((cat) => {
+      const items = [...(cat === "boards" ? [this.fpga] : []), ...CATALOG.filter((d) => d.category === cat)];
+      return `<div class="cv-cat"><h4>${t(cat === "boards" ? "Boards" : cat === "prototyping" ? "Prototyping" : "Parts")}</h4>${items.map((d) => `<button class="cv-item" data-place="${esc(d.type)}" draggable="true" title="${esc(d.name)}"><svg viewBox="${-0.7} ${-0.9} ${d.w + 0.4} ${d.h + 0.6}" aria-hidden="true">${drawPart(d, { id: "x", type: d.type, x: 0, y: 0 })}</svg><span>${esc(d.name)}</span></button>`).join("")}</div>`;
+    }).join("");
+    const tool = (id: Tool, ic: string, name: string, key: string) => `<button class="sb-btn sb-icon-only" data-tool="${id}" aria-pressed="${id === this.tool}" title="${t(name)} (${key})" aria-label="${t(name)}">${icon(ic)}</button>`;
+    return `<div class="cv">
+      <div class="cv-bar">
+        <div class="sb-seg">${tool("select", "M5 3l13 8-6 1.5L9 19z", "Select and move", "V")}${tool("wire", "M4 18c4 0 4-12 8-12s4 12 8 12M4 18h.01M20 18h.01", "Wire", "W")}${tool("solder", "M14 3l7 7-3 3-7-7zM11 6l-7 7v3h3l7-7M5 21h4", "Solder", "S")}${tool("delete", "trash", "Delete", "X")}</div>
+        <div class="cv-colors" title="${t("Wire colour")}">${COLORS.map((c, i) => `<button data-color="${c}" style="--c:${c}" aria-pressed="${i === 0}" aria-label="${t("Wire colour")} ${i + 1}"></button>`).join("")}</div>
+        <button class="sb-btn sb-icon-only" data-act="rotate" title="${t("Rotate")} (R)" aria-label="${t("Rotate")}">${icon("restart")}</button>
+        <button class="sb-btn sb-icon-only" data-act="undo" title="${t("Undo")} (Ctrl+Z)" aria-label="${t("Undo")}">${icon("M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3")}</button>
+        <button class="sb-btn sb-icon-only" data-act="fit" title="${t("Fit to view")}" aria-label="${t("Fit to view")}">${icon("maximize")}</button>
+        <button class="sb-btn sb-ghost sb-icon-only" data-act="clear" title="${t("Clear circuit")}" aria-label="${t("Clear circuit")}">${icon("close")}</button>
+        <span class="cv-status" data-status aria-live="polite"></span>
+      </div>
+      <div class="cv-body">
+        <aside class="cv-lib">${lib}</aside>
+        <div class="cv-canvas" tabindex="0"><svg xmlns="http://www.w3.org/2000/svg"><defs><radialGradient id="cv-solder" cx="35%" cy="30%"><stop offset="0" stop-color="#ffffff"/><stop offset=".45" stop-color="#c9ced6"/><stop offset="1" stop-color="#7b828d"/></radialGradient></defs><g class="cv-world"></g><g class="cv-overlay"></g></svg><div class="cv-hint" data-hint></div><div class="cv-tip" hidden></div></div>
+        <aside class="cv-props" data-props></aside>
+      </div></div>`;
+  }
+
+  private grid(e: { clientX: number; clientY: number }): [number, number] {
+    const r = this.svgEl.getBoundingClientRect();
+    return [(e.clientX - r.left - this.view.x) / this.view.k / G, (e.clientY - r.top - this.view.y) / this.view.k / G];
+  }
+
+  private def(p: PartInst): PartDef | undefined { return partDef(p.type, this.extra); }
+
+  private pinAt(x: number, y: number, preferHost = false): PinHit | null {
+    let best: PinHit | null = null, bd = 0.45;
+    for (const q of this.pins) {
+      const d = Math.hypot(q.x - x, q.y - y);
+      if (d < bd - 1e-6 || (best && Math.abs(d - bd) < 1e-6 && q.host === preferHost)) { best = q; bd = d; }
+    }
+    return best;
+  }
+
+  private snapshot() { this.undo.push(JSON.stringify(this.doc)); if (this.undo.length > 60) this.undo.shift(); }
+
+  private changed() { storage.set(this.storeKey, JSON.stringify(this.doc)); this.rebuild(); }
+
+  private rebuild() {
+    this.nets = buildNets(this.doc, this.extra);
+    this.pins = [];
+    for (const p of this.doc.parts) {
+      const d = this.def(p);
+      if (!d) continue;
+      const host = d.role === "breadboard" || d.role === "perfboard";
+      for (const pin of d.pins) { const [x, y] = pinWorld(d, p, pin); this.pins.push({ key: pinKey(p.id, pin.id), x, y, host, label: `${p.id} · ${pin.label ?? pin.id}` }); }
+    }
+    this.render();
+    this.simulate();
+  }
+
+  private render() {
+    const order = (p: PartInst) => { const r = this.def(p)?.role; return r === "breadboard" || r === "perfboard" ? 0 : r === "fpga" || r === "arduino-uno" || r === "esp32-devkitc" ? 1 : 2; };
+    let s = "";
+    for (const p of [...this.doc.parts].sort((a, b) => order(a) - order(b))) {
+      const d = this.def(p);
+      if (!d) continue;
+      s += `<g class="cv-part cv-r-${d.role}${p.id === this.selected ? " cv-sel" : ""}" data-part="${esc(p.id)}" transform="translate(${p.x * G} ${p.y * G}) scale(${G})"><g transform="${matrix(d, p.rot)}">${drawPart(d, p)}</g>`;
+      if (d.role !== "breadboard" && d.role !== "perfboard") s += d.pins.map((pin) => { const [x, y] = pinWorld(d, { ...p, x: 0, y: 0 }, pin); return `<circle cx="${x}" cy="${y}" r="0.17" class="cv-pin"/>`; }).join("");
+      s += "</g>";
+    }
+    for (const j of this.doc.joints) {
+      const a = this.pins.find((q) => q.key === j.at);
+      if (!a) continue;
+      if (j.quality === "bridge" && j.bridge) { const b = this.pins.find((q) => q.key === j.bridge); if (b) s += `<line x1="${a.x * G}" y1="${a.y * G}" x2="${b.x * G}" y2="${b.y * G}" class="cv-bridge" data-joint="${esc(j.at)}"/>`; }
+      s += `<circle cx="${a.x * G}" cy="${a.y * G}" r="${j.quality === "cold" ? 3.2 : 3.6}" class="cv-joint cv-${j.quality}" data-joint="${esc(j.at)}"><title>${t(j.quality === "good" ? "Good joint" : j.quality === "cold" ? "Cold joint: no contact" : "Solder bridge to the next pad")}</title></circle>`;
+    }
+    for (const hole of this.nets?.unsoldered ?? []) { const a = this.pins.find((q) => q.key === hole); if (a) s += `<circle cx="${a.x * G}" cy="${a.y * G}" r="4" class="cv-todo"/>`; }
+    for (const w of this.doc.wires) {
+      const a = this.pins.find((q) => q.key === w.a), b = this.pins.find((q) => q.key === w.b);
+      if (!a || !b) continue;
+      const [x1, y1, x2, y2] = [a.x * G, a.y * G, b.x * G, b.y * G], sag = Math.min(40, Math.hypot(x2 - x1, y2 - y1) * 0.15);
+      const d = `M${x1} ${y1}Q${(x1 + x2) / 2} ${(y1 + y2) / 2 + sag} ${x2} ${y2}`;
+      s += `<g class="cv-wire${w.id === this.selected ? " cv-sel" : ""}" data-wire="${esc(w.id)}"><path d="${d}" class="cv-wire-hit"/><path d="${d}" class="cv-wire-line" stroke="${esc(w.color ?? COLORS[0])}"/><circle cx="${x1}" cy="${y1}" r="1.8" fill="${esc(w.color ?? COLORS[0])}"/><circle cx="${x2}" cy="${y2}" r="1.8" fill="${esc(w.color ?? COLORS[0])}"/></g>`;
+    }
+    this.world.innerHTML = s;
+    this.applyView();
+    this.renderProps();
+  }
+
+  private applyView() { this.world.setAttribute("transform", `translate(${this.view.x} ${this.view.y}) scale(${this.view.k})`); this.overlay.setAttribute("transform", this.world.getAttribute("transform")!); }
+
+  fit() {
+    const box = this.svgEl.getBoundingClientRect();
+    if (!box.width || !this.doc.parts.length) return;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const p of this.doc.parts) { const d = this.def(p); if (!d) continue; const [w, hh] = sizeOf(d, p.rot); x0 = Math.min(x0, p.x - 1); y0 = Math.min(y0, p.y - 1); x1 = Math.max(x1, p.x + w); y1 = Math.max(y1, p.y + hh); }
+    const k = Math.min(box.width / ((x1 - x0) * G), box.height / ((y1 - y0) * G), 6);
+    this.view = { k, x: (box.width - (x1 - x0) * G * k) / 2 - x0 * G * k, y: (box.height - (y1 - y0) * G * k) / 2 - y0 * G * k };
+    this.applyView();
+  }
+
+  private drive(): Map<string, 0 | 1> {
+    const m = new Map<string, 0 | 1>(), f = this.bench.frame;
+    if (!f?.pins) return m;
+    for (const p of this.doc.parts) {
+      if (p.type !== "fpga-board") continue;
+      for (const pin of this.fpga.pins) { const v = pin.fpga ? f.pins[pin.fpga] : null; if (v === 0 || v === 1) m.set(pinKey(p.id, pin.id), v); }
+    }
+    return m;
+  }
+
+  private tick() { if (this.root.offsetParent || Object.keys(this.sent).length) this.simulate(); }
+
+  simulate() {
+    if (!this.nets) return;
+    const f = this.bench.frame;
+    const unpowered = new Set(f && !f.powered ? this.doc.parts.filter((p) => p.type === "fpga-board").map((p) => p.id) : []);
+    const st = evaluate(this.doc, this.nets, { drive: this.drive(), unpowered });
+    this.state = st;
+    const ext: Record<string, number | null> = {}, info = this.bench.info;
+    for (const p of this.doc.parts) {
+      if (p.type !== "fpga-board") continue;
+      for (const pin of this.fpga.pins) {
+        if (!pin.fpga || !info?.pins[pin.fpga]) continue;
+        const out = f?.pins?.[pin.fpga];
+        if (out === 0 || out === 1) continue;
+        const v = st.level(pinKey(p.id, pin.id));
+        if (ext[pin.fpga] === undefined || ext[pin.fpga] === null) ext[pin.fpga] = v;
+      }
+    }
+    for (const k in this.sent) if (!(k in ext)) ext[k] = null;
+    const diff: Record<string, number | null> = {};
+    for (const k in ext) if (this.sent[k] !== ext[k]) diff[k] = ext[k];
+    if (Object.keys(diff).length) { this.bench.host.send({ type: "external", levels: diff }); for (const k in diff) { if (diff[k] === null) delete this.sent[k]; else this.sent[k] = diff[k]; } }
+    this.world.querySelectorAll<SVGGElement>(".cv-r-led").forEach((g) => g.classList.toggle("cv-lit", !!st.leds.get(g.dataset.part!)));
+    this.world.querySelectorAll<SVGGElement>(".cv-r-seg7").forEach((g) => { const seg = st.segments.get(g.dataset.part!); g.querySelectorAll<SVGElement>("[data-seg]").forEach((e) => e.classList.toggle("cv-on", !!seg?.[e.dataset.seg!])); });
+    const uno = this.doc.parts.filter((p) => p.type === "arduino-uno-r3");
+    for (const p of uno) this.world.querySelector(`[data-part="${CSS.escape(p.id)}"] [data-led=L]`)?.classList.toggle("cv-on", st.level(pinKey(p.id, "D13")) === 1);
+    this.status(st);
+  }
+
+  private status(st: CircuitState) {
+    const msgs: string[] = [];
+    if (st.warnings.some((w) => w.startsWith("short:"))) msgs.push(t("Short circuit: supply and ground are joined."));
+    for (const w of st.warnings) if (w.startsWith("no-resistor:")) msgs.push(t("{part} has no current-limiting resistor.", { part: w.slice(12) }));
+    const todo = this.nets?.unsoldered.length ?? 0;
+    if (todo) msgs.push(`${todo} ${t("holes to solder")}`);
+    const bridges = this.doc.joints.filter((j) => j.quality === "bridge").length, cold = this.doc.joints.filter((j) => j.quality === "cold").length;
+    if (bridges) msgs.push(`${bridges} ${t("solder bridges")}`);
+    if (cold) msgs.push(`${cold} ${t("cold joints")}`);
+    const el = $(this.root, "[data-status]");
+    el.textContent = msgs.join(" · ");
+    el.classList.toggle("cv-warn", msgs.length > 0);
+    const hint = $(this.root, "[data-hint]");
+    hint.textContent = this.placing ? "" : t(this.tool === "wire" ? "Click a pin, then another pin, to run a wire. Esc cancels." : this.tool === "solder" ? "Hold on a hole to solder it. Release in the green zone; too short leaves a cold joint, too long bridges to the next pad." : this.tool === "delete" ? "Click a part, wire or joint to delete it." : "Drag parts to move them. R rotates, Delete removes. Click buttons and switches to use them.");
+  }
+
+  private renderProps() {
+    const el = $(this.root, "[data-props]");
+    const p = this.doc.parts.find((q) => q.id === this.selected);
+    const d = p && this.def(p);
+    if (!p || !d) { el.innerHTML = `<p class="sb-note">${t("Nothing selected. Pick a part from the library, then click the canvas to place it.")}</p>`; return; }
+    const approx = d.role === "arduino-uno" || d.role === "esp32-devkitc";
+    el.innerHTML = `<h4>${esc(d.name)}</h4><p class="sb-note"><code>${esc(p.id)}</code></p>
+      ${Object.entries(d.props ?? {}).map(([k, pd]) => `<label class="cv-prop">${t(pd.label)}${pd.kind === "select" ? `<select class="sb-select" data-prop="${esc(k)}">${pd.options!.map((o) => `<option${(p.props?.[k] ?? pd.default) === o ? " selected" : ""} value="${esc(o)}">${esc(t(o))}</option>`).join("")}</select>` : `<input class="sb-input" data-prop="${esc(k)}" maxlength="24" value="${esc(p.props?.[k] ?? pd.default)}">`}</label>`).join("")}
+      ${d.note ? `<p class="sb-note">${esc(d.note)}</p>` : ""}
+      ${approx ? `<p class="sb-note">${t("pin order from the official guide, positions approximate")}</p>` : ""}
+      ${d.source ? `<p><a class="sb-btn sb-ghost" href="${esc(d.source.url)}" target="_blank" rel="noopener noreferrer">${icon("external")}<span>${esc(d.source.label)}</span></a></p>` : ""}
+      <p class="sb-note">${t("Pins")}: ${d.pins.length}</p>`;
+    el.querySelectorAll<HTMLInputElement | HTMLSelectElement>("[data-prop]").forEach((inp) => {
+      inp.onchange = () => { this.snapshot(); (p.props ??= {})[inp.dataset.prop!] = inp.value.slice(0, 24); this.changed(); };
+    });
+  }
+
+  private setTool(tool: Tool) {
+    this.tool = tool; this.placing = null; this.wireFrom = null; this.overlay.innerHTML = "";
+    this.root.querySelectorAll<HTMLElement>("[data-tool]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tool === tool)));
+    this.root.querySelectorAll<HTMLElement>("[data-place]").forEach((b) => b.classList.remove("cv-active"));
+    $(this.root, ".cv-canvas").dataset.tool = tool;
+    if (this.state) this.status(this.state);
+  }
+
+  private place(type: string, gx: number, gy: number) {
+    const d = partDef(type, this.extra);
+    if (!d) return;
+    this.snapshot();
+    const id = nextId(this.doc, type === "fpga-board" ? "board" : d.role === "breadboard" ? "bb" : d.role === "perfboard" ? "pcb" : d.role === "resistor" ? "R" : d.role === "led" ? "D" : d.role === "button" ? "SW" : d.role === "switch" ? "S" : d.role === "seg7" ? "HEX" : "U");
+    const props: Record<string, string> = {};
+    for (const [k, pd] of Object.entries(d.props ?? {})) props[k] = pd.default;
+    const big = d.role === "breadboard" || d.role === "perfboard" || d.category === "boards";
+    this.doc.parts.push({ id, type, x: Math.round(gx - (big ? d.w / 2 : 0)), y: Math.round(gy - (big ? d.h / 2 : 0)), props });
+    this.selected = id;
+    this.changed();
+  }
+
+  private remove(target: Element | null) {
+    const part = target?.closest<SVGElement>("[data-part]")?.dataset.part, wire = target?.closest<SVGElement>("[data-wire]")?.dataset.wire, joint = target?.closest<SVGElement>("[data-joint]")?.dataset.joint;
+    if (!part && !wire && !joint) return;
+    this.snapshot();
+    if (joint) this.doc.joints = this.doc.joints.filter((j) => j.at !== joint);
+    else if (wire) this.doc.wires = this.doc.wires.filter((w) => w.id !== wire);
+    else if (part) {
+      this.doc.parts = this.doc.parts.filter((p) => p.id !== part);
+      const keep = (k: string) => splitKey(k)[0] !== part;
+      this.doc.wires = this.doc.wires.filter((w) => keep(w.a) && keep(w.b));
+      this.doc.joints = this.doc.joints.filter((j) => keep(j.at) && (!j.bridge || keep(j.bridge)));
+      if (this.selected === part) this.selected = null;
+    }
+    this.changed();
+  }
+
+  private rotateSelected() {
+    const p = this.doc.parts.find((q) => q.id === this.selected);
+    if (!p) return;
+    this.snapshot();
+    p.rot = (((p.rot ?? 0) + 90) % 360) as Rot;
+    this.changed();
+  }
+
+  private solderStart(hole: PinHit) {
+    const start = performance.now();
+    const draw = () => {
+      const tt = (performance.now() - start) / 1000, r = 7, c = 2 * Math.PI * r, frac = Math.min(1, tt / 2.4);
+      const cx = hole.x * G, cy = hole.y * G;
+      this.overlay.innerHTML = `<circle cx="${cx}" cy="${cy}" r="${r}" class="cv-ring-bg"/><circle cx="${cx}" cy="${cy}" r="${r}" class="cv-ring-zone" stroke-dasharray="${c * (1.1 / 2.4)} ${c}" stroke-dashoffset="${-c * (0.5 / 2.4)}" transform="rotate(-90 ${cx} ${cy})"/><circle cx="${cx}" cy="${cy}" r="${r}" class="cv-ring ${tt < 0.5 ? "cold" : tt < 1.6 ? "good" : "bridge"}" stroke-dasharray="${c * frac} ${c}" transform="rotate(-90 ${cx} ${cy})"/><circle cx="${cx}" cy="${cy}" r="${Math.min(3.6, tt * 3)}" class="cv-molten"/>`;
+      if (this.solderHold) this.solderHold.raf = requestAnimationFrame(draw);
+    };
+    this.solderHold = { hole, start, raf: requestAnimationFrame(draw) };
+  }
+
+  private solderEnd() {
+    const s = this.solderHold;
+    if (!s) return;
+    cancelAnimationFrame(s.raf);
+    this.solderHold = null;
+    this.overlay.innerHTML = "";
+    const tt = (performance.now() - s.start) / 1000;
+    const quality: JointQuality = tt < 0.5 ? "cold" : tt < 1.6 ? "good" : "bridge";
+    this.snapshot();
+    this.doc.joints = this.doc.joints.filter((j) => j.at !== s.hole.key);
+    let bridge: string | undefined;
+    if (quality === "bridge") {
+      const [part] = splitKey(s.hole.key);
+      const near = this.pins.filter((q) => q.host && q.key !== s.hole.key && splitKey(q.key)[0] === part && Math.hypot(q.x - s.hole.x, q.y - s.hole.y) < 1.01);
+      const occupied = new Set([...(this.nets?.seated.values() ?? []), ...this.doc.joints.map((j) => j.at)]);
+      bridge = (near.find((q) => occupied.has(q.key)) ?? near[0])?.key;
+    }
+    this.doc.joints.push({ at: s.hole.key, quality: bridge || quality !== "bridge" ? quality : "good", ...(bridge ? { bridge } : {}) });
+    this.changed();
+  }
+
+  private showTip(e: PointerEvent, text: string | null) {
+    const tip = $(this.root, ".cv-tip");
+    if (!text) { tip.hidden = true; return; }
+    const r = $(this.root, ".cv-canvas").getBoundingClientRect();
+    tip.hidden = false; tip.textContent = text;
+    tip.style.left = `${e.clientX - r.left + 12}px`; tip.style.top = `${e.clientY - r.top + 12}px`;
+  }
+
+  private highlightNet(key: string | null) {
+    const net = key && this.nets ? this.nets.net(key) : null;
+    if (net === this.hoverNet) return;
+    this.hoverNet = net;
+    if (!net || !this.nets) { this.overlay.querySelectorAll(".cv-netdot").forEach((e) => e.remove()); return; }
+    const same = this.pins.filter((q) => this.nets!.net(q.key) === net);
+    this.overlay.querySelectorAll(".cv-netdot").forEach((e) => e.remove());
+    const lv = this.state?.level(key!);
+    for (const q of same.slice(0, 400)) svg("circle", { cx: q.x * G, cy: q.y * G, r: 2.6, class: `cv-netdot ${lv === 1 ? "hi" : lv === 0 ? "lo" : ""}` }, this.overlay);
+  }
+
+  private wire() {
+    const canvas = $(this.root, ".cv-canvas");
+    canvas.dataset.tool = this.tool;
+    this.root.querySelectorAll<HTMLElement>("[data-tool]").forEach((b) => { b.onclick = () => this.setTool(b.dataset.tool as Tool); });
+    this.root.querySelectorAll<HTMLElement>("[data-color]").forEach((b) => { b.onclick = () => { this.wireColor = b.dataset.color!; this.root.querySelectorAll("[data-color]").forEach((o) => o.setAttribute("aria-pressed", String(o === b))); const w = this.doc.wires.find((q) => q.id === this.selected); if (w) { this.snapshot(); w.color = this.wireColor; this.changed(); } }; });
+    $(this.root, "[data-act=rotate]").onclick = () => this.rotateSelected();
+    $(this.root, "[data-act=undo]").onclick = () => this.undoLast();
+    $(this.root, "[data-act=fit]").onclick = () => { this.userView = false; this.fit(); };
+    $(this.root, "[data-act=clear]").onclick = () => { if (!confirm(t("Remove the whole circuit?"))) return; this.snapshot(); this.doc = emptyCircuit(); this.selected = null; this.changed(); };
+    this.root.querySelectorAll<HTMLElement>("[data-place]").forEach((b) => {
+      b.onclick = () => { const on = this.placing !== b.dataset.place; this.setTool("select"); this.placing = on ? b.dataset.place! : null; b.classList.toggle("cv-active", on); };
+      b.addEventListener("dragstart", (e) => { e.dataTransfer?.setData("text/x-siliconbench-part", b.dataset.place!); });
+    });
+    canvas.addEventListener("dragover", (e) => { if (e.dataTransfer?.types.includes("text/x-siliconbench-part")) e.preventDefault(); });
+    canvas.addEventListener("drop", (e) => { const type = e.dataTransfer?.getData("text/x-siliconbench-part"); if (!type) return; e.preventDefault(); const [gx, gy] = this.grid(e); this.place(type, gx, gy); });
+
+    const pointers = new Map<number, [number, number]>();
+    let drag: { id: string; dx: number; dy: number; moved: boolean; snap: string } | null = null, pan: { x: number; y: number; vx: number; vy: number } | null = null, pinch: { d: number; k: number } | null = null;
+    canvas.addEventListener("pointerdown", (e) => {
+      canvas.focus({ preventScroll: true });
+      pointers.set(e.pointerId, [e.clientX, e.clientY]);
+      if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), k: this.view.k }; drag = null; pan = null; return; }
+      const [gx, gy] = this.grid(e);
+      const target = e.target as Element;
+      if (this.placing) { this.place(this.placing, gx, gy); this.placing = null; this.root.querySelectorAll(".cv-active").forEach((x) => x.classList.remove("cv-active")); return; }
+      if (this.tool === "delete") { this.remove(target); return; }
+      if (this.tool === "wire") {
+        const pin = this.pinAt(gx, gy);
+        if (!pin) { this.wireFrom = null; this.overlay.innerHTML = ""; return; }
+        if (!this.wireFrom) { this.wireFrom = pin; return; }
+        if (pin.key !== this.wireFrom.key) { this.snapshot(); const id = nextId(this.doc, "w"); this.doc.wires.push({ id, a: this.wireFrom.key, b: pin.key, color: this.wireColor }); this.changed(); }
+        this.wireFrom = null; this.overlay.innerHTML = "";
+        return;
+      }
+      if (this.tool === "solder") {
+        const hole = this.pinAt(gx, gy, true);
+        if (hole?.host && this.def(this.doc.parts.find((p) => p.id === splitKey(hole.key)[0])!)?.solder) { canvas.setPointerCapture(e.pointerId); this.solderStart(hole); }
+        return;
+      }
+      const partEl = target.closest<SVGElement>("[data-part]"), wireEl = target.closest<SVGElement>("[data-wire]");
+      if (partEl) {
+        const p = this.doc.parts.find((q) => q.id === partEl.dataset.part)!;
+        this.selected = p.id;
+        drag = { id: p.id, dx: gx - p.x, dy: gy - p.y, moved: false, snap: JSON.stringify(this.doc) };
+        canvas.setPointerCapture(e.pointerId);
+        const role = this.def(p)?.role;
+        if (role === "button") { p.pressed = true; this.rebuild(); }
+        else { this.render(); this.simulate(); }
+        return;
+      }
+      this.selected = wireEl?.dataset.wire ?? null;
+      this.render(); this.simulate();
+      pan = { x: e.clientX, y: e.clientY, vx: this.view.x, vy: this.view.y };
+      canvas.setPointerCapture(e.pointerId);
+    });
+    canvas.addEventListener("pointermove", (e) => {
+      if (pointers.has(e.pointerId)) pointers.set(e.pointerId, [e.clientX, e.clientY]);
+      if (pinch && pointers.size === 2) { const [a, b] = [...pointers.values()]; this.zoomAt((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (pinch.k * Math.hypot(a[0] - b[0], a[1] - b[1])) / pinch.d / this.view.k); return; }
+      const [gx, gy] = this.grid(e);
+      if (drag) {
+        const p = this.doc.parts.find((q) => q.id === drag!.id)!;
+        const nx = Math.round(gx - drag.dx), ny = Math.round(gy - drag.dy);
+        if (nx !== p.x || ny !== p.y) { if (this.def(p)?.role === "button" && p.pressed) p.pressed = false; p.x = nx; p.y = ny; drag.moved = true; this.rebuild(); }
+        return;
+      }
+      if (pan) { this.userView = true; this.view.x = pan.vx + e.clientX - pan.x; this.view.y = pan.vy + e.clientY - pan.y; this.applyView(); return; }
+      if (this.solderHold) return;
+      const pin = this.pinAt(gx, gy, this.tool === "solder");
+      this.showTip(e, pin ? pin.label : null);
+      this.highlightNet(pin?.key ?? null);
+      if (this.tool === "wire" && this.wireFrom) {
+        this.overlay.querySelectorAll(".cv-rubber").forEach((x) => x.remove());
+        svg("line", { x1: this.wireFrom.x * G, y1: this.wireFrom.y * G, x2: (pin?.x ?? gx) * G, y2: (pin?.y ?? gy) * G, class: "cv-rubber", stroke: this.wireColor }, this.overlay);
+      }
+    });
+    const up = (e: PointerEvent) => {
+      pointers.delete(e.pointerId);
+      if (pointers.size < 2) pinch = null;
+      if (this.solderHold) { this.solderEnd(); return; }
+      if (drag) {
+        const p = this.doc.parts.find((q) => q.id === drag!.id);
+        const role = p && this.def(p)?.role;
+        if (p && role === "button") { p.pressed = false; }
+        if (p && role === "switch" && !drag.moved) { p.pos = p.pos === 1 ? 0 : 1; }
+        if (drag.moved || role === "switch") { this.undo.push(drag.snap); storage.set(this.storeKey, JSON.stringify(this.doc)); }
+        drag = null;
+        this.rebuild();
+      }
+      pan = null;
+    };
+    canvas.addEventListener("pointerup", up);
+    canvas.addEventListener("pointercancel", up);
+    canvas.addEventListener("pointerleave", () => { $(this.root, ".cv-tip").hidden = true; this.highlightNet(null); });
+    canvas.addEventListener("wheel", (e) => { e.preventDefault(); this.zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
+    canvas.addEventListener("keydown", (e) => {
+      const k = e.key.toLowerCase();
+      e.stopPropagation();
+      if ((e.ctrlKey || e.metaKey) && k === "z") { e.preventDefault(); this.undoLast(); return; }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (k === "escape") { this.setTool(this.tool); this.selected = null; this.render(); this.simulate(); }
+      else if (k === "r") this.rotateSelected();
+      else if (k === "delete" || k === "backspace") { const sel = this.selected && this.world.querySelector(`[data-part="${CSS.escape(this.selected)}"], [data-wire="${CSS.escape(this.selected)}"]`); if (sel) this.remove(sel); }
+      else if (k === "v") this.setTool("select");
+      else if (k === "w") this.setTool("wire");
+      else if (k === "s") this.setTool("solder");
+      else if (k === "x") this.setTool("delete");
+      else return;
+      e.preventDefault();
+    });
+    new ResizeObserver(() => { if (!this.userView && this.svgEl.getBoundingClientRect().width) { this.fitted = true; this.fit(); } }).observe(canvas);
+  }
+
+  private fitted = false;
+  private userView = false;
+
+  private zoomAt(cx: number, cy: number, f: number) {
+    const r = this.svgEl.getBoundingClientRect();
+    this.userView = true;
+    const k = Math.min(8, Math.max(0.25, this.view.k * f)), q = k / this.view.k;
+    const px = cx - r.left, py = cy - r.top;
+    this.view = { k, x: px - (px - this.view.x) * q, y: py - (py - this.view.y) * q };
+    this.applyView();
+  }
+
+  private undoLast() {
+    const s = this.undo.pop();
+    if (!s) return;
+    this.doc = readCircuit(JSON.parse(s), this.extra);
+    this.changed();
+  }
+
+  /** Replaces the circuit (for example from an opened project file). */
+  load(raw: unknown) { this.snapshot(); this.doc = readCircuit(raw, this.extra); this.selected = null; this.changed(); this.fit(); }
+
+  shown() { if (!this.fitted) { this.fitted = true; requestAnimationFrame(() => this.fit()); } this.simulate(); }
+
+  dispose() { if (Object.keys(this.sent).length) this.bench.host.send({ type: "external", levels: Object.fromEntries(Object.keys(this.sent).map((k) => [k, null])) }); }
+}
+
+export const circuitHolder = (): HTMLElement => h("div", { class: "cv-host" });

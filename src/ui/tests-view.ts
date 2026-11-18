@@ -7,6 +7,7 @@ import type { Workbench } from "./workbench.ts";
 
 export class TestsView {
   private suites: TestSuite[];
+  get tests(): TestSuite[] { return structuredClone(this.suites); }
   private runner: TestRunner | null = null;
   private realTime = true;
 

@@ -18,6 +18,8 @@ export interface ProjectPackage {
   roleLabel?: string;
   docs?: DocPage[];
   tests?: TestSuite[];
+  /** Circuit builder document (parts, wires and solder joints), validated when loaded. */
+  circuit?: unknown;
 }
 
 const rate = (v: unknown) => { const n = Number(v); return Number.isFinite(n) && n > 0 && n <= 1e9 ? n : 1000; };

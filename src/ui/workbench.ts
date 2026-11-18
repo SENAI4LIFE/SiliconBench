@@ -4,6 +4,7 @@ import type { ProjectPackage } from "../core/project.ts";
 import type { EngineInfo, Frame } from "../engine/engine.ts";
 import { createHost, type EngineHost } from "../engine/host.ts";
 import { BoardView, type Touch } from "./board-view.ts";
+import { CircuitView } from "./circuit-view.ts";
 import { $, download, esc, h, storage, svg } from "./dom.ts";
 import { t } from "./i18n.ts";
 import { icon, type IconName } from "./icons.ts";
@@ -13,9 +14,9 @@ import { TestsView } from "./tests-view.ts";
 import { loadThree, View3D, type BoardPoint } from "./view3d.ts";
 import { boardDiagram, componentDiagram, connectionsOf, groupTable } from "./wiring.ts";
 
-export type ViewId = "top" | "bottom" | "3d" | "wiring" | "components" | "electronics" | "analyser" | "layers" | "notes" | "tests";
+export type ViewId = "top" | "bottom" | "3d" | "wiring" | "components" | "electronics" | "analyser" | "layers" | "notes" | "tests" | "circuit";
 const VIEWS: [ViewId, string, IconName][] = [
-  ["top", "Top", "front"], ["bottom", "Bottom", "back"], ["3d", "3D", "cube"], ["wiring", "Wiring", "wiring"],
+  ["top", "Top", "front"], ["bottom", "Bottom", "back"], ["3d", "3D", "cube"], ["wiring", "Wiring", "wiring"], ["circuit", "Circuit", "breadboard"],
   ["components", "Components", "list"], ["electronics", "Electronics", "chip"], ["analyser", "Logic analyser", "wave"], ["layers", "Layers", "layers"], ["tests", "Tests", "check"], ["notes", "Docs", "doc"]
 ];
 type Tree = number | ["row" | "col", Tree, Tree];
@@ -53,6 +54,7 @@ export class Workbench {
   private frozen = false;
   notebook: Notebook | null = null;
   testsView: TestsView | null = null;
+  circuit: CircuitView | null = null;
   readonly litState: Record<string, boolean> = {};
   readonly externalTicks: (() => void)[] = [];
   private frozenAt = 0;
@@ -122,6 +124,9 @@ export class Workbench {
         <button class="sb-btn" data-act="power" aria-pressed="true" title="${t("Power")}">${icon("power")}<span>${t("Power")}</span></button>
       </div>
       <div class="sb-group">
+        <button class="sb-btn" data-act="save-project" title="${t("Save project")} (.sbproj)">${icon("download")}<span>${t("Save project")}</span></button>
+      </div>
+      <div class="sb-group">
         <label class="sb-field">${t("Speed")}<select class="sb-select" data-act="speed" data-acao="velocidade"><option value="0.25">0.25×</option><option value="1" selected>1×</option><option value="4">4×</option><option value="10">10×</option></select></label>
       </div>
       <div class="sb-group">
@@ -160,6 +165,7 @@ export class Workbench {
         <canvas class="sb-waves"></canvas>
         <div class="sb-scroll"><table class="sb-table"><thead><tr><th>${t("Port")}</th><th>${t("Dir.")}</th><th>${t("Width")}</th><th>${t("Value")}</th><th>${t("Transitions")}</th></tr></thead><tbody data-an="table"></tbody></table></div>
       </div>
+      <div class="sb-view" data-v="circuit"><div data-circuit class="cv-host"></div></div>
       <div class="sb-view sb-scroll" data-v="tests"><div data-tests></div></div>
       <div class="sb-view sb-scroll" data-v="notes"><div data-notes></div></div>
       <div class="sb-view sb-scroll" data-v="layers"><div class="sb-layers">
@@ -185,6 +191,7 @@ export class Workbench {
     for (const x of this.ports()) this.history[x.name] = [[0, "0"]];
     this.notebook = new Notebook($(this.root, "[data-notes]"), this.project.name, this.project.docs, () => this, true);
     this.testsView = new TestsView($(this.root, "[data-tests]"), this);
+    this.circuit = new CircuitView($(this.root, "[data-circuit]"), this);
     this.buildNets();
     this.buildLibrary($(this.root, "[data-field=library]"));
     this.mount();
@@ -308,6 +315,7 @@ export class Workbench {
     $(r, "[data-act=run]").onclick = () => { this.fire(); this.host.send({ type: "running", value: !(this.frame?.running ?? true) }); };
     $(r, "[data-act=reset]").onclick = () => { this.fire(); this.powerCycle(); };
     $(r, "[data-act=power]").onclick = () => { this.fire(); this.host.send({ type: "power", value: !(this.frame?.powered ?? true) }); };
+    $(r, "[data-act=save-project]").onclick = () => this.saveProject();
     $<HTMLSelectElement>(r, "[data-act=speed]").onchange = (e) => this.host.send({ type: "speed", value: Number((e.target as HTMLSelectElement).value) });
     const zoom = $(r, "[data-act=zoom]");
     zoom.onclick = () => { this.magnifier = !this.magnifier; zoom.setAttribute("aria-pressed", String(this.magnifier)); for (const v of [this.front, this.back]) v?.svg.classList.toggle("sb-zoom", this.magnifier); if (!this.magnifier) $(r, ".sb-loupe").hidden = true; };
@@ -512,6 +520,7 @@ export class Workbench {
     if (id === "3d") { if (on) this.ensure3d(); else this.view3d?.show(false); }
     if (id === "wiring" && on) this.drawWiring();
     if (id === "notes" && on) this.notebook?.refresh();
+    if (id === "circuit" && on) this.circuit?.shown();
     if (id === "analyser") { this.host.send({ type: "trace", value: on }); if (on) { this.clearHistory(); this.lastWaves = 0; } }
   }
 
@@ -823,10 +832,21 @@ export class Workbench {
     else this.host.send({ type: "frame" });
   }
 
+  /** The project with the current docs, tests and circuit, ready to save as a .sbproj file. */
+  projectFile(): ProjectPackage {
+    return { ...this.project, ...(this.notebook ? { docs: this.notebook.docs } : {}), ...(this.testsView ? { tests: this.testsView.tests } : {}), ...(this.circuit ? { circuit: this.circuit.doc } : {}) };
+  }
+
+  saveProject() {
+    const name = (this.project.name || "project").replace(/[^\w.-]+/g, "_").slice(0, 60);
+    download(`${name}.sbproj`, JSON.stringify(this.projectFile(), null, 1), "application/json");
+  }
+
   dispose() {
     this.disposer.abort();
     this.stopRecording();
     this.cancels.forEach((c) => c("The project was closed"));
+    this.circuit?.dispose();
     this.host.close();
     this.mini?.close();
     this.view3d?.dispose();
