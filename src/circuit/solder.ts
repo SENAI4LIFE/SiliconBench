@@ -1,0 +1,50 @@
+import type { JointQuality } from "./model.ts";
+
+/** Solder alloys with their melting ranges (°C). */
+export const ALLOYS = {
+  "Sn63Pb37": { name: "Sn63/Pb37 (leaded, eutectic)", solidus: 183, liquidus: 183 },
+  "Sn60Pb40": { name: "Sn60/Pb40 (leaded)", solidus: 183, liquidus: 190 },
+  "SAC305": { name: "SAC305 (lead-free)", solidus: 217, liquidus: 220 }
+} as const;
+export type Alloy = keyof typeof ALLOYS;
+
+export const AMBIENT = 25;
+/** Thermal time constant of a through-hole pad and lead heated by the iron tip (s). */
+export const TAU = 1.0;
+/** The joint must pass the liquidus by this margin for the solder to wet the pad and lead. */
+export const WETTING_MARGIN = 40;
+/** After this many seconds above the liquidus the flux is spent and the excess solder spreads to the next pad. */
+export const MAX_MOLTEN = 2.5;
+
+export interface SolderState { t: number; temp: number; neighbour: number; molten: boolean; wetted: boolean; moltenFor: number; quality: JointQuality }
+
+const heat = (tip: number, t: number, tau: number) => AMBIENT + (tip - AMBIENT) * (1 - Math.exp(-t / tau));
+
+/** Time (s) at which a pad heated by the tip reaches the given temperature, or Infinity. */
+export function timeTo(target: number, tip: number, tau = TAU): number {
+  if (target <= AMBIENT) return 0;
+  if (target >= tip) return Infinity;
+  return -tau * Math.log(1 - (target - AMBIENT) / (tip - AMBIENT));
+}
+
+/** Joint and neighbouring-pad temperatures after holding the iron for t seconds. */
+export function solderAt(t: number, tip: number, alloy: Alloy): SolderState {
+  const a = ALLOYS[alloy];
+  const temp = heat(tip, t, TAU), neighbour = heat(AMBIENT + (tip - AMBIENT) * 0.45, t, TAU * 2.2);
+  const molten = temp >= a.liquidus, wetted = temp >= a.liquidus + WETTING_MARGIN;
+  const moltenFor = Math.max(0, t - timeTo(a.liquidus, tip));
+  const quality: JointQuality = !wetted ? "cold" : moltenFor > MAX_MOLTEN ? "bridge" : "good";
+  return { t, temp, neighbour, molten, wetted, moltenFor, quality };
+}
+
+/** Heat-map colour for a temperature, as a thermal camera shows it. */
+export function heatColor(temp: number): string {
+  // Thermal-camera ("ironbow") palette.
+  const stops: [number, [number, number, number]][] = [[25, [20, 24, 82]], [90, [110, 30, 140]], [183, [200, 40, 70]], [250, [240, 110, 20]], [330, [250, 200, 40]], [420, [255, 250, 220]]];
+  if (temp <= stops[0][0]) return `rgb(${stops[0][1].join(",")})`;
+  for (let i = 1; i < stops.length; i++) {
+    const [t1, c1] = stops[i], [t0, c0] = stops[i - 1];
+    if (temp <= t1) { const k = (temp - t0) / (t1 - t0); return `rgb(${c0.map((v, j) => Math.round(v + (c1[j] - v) * k)).join(",")})`; }
+  }
+  return `rgb(${stops[stops.length - 1][1].join(",")})`;
+}

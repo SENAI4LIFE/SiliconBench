@@ -508,3 +508,23 @@ body.sb-capturing .sb-pane { border-radius: 0; }
 .cv-mcu { display: grid; gap: 8px; margin-top: 8px; }
 .cv-mcu .sb-btn { justify-self: start; }
 .cv-serial { min-height: 60px; max-height: 160px; margin: 0; padding: 6px; overflow: auto; font: var(--sb-text-xs)/1.4 var(--sb-mono); white-space: pre-wrap; word-break: break-all; color: var(--sb-text); background: var(--sb-code); border: 1px solid var(--sb-border); border-radius: var(--sb-radius-s); }
+.cv-solder-set { display: flex; gap: 8px; }
+.cv-solder-set[hidden], .cv-colors[hidden] { display: none; }
+.cv-heat { pointer-events: none; }
+.cv-molten.cv-wet { filter: drop-shadow(0 0 1px #fff); }
+.cv-flow { opacity: .85; }
+.cv-iron { fill: #6b7280; stroke: #374151; stroke-width: .6; pointer-events: none; }
+.cv-iron-tip { pointer-events: none; }
+.cv-thermo { position: absolute; width: 180px; padding: 6px 8px; font-size: var(--sb-text-xs); color: #e6ebf2; background: rgba(15, 23, 34, .9); border: 1px solid rgba(255, 255, 255, .15); border-radius: var(--sb-radius-s); pointer-events: none; box-shadow: var(--sb-shadow-2); }
+.cv-thermo[hidden] { display: none; }
+.cv-thermo-row { display: flex; justify-content: space-between; align-items: baseline; }
+.cv-thermo-row b { font: 700 18px/1.1 var(--sb-mono); }
+.cv-thermo-q { font-weight: 650; }
+.cv-thermo-q.cold { color: #cbd5e1; }
+.cv-thermo-q.good { color: #4ade80; }
+.cv-thermo-q.bridge { color: #f87171; }
+.cv-thermo-bar { position: relative; height: 6px; margin: 5px 0 4px; background: rgba(255, 255, 255, .14); border-radius: 3px; }
+.cv-thermo-bar i { position: absolute; inset: 0 auto 0 0; border-radius: 3px; }
+.cv-thermo-bar u { position: absolute; top: -2px; bottom: -2px; width: 2px; background: #fbbf24; }
+.cv-thermo-bar u.good { background: #4ade80; }
+.cv-thermo small { color: #93a0b3; }

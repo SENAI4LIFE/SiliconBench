@@ -2,6 +2,7 @@ import { CATALOG, fpgaTemplate, partDef, type PartDef, type PinDef } from "../ci
 import { emptyCircuit, nextId, pinKey, pinWorld, readCircuit, sizeOf, splitKey, type CircuitDoc, type JointQuality, type PartInst, type Rot } from "../circuit/model.ts";
 import { buildNets, type Nets } from "../circuit/nets.ts";
 import { evaluate, SEGMENTS, type CircuitState } from "../circuit/sim.ts";
+import { ALLOYS, AMBIENT, heatColor, MAX_MOLTEN, solderAt, WETTING_MARGIN, type Alloy } from "../circuit/solder.ts";
 import { AvrUno, UNO_PINS } from "../mcu/avr.ts";
 import { Esp32Link } from "../mcu/esp32-link.ts";
 import { $, esc, h, storage, svg } from "./dom.ts";
@@ -17,7 +18,8 @@ addTranslations("pt", {
   "holes to solder": "furos para soldar", "solder bridges": "pontes de solda", "cold joints": "soldas frias", "Short circuit: supply and ground are joined.": "Curto-circuito: alimentação e terra estão ligados.",
   "{part} has no current-limiting resistor.": "{part} está sem resistor limitador de corrente.",
   "Click a pin, then another pin, to run a wire. Esc cancels.": "Clique num pino e depois noutro para passar um fio. Esc cancela.",
-  "Hold on a hole to solder it. Release in the green zone; too short leaves a cold joint, too long bridges to the next pad.": "Segure sobre um furo para soldar. Solte na zona verde; pouco tempo deixa uma solda fria, tempo demais faz uma ponte com o furo vizinho.",
+  "Hold the iron on a hole and watch the joint temperature. Release once the solder has wetted (past the green mark); releasing earlier leaves a cold joint, and staying molten too long bridges to the next pad.": "Segure o ferro sobre um furo e acompanhe a temperatura da junta. Solte depois que a solda molhar (após a marca verde); soltar antes deixa uma solda fria, e manter a solda derretida por muito tempo faz uma ponte com o furo vizinho.",
+  "Iron": "Ferro", "heating": "aquecendo", "melting": "derretendo", "wetted": "molhou", "too long": "tempo demais", "peak": "pico", "melts at {t} °C · tip {tip} °C": "funde a {t} °C · ponta {tip} °C",
   "Click a part, wire or joint to delete it.": "Clique num componente, fio ou solda para apagar.",
   "Drag parts to move them. R rotates, Delete removes. Click buttons and switches to use them.": "Arraste para mover. R gira, Delete apaga. Clique em botões e chaves para usá-los.",
   "Good joint": "Solda boa", "Cold joint: no contact": "Solda fria: sem contato", "Solder bridge to the next pad": "Ponte de solda com o furo vizinho",
@@ -141,6 +143,8 @@ export class CircuitView {
   private solderHold: { hole: PinHit; start: number; raf: number } | null = null;
   private readonly mcus = new Map<string, { hex: string; uno: AvrUno | null; error?: string }>();
   private raf = 0;
+  private alloy: Alloy = (Object.hasOwn(ALLOYS, storage.get("solder-alloy") ?? "") ? storage.get("solder-alloy") : "Sn63Pb37") as Alloy;
+  private tipTemp = [300, 330, 350, 370, 400].includes(Number(storage.get("solder-tip"))) ? Number(storage.get("solder-tip")) : 350;
   private turn = 0;
   private readonly source: string;
   private readonly esp = new Map<string, Esp32Link>();
@@ -184,6 +188,7 @@ export class CircuitView {
     return `<div class="cv">
       <div class="cv-bar">
         <div class="sb-seg">${tool("select", "M5 3l13 8-6 1.5L9 19z", "Select and move", "V")}${tool("wire", "M4 18c4 0 4-12 8-12s4 12 8 12M4 18h.01M20 18h.01", "Wire", "W")}${tool("solder", "M14 3l7 7-3 3-7-7zM11 6l-7 7v3h3l7-7M5 21h4", "Solder", "S")}${tool("delete", "trash", "Delete", "X")}</div>
+        <div class="cv-solder-set" data-solder-set hidden><label class="sb-field">${t("Solder")}<select class="sb-select" data-alloy>${Object.entries(ALLOYS).map(([k, a]) => `<option value="${k}"${k === this.alloy ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label><label class="sb-field">${t("Iron")}<select class="sb-select" data-tip>${[300, 330, 350, 370, 400].map((v) => `<option value="${v}"${v === this.tipTemp ? " selected" : ""}>${v} °C</option>`).join("")}</select></label></div>
         <div class="cv-colors" title="${t("Wire colour")}">${COLORS.map((c, i) => `<button data-color="${c}" style="--c:${c}" aria-pressed="${i === 0}" aria-label="${t("Wire colour")} ${i + 1}"></button>`).join("")}</div>
         <button class="sb-btn sb-icon-only" data-act="rotate" title="${t("Rotate")} (R)" aria-label="${t("Rotate")}">${icon("restart")}</button>
         <button class="sb-btn sb-icon-only" data-act="undo" title="${t("Undo")} (Ctrl+Z)" aria-label="${t("Undo")}">${icon("M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3")}</button>
@@ -193,7 +198,7 @@ export class CircuitView {
       </div>
       <div class="cv-body">
         <aside class="cv-lib">${lib}</aside>
-        <div class="cv-canvas" tabindex="0"><svg xmlns="http://www.w3.org/2000/svg"><defs><radialGradient id="cv-solder" cx="35%" cy="30%"><stop offset="0" stop-color="#ffffff"/><stop offset=".45" stop-color="#c9ced6"/><stop offset="1" stop-color="#7b828d"/></radialGradient></defs><g class="cv-world"></g><g class="cv-overlay"></g></svg><div class="cv-hint" data-hint></div><div class="cv-tip" hidden></div></div>
+        <div class="cv-canvas" tabindex="0"><svg xmlns="http://www.w3.org/2000/svg"><defs><radialGradient id="cv-solder" cx="35%" cy="30%"><stop offset="0" stop-color="#ffffff"/><stop offset=".45" stop-color="#c9ced6"/><stop offset="1" stop-color="#7b828d"/></radialGradient></defs><g class="cv-world"></g><g class="cv-overlay"></g></svg><div class="cv-hint" data-hint></div><div class="cv-thermo" data-thermo hidden></div><div class="cv-tip" hidden></div></div>
         <aside class="cv-props" data-props></aside>
       </div></div>`;
   }
@@ -277,7 +282,7 @@ export class CircuitView {
       const a = this.pins.find((q) => q.key === j.at);
       if (!a) continue;
       if (j.quality === "bridge" && j.bridge) { const b = this.pins.find((q) => q.key === j.bridge); if (b) s += `<line x1="${a.x * G}" y1="${a.y * G}" x2="${b.x * G}" y2="${b.y * G}" class="cv-bridge" data-joint="${esc(j.at)}"/>`; }
-      s += `<circle cx="${a.x * G}" cy="${a.y * G}" r="${j.quality === "cold" ? 3.2 : 3.6}" class="cv-joint cv-${j.quality}" data-joint="${esc(j.at)}"><title>${t(j.quality === "good" ? "Good joint" : j.quality === "cold" ? "Cold joint: no contact" : "Solder bridge to the next pad")}</title></circle>`;
+      s += `<circle cx="${a.x * G}" cy="${a.y * G}" r="${j.quality === "cold" ? 3.2 : 3.6}" class="cv-joint cv-${j.quality}" data-joint="${esc(j.at)}"><title>${t(j.quality === "good" ? "Good joint" : j.quality === "cold" ? "Cold joint: no contact" : "Solder bridge to the next pad")}${j.peak ? ` · ${t("peak")} ${j.peak} °C` : ""}</title></circle>`;
     }
     for (const hole of this.nets?.unsoldered ?? []) { const a = this.pins.find((q) => q.key === hole); if (a) s += `<circle cx="${a.x * G}" cy="${a.y * G}" r="4" class="cv-todo"/>`; }
     for (const w of this.doc.wires) {
@@ -369,7 +374,7 @@ export class CircuitView {
     el.textContent = msgs.join(" · ");
     el.classList.toggle("cv-warn", msgs.length > 0);
     const hint = $(this.root, "[data-hint]");
-    hint.textContent = this.placing ? "" : t(this.tool === "wire" ? "Click a pin, then another pin, to run a wire. Esc cancels." : this.tool === "solder" ? "Hold on a hole to solder it. Release in the green zone; too short leaves a cold joint, too long bridges to the next pad." : this.tool === "delete" ? "Click a part, wire or joint to delete it." : "Drag parts to move them. R rotates, Delete removes. Click buttons and switches to use them.");
+    hint.textContent = this.placing ? "" : t(this.tool === "wire" ? "Click a pin, then another pin, to run a wire. Esc cancels." : this.tool === "solder" ? "Hold the iron on a hole and watch the joint temperature. Release once the solder has wetted (past the green mark); releasing earlier leaves a cold joint, and staying molten too long bridges to the next pad." : this.tool === "delete" ? "Click a part, wire or joint to delete it." : "Drag parts to move them. R rotates, Delete removes. Click buttons and switches to use them.");
   }
 
   private renderProps() {
@@ -445,6 +450,8 @@ export class CircuitView {
     this.root.querySelectorAll<HTMLElement>("[data-tool]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tool === tool)));
     this.root.querySelectorAll<HTMLElement>("[data-place]").forEach((b) => b.classList.remove("cv-active"));
     $(this.root, ".cv-canvas").dataset.tool = tool;
+    $(this.root, "[data-solder-set]").hidden = tool !== "solder";
+    $(this.root, ".cv-colors").hidden = tool === "solder";
     if (this.state) this.status(this.state);
   }
 
@@ -487,11 +494,23 @@ export class CircuitView {
   }
 
   private solderStart(hole: PinHit) {
-    const start = performance.now();
+    const start = performance.now(), alloy = this.alloy, tip = this.tipTemp, a = ALLOYS[alloy];
+    const neighbours = this.pins.filter((q) => q.host && q.key !== hole.key && splitKey(q.key)[0] === splitKey(hole.key)[0] && Math.hypot(q.x - hole.x, q.y - hole.y) < 1.5);
     const draw = () => {
-      const tt = (performance.now() - start) / 1000, r = 7, c = 2 * Math.PI * r, frac = Math.min(1, tt / 2.4);
-      const cx = hole.x * G, cy = hole.y * G;
-      this.overlay.innerHTML = `<circle cx="${cx}" cy="${cy}" r="${r}" class="cv-ring-bg"/><circle cx="${cx}" cy="${cy}" r="${r}" class="cv-ring-zone" stroke-dasharray="${c * (1.1 / 2.4)} ${c}" stroke-dashoffset="${-c * (0.5 / 2.4)}" transform="rotate(-90 ${cx} ${cy})"/><circle cx="${cx}" cy="${cy}" r="${r}" class="cv-ring ${tt < 0.5 ? "cold" : tt < 1.6 ? "good" : "bridge"}" stroke-dasharray="${c * frac} ${c}" transform="rotate(-90 ${cx} ${cy})"/><circle cx="${cx}" cy="${cy}" r="${Math.min(3.6, tt * 3)}" class="cv-molten"/>`;
+      const st = solderAt((performance.now() - start) / 1000, tip, alloy), cx = hole.x * G, cy = hole.y * G;
+      const glow = (id: string, temp: number) => `<radialGradient id="${id}"><stop offset="0" stop-color="${heatColor(temp)}" stop-opacity=".9"/><stop offset=".55" stop-color="${heatColor(temp)}" stop-opacity=".45"/><stop offset="1" stop-color="${heatColor(temp)}" stop-opacity="0"/></radialGradient>`;
+      let s = `<defs>${glow("cv-heat-j", st.temp)}${glow("cv-heat-n", st.neighbour)}</defs><circle cx="${cx}" cy="${cy}" r="${10 + Math.min(10, st.t * 5)}" fill="url(#cv-heat-j)" class="cv-heat"/>`;
+      for (const q of neighbours) s += `<circle cx="${q.x * G}" cy="${q.y * G}" r="5" fill="url(#cv-heat-n)" class="cv-heat"/>`;
+      if (st.molten) s += `<circle cx="${cx}" cy="${cy}" r="${Math.min(4.6, 1.5 + st.moltenFor * 1.6)}" class="cv-molten${st.wetted ? " cv-wet" : ""}"/>`;
+      if (st.moltenFor > MAX_MOLTEN * 0.8 && neighbours[0]) s += `<line x1="${cx}" y1="${cy}" x2="${cx + (neighbours[0].x * G - cx) * Math.min(1, (st.moltenFor - MAX_MOLTEN * 0.8) / (MAX_MOLTEN * 0.2))}" y2="${cy + (neighbours[0].y * G - cy) * Math.min(1, (st.moltenFor - MAX_MOLTEN * 0.8) / (MAX_MOLTEN * 0.2))}" class="cv-bridge cv-flow"/>`;
+      s += `<path d="M${cx + 2} ${cy - 2}l26 -26l5 5l-26 26z" class="cv-iron"/><path d="M${cx + 2} ${cy - 2}l5 -5l2 2z" class="cv-iron-tip" style="fill:${heatColor(tip)}"/>`;
+      const scale = (v: number) => `${(Math.max(0, Math.min(1, (v - AMBIENT) / (tip - AMBIENT))) * 100).toFixed(1)}%`;
+      const box = $(this.root, "[data-thermo]"), r = this.svgEl.getBoundingClientRect(), cr = $(this.root, ".cv-canvas").getBoundingClientRect();
+      box.hidden = false;
+      box.style.left = `${Math.min(cr.width - 190, Math.max(4, this.view.x + cx * this.view.k + 16 + r.left - cr.left))}px`;
+      box.style.top = `${Math.max(4, this.view.y + cy * this.view.k - 74 + r.top - cr.top)}px`;
+      box.innerHTML = `<div class="cv-thermo-row"><b>${Math.round(st.temp)} °C</b><span class="cv-thermo-q ${st.quality}">${esc(t(st.quality === "cold" ? (st.molten ? "melting" : "heating") : st.quality === "good" ? "wetted" : "too long"))}</span></div><div class="cv-thermo-bar"><i style="width:${scale(st.temp)};background:${heatColor(st.temp)}"></i><u style="left:${scale(a.liquidus)}"></u><u class="good" style="left:${scale(a.liquidus + WETTING_MARGIN)}"></u></div><small>${esc(t("melts at {t} °C · tip {tip} °C", { t: a.liquidus, tip }))} · ${st.t.toFixed(1)} s</small>`;
+      this.overlay.innerHTML = s;
       if (this.solderHold) this.solderHold.raf = requestAnimationFrame(draw);
     };
     this.solderHold = { hole, start, raf: requestAnimationFrame(draw) };
@@ -503,8 +522,9 @@ export class CircuitView {
     cancelAnimationFrame(s.raf);
     this.solderHold = null;
     this.overlay.innerHTML = "";
-    const tt = (performance.now() - s.start) / 1000;
-    const quality: JointQuality = tt < 0.5 ? "cold" : tt < 1.6 ? "good" : "bridge";
+    $(this.root, "[data-thermo]").hidden = true;
+    const st = solderAt((performance.now() - s.start) / 1000, this.tipTemp, this.alloy);
+    const quality: JointQuality = st.quality;
     this.snapshot();
     this.doc.joints = this.doc.joints.filter((j) => j.at !== s.hole.key);
     let bridge: string | undefined;
@@ -514,7 +534,7 @@ export class CircuitView {
       const occupied = new Set([...(this.nets?.seated.values() ?? []), ...this.doc.joints.map((j) => j.at)]);
       bridge = (near.find((q) => occupied.has(q.key)) ?? near[0])?.key;
     }
-    this.doc.joints.push({ at: s.hole.key, quality: bridge || quality !== "bridge" ? quality : "good", ...(bridge ? { bridge } : {}) });
+    this.doc.joints.push({ at: s.hole.key, quality: bridge || quality !== "bridge" ? quality : "good", peak: Math.round(st.temp), ...(bridge ? { bridge } : {}) });
     this.changed();
   }
 
@@ -542,6 +562,8 @@ export class CircuitView {
     canvas.dataset.tool = this.tool;
     this.root.querySelectorAll<HTMLElement>("[data-tool]").forEach((b) => { b.onclick = () => this.setTool(b.dataset.tool as Tool); });
     this.root.querySelectorAll<HTMLElement>("[data-color]").forEach((b) => { b.onclick = () => { this.wireColor = b.dataset.color!; this.root.querySelectorAll("[data-color]").forEach((o) => o.setAttribute("aria-pressed", String(o === b))); const w = this.doc.wires.find((q) => q.id === this.selected); if (w) { this.snapshot(); w.color = this.wireColor; this.changed(); } }; });
+    $<HTMLSelectElement>(this.root, "[data-alloy]").onchange = (e) => { this.alloy = (e.target as HTMLSelectElement).value as Alloy; storage.set("solder-alloy", this.alloy); };
+    $<HTMLSelectElement>(this.root, "[data-tip]").onchange = (e) => { this.tipTemp = Number((e.target as HTMLSelectElement).value); storage.set("solder-tip", String(this.tipTemp)); };
     $(this.root, "[data-act=rotate]").onclick = () => this.rotateSelected();
     $(this.root, "[data-act=undo]").onclick = () => this.undoLast();
     $(this.root, "[data-act=fit]").onclick = () => { this.userView = false; this.fit(); };
@@ -613,7 +635,7 @@ export class CircuitView {
       }
     });
     const cancel = () => {
-      if (this.solderHold) { cancelAnimationFrame(this.solderHold.raf); this.solderHold = null; this.overlay.innerHTML = ""; }
+      if (this.solderHold) { cancelAnimationFrame(this.solderHold.raf); this.solderHold = null; this.overlay.innerHTML = ""; $(this.root, "[data-thermo]").hidden = true; }
       if (drag) {
         const p = this.doc.parts.find((q) => q.id === drag!.id);
         if (p?.pressed) p.pressed = false;

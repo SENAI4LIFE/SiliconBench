@@ -4,7 +4,7 @@ export type Rot = 0 | 90 | 180 | 270;
 export interface PartInst { id: string; type: string; x: number; y: number; rot?: Rot; props?: Record<string, string>; pressed?: boolean; pos?: 0 | 1 }
 export interface WireInst { id: string; a: string; b: string; color?: string }
 export type JointQuality = "good" | "cold" | "bridge";
-export interface Joint { at: string; quality: JointQuality; bridge?: string }
+export interface Joint { at: string; quality: JointQuality; bridge?: string; peak?: number }
 export interface CircuitDoc { format: "siliconbench-circuit"; version: 1; parts: PartInst[]; wires: WireInst[]; joints: Joint[]; firmware?: Record<string, string> }
 
 export const emptyCircuit = (): CircuitDoc => ({ format: "siliconbench-circuit", version: 1, parts: [], wires: [], joints: [] });
@@ -68,7 +68,7 @@ export function readCircuit(raw: unknown, extra: PartDef[] = []): CircuitDoc {
     if (!j || !padKey(j.at) || at.has(j.at) || !["good", "cold", "bridge"].includes(j.quality)) continue;
     at.add(j.at);
     const bridge = j.quality === "bridge" && padKey(j.bridge) && splitKey(j.bridge)[0] === splitKey(j.at)[0] && adjacent(j.at, j.bridge) ? j.bridge : undefined;
-    doc.joints.push({ at: j.at, quality: j.quality === "bridge" && !bridge ? "good" : j.quality, ...(bridge ? { bridge } : {}) });
+    doc.joints.push({ at: j.at, quality: j.quality === "bridge" && !bridge ? "good" : j.quality, ...(bridge ? { bridge } : {}), ...(typeof j.peak === "number" && j.peak >= 0 && j.peak <= 600 ? { peak: Math.round(j.peak) } : {}) });
   }
   if (r.firmware && typeof r.firmware === "object") {
     for (const [id, hex] of Object.entries(r.firmware)) if (ids.has(id) && typeof hex === "string" && hex.length < 400_000 && /^[:0-9A-Fa-f\s]*$/.test(hex)) (doc.firmware ??= {})[id] = hex;
