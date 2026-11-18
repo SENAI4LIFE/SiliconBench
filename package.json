@@ -16,6 +16,7 @@
     "mcp": "node tools/mcp/server.ts"
   },
   "dependencies": {
+    "avr8js": "0.21.1",
     "three": "0.186.1"
   },
   "devDependencies": {

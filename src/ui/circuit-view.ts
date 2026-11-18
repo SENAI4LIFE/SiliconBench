@@ -2,6 +2,7 @@ import { CATALOG, fpgaTemplate, partDef, type PartDef, type PinDef } from "../ci
 import { emptyCircuit, nextId, pinKey, pinWorld, readCircuit, sizeOf, splitKey, type CircuitDoc, type JointQuality, type PartInst, type Rot } from "../circuit/model.ts";
 import { buildNets, type Nets } from "../circuit/nets.ts";
 import { evaluate, SEGMENTS, type CircuitState } from "../circuit/sim.ts";
+import { AvrUno, UNO_PINS } from "../mcu/avr.ts";
 import { $, esc, h, storage, svg } from "./dom.ts";
 import { addTranslations, t } from "./i18n.ts";
 import { icon } from "./icons.ts";
@@ -20,6 +21,8 @@ addTranslations("pt", {
   "Drag parts to move them. R rotates, Delete removes. Click buttons and switches to use them.": "Arraste para mover. R gira, Delete apaga. Clique em botões e chaves para usá-los.",
   "Good joint": "Solda boa", "Cold joint: no contact": "Solda fria: sem contato", "Solder bridge to the next pad": "Ponte de solda com o furo vizinho",
   "Your HDL design drives this header.": "O seu projeto HDL controla este conector.", "pin order from the official guide, positions approximate": "ordem dos pinos do guia oficial, posições aproximadas",
+  "Load sketch (.hex)": "Carregar sketch (.hex)", "Remove sketch": "Remover sketch", "Reset": "Reiniciar", "Serial monitor": "Monitor serial",
+  "In the Arduino IDE use Sketch > Export Compiled Binary, or run arduino-cli compile -e, then load the .hex file.": "No Arduino IDE use Sketch > Exportar binário compilado, ou rode arduino-cli compile -e, e carregue o arquivo .hex.",
   "Colour": "Cor", "Label": "Rótulo", "Common": "Comum", "anode": "ânodo", "cathode": "cátodo"
 });
 
@@ -43,6 +46,7 @@ function matrix(def: PartDef, rot: Rot = 0): string {
 
 const holes = (pins: PinDef[], r: number) => pins.map((p) => `M${p.x - r} ${p.y - r}h${2 * r}v${2 * r}h${-2 * r}z`).join("");
 const pads = (pins: PinDef[], r: number) => pins.map((p) => `M${p.x - r} ${p.y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`).join("");
+const fitSize = (s: string, max: number) => Math.min(max, 0.92 / Math.max(1, s.length * 0.58));
 const label = (x: number, y: number, s: string, size = 0.55, cls = "") => `<text x="${x}" y="${y}" font-size="${size}" class="${cls}" text-anchor="middle">${esc(s)}</text>`;
 
 function drawPart(def: PartDef, inst: PartInst): string {
@@ -69,7 +73,7 @@ function drawPart(def: PartDef, inst: PartInst): string {
       let s = body("cv-uno", 0.8) + `<rect x="-1.4" y="2.5" width="4.6" height="4.6" rx="0.2" class="cv-metal"/><rect x="-0.9" y="13.6" width="5" height="3.6" rx="0.3" class="cv-jack"/>`;
       s += `<rect x="11" y="9" width="13.8" height="3.6" rx="0.2" class="cv-ic"/>` + label(17.9, 11.2, "ATMEGA328P", 0.7, "cv-ic-txt");
       s += `<rect x="7.5" y="0.5" width="10" height="1" class="cv-header"/><rect x="18.1" y="0.5" width="8" height="1" class="cv-header"/><rect x="9.1" y="19.5" width="8" height="1" class="cv-header"/><rect x="18.1" y="19.5" width="6" height="1" class="cv-header"/>`;
-      s += `<path d="${holes(def.pins, 0.18)}" class="cv-hole"/>` + def.pins.map((q) => label(q.x, q.y === 1 ? 2.3 : 19.1, q.label ?? q.id, 0.42, "cv-silk")).join("");
+      s += `<path d="${holes(def.pins, 0.18)}" class="cv-hole"/>` + def.pins.map((q) => label(q.x, q.y === 1 ? 2.3 : 19.1, q.label ?? q.id, fitSize(q.label ?? q.id, 0.42), "cv-silk")).join("");
       s += label(8, 6, "UNO", 1.6, "cv-silk cv-bold") + `<circle cx="13" cy="4.5" r="0.35" class="${"cv-smd-led"}" data-led="L"/>` + label(13, 3.6, "L", 0.45, "cv-silk");
       return s;
     }
@@ -78,7 +82,7 @@ function drawPart(def: PartDef, inst: PartInst): string {
       s += `<rect x="-0.9" y="4" width="2.4" height="3" rx="0.2" class="cv-metal"/><rect x="2" y="3" width="1.4" height="1.4" class="cv-btn-sq"/><rect x="2" y="6.6" width="1.4" height="1.4" class="cv-btn-sq"/>`;
       s += label(4.2, 3.9, "EN", 0.45, "cv-silk") + label(4.2, 7.5, "BOOT", 0.45, "cv-silk");
       s += `<rect x="0.5" y="0.5" width="19" height="1" class="cv-header"/><rect x="0.5" y="9.5" width="19" height="1" class="cv-header"/><path d="${holes(def.pins, 0.18)}" class="cv-hole"/>`;
-      return s + def.pins.map((q) => label(q.x, q.y === 1 ? 2.1 : 9.3, q.label ?? q.id, 0.4, "cv-silk")).join("");
+      return s + def.pins.map((q) => label(q.x, q.y === 1 ? 2.1 : 9.3, q.label ?? q.id, fitSize(q.label ?? q.id, 0.4), "cv-silk")).join("");
     }
     case "fpga": {
       let s = body("cv-fpga", 0.5) + `<rect x="2.5" y="4.5" width="20" height="2" class="cv-header"/><path d="${holes(def.pins, 0.18)}" class="cv-hole"/>`;
@@ -131,6 +135,9 @@ export class CircuitView {
   private readonly storeKey: string;
   private hoverNet: string | null = null;
   private solderHold: { hole: PinHit; start: number; raf: number } | null = null;
+  private readonly mcus = new Map<string, { hex: string; uno: AvrUno | null; error?: string }>();
+  private raf = 0;
+  private lastRun = 0;
 
   constructor(root: HTMLElement, bench: Workbench) {
     this.root = root;
@@ -212,8 +219,35 @@ export class CircuitView {
       const host = d.role === "breadboard" || d.role === "perfboard";
       for (const pin of d.pins) { const [x, y] = pinWorld(d, p, pin); this.pins.push({ key: pinKey(p.id, pin.id), x, y, host, label: `${p.id} · ${pin.label ?? pin.id}` }); }
     }
+    this.syncMcus();
     this.render();
     this.simulate();
+  }
+
+  private syncMcus() {
+    const fw = this.doc.firmware ?? {};
+    for (const id of [...this.mcus.keys()]) if (fw[id] !== this.mcus.get(id)!.hex || !this.doc.parts.some((p) => p.id === id)) this.mcus.delete(id);
+    for (const [id, hex] of Object.entries(fw)) {
+      if (this.mcus.has(id) || !this.doc.parts.some((p) => p.id === id && p.type === "arduino-uno-r3")) continue;
+      try { this.mcus.set(id, { hex, uno: new AvrUno(hex) }); } catch (e) { this.mcus.set(id, { hex, uno: null, error: e instanceof Error ? e.message : String(e) }); }
+    }
+    if (this.mcus.size && !this.raf) { this.lastRun = performance.now(); this.raf = window.setTimeout(() => this.runMcus(), 16); }
+  }
+
+  private runMcus() {
+    this.raf = 0;
+    if (!this.mcus.size) return;
+    const now = performance.now(), dt = now - this.lastRun;
+    this.lastRun = now;
+    const f = this.bench.frame;
+    if (f?.running !== false) {
+      for (const m of this.mcus.values()) m.uno?.run(dt);
+      this.simulate();
+      const sel = this.selected && this.mcus.get(this.selected)?.uno;
+      const out = sel && this.root.querySelector<HTMLElement>("[data-serial]");
+      if (out && out.textContent !== sel.serial) { out.textContent = sel.serial; out.scrollTop = out.scrollHeight; }
+    }
+    this.raf = window.setTimeout(() => this.runMcus(), 16);
   }
 
   private render() {
@@ -259,10 +293,13 @@ export class CircuitView {
 
   private drive(): Map<string, 0 | 1> {
     const m = new Map<string, 0 | 1>(), f = this.bench.frame;
-    if (!f?.pins) return m;
     for (const p of this.doc.parts) {
-      if (p.type !== "fpga-board") continue;
+      if (p.type !== "fpga-board" || !f?.pins) continue;
       for (const pin of this.fpga.pins) { const v = pin.fpga ? f.pins[pin.fpga] : null; if (v === 0 || v === 1) m.set(pinKey(p.id, pin.id), v); }
+    }
+    for (const [id, mcu] of this.mcus) {
+      if (!mcu.uno) continue;
+      for (const name in UNO_PINS) { const st = mcu.uno.pin(name); if (st === "high" || st === "low") m.set(pinKey(id, name), st === "high" ? 1 : 0); }
     }
     return m;
   }
@@ -275,6 +312,15 @@ export class CircuitView {
     const unpowered = new Set(f && !f.powered ? this.doc.parts.filter((p) => p.type === "fpga-board").map((p) => p.id) : []);
     const st = evaluate(this.doc, this.nets, { drive: this.drive(), unpowered });
     this.state = st;
+    for (const [id, m] of this.mcus) {
+      if (!m.uno) continue;
+      for (const name in UNO_PINS) {
+        const ps = m.uno.pin(name);
+        if (ps !== "input" && ps !== "pullup") continue;
+        const v = st.level(pinKey(id, name));
+        m.uno.setInput(name, v === null ? ps === "pullup" : v === 1);
+      }
+    }
     const ext: Record<string, number | null> = {}, info = this.bench.info;
     for (const p of this.doc.parts) {
       if (p.type !== "fpga-board") continue;
@@ -324,7 +370,22 @@ export class CircuitView {
       ${d.note ? `<p class="sb-note">${esc(d.note)}</p>` : ""}
       ${approx ? `<p class="sb-note">${t("pin order from the official guide, positions approximate")}</p>` : ""}
       ${d.source ? `<p><a class="sb-btn sb-ghost" href="${esc(d.source.url)}" target="_blank" rel="noopener noreferrer">${icon("external")}<span>${esc(d.source.label)}</span></a></p>` : ""}
-      <p class="sb-note">${t("Pins")}: ${d.pins.length}</p>`;
+      <p class="sb-note">${t("Pins")}: ${d.pins.length}</p>
+      ${d.role === "arduino-uno" ? `<div class="cv-mcu"><label class="sb-btn">${icon("upload")}<span>${t("Load sketch (.hex)")}</span><input type="file" accept=".hex,.ihex" class="sb-visually-hidden" data-hex></label>
+        ${this.doc.firmware?.[p.id] ? `<button class="sb-btn" data-mcu="reset">${icon("restart")}<span>${t("Reset")}</span></button><button class="sb-btn sb-ghost" data-mcu="remove">${icon("trash")}<span>${t("Remove sketch")}</span></button>` : ""}
+        ${this.mcus.get(p.id)?.error ? `<p class="sb-error">${esc(this.mcus.get(p.id)!.error)}</p>` : ""}
+        <p class="sb-note">${t("In the Arduino IDE use Sketch > Export Compiled Binary, or run arduino-cli compile -e, then load the .hex file.")}</p>
+        <h4>${t("Serial monitor")}</h4><pre class="cv-serial" data-serial>${esc(this.mcus.get(p.id)?.uno?.serial ?? "")}</pre></div>` : ""}`;
+    el.querySelector<HTMLInputElement>("[data-hex]")?.addEventListener("change", async (e) => {
+      const file = (e.target as HTMLInputElement).files?.[0];
+      if (!file || file.size > 400_000) return;
+      const text = await file.text();
+      this.snapshot(); (this.doc.firmware ??= {})[p.id] = text; this.mcus.delete(p.id); this.changed();
+    });
+    el.querySelectorAll<HTMLElement>("[data-mcu]").forEach((b) => { b.onclick = () => {
+      if (b.dataset.mcu === "remove") { this.snapshot(); delete this.doc.firmware?.[p.id]; this.changed(); return; }
+      this.mcus.delete(p.id); this.rebuild();
+    }; });
     el.querySelectorAll<HTMLInputElement | HTMLSelectElement>("[data-prop]").forEach((inp) => {
       inp.onchange = () => { this.snapshot(); (p.props ??= {})[inp.dataset.prop!] = inp.value.slice(0, 24); this.changed(); };
     });
@@ -363,6 +424,7 @@ export class CircuitView {
       this.doc.wires = this.doc.wires.filter((w) => keep(w.a) && keep(w.b));
       this.doc.joints = this.doc.joints.filter((j) => keep(j.at) && (!j.bridge || keep(j.bridge)));
       if (this.selected === part) this.selected = null;
+      delete this.doc.firmware?.[part];
     }
     this.changed();
   }
@@ -562,7 +624,8 @@ export class CircuitView {
 
   shown() { if (!this.fitted) { this.fitted = true; requestAnimationFrame(() => this.fit()); } this.simulate(); }
 
-  dispose() { if (Object.keys(this.sent).length) this.bench.host.send({ type: "external", levels: Object.fromEntries(Object.keys(this.sent).map((k) => [k, null])) }); }
+  dispose() {
+    clearTimeout(this.raf); this.raf = 0; this.mcus.clear(); if (Object.keys(this.sent).length) this.bench.host.send({ type: "external", levels: Object.fromEntries(Object.keys(this.sent).map((k) => [k, null])) }); }
 }
 
 export const circuitHolder = (): HTMLElement => h("div", { class: "cv-host" });
