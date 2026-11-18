@@ -15,7 +15,28 @@ export interface BoardComponent {
   pin?: string;
 }
 
-export interface BoardStyle { color: string; chip?: [number, number, number, number, string]; usb?: [number, number, number, number]; led?: [number, number]; headers: [number, number, number, number][]; components?: BoardComponent[] }
+/** Silkscreen text or mark printed on a board. */
+export interface BoardSilk { x: number; y: number; text: string; size: number; rotate?: 0 | 90 | 270; anchor?: "start" | "middle" | "end" }
+
+export interface BoardStyle {
+  /** Board outline as a polygon in grid units; a plain rectangle when absent. */
+  outline?: [number, number][];
+  /** Mounting holes: x, y, radius in grid units. */
+  holes?: [number, number, number][];
+  /** Silkscreen texts such as the maker logo, board name and revision as printed on the real board. */
+  silk?: BoardSilk[];
+  /** Solder mask colour finish: "glossy" or "matte". */
+  finish?: "glossy" | "matte";
+  color: string; chip?: [number, number, number, number, string]; usb?: [number, number, number, number]; led?: [number, number]; headers: [number, number, number, number][]; components?: BoardComponent[] }
+
+// A polygonal approximation of rounded PCB corners, using the renderer's -0.5 origin.
+const roundedOutline = (w: number, h: number, r = 0.35): [number, number][] => [
+  [-0.5 + r, -0.5], [w - 0.5 - r, -0.5], [w - 0.5 - r * 0.3, -0.5 + r * 0.3],
+  [w - 0.5, -0.5 + r], [w - 0.5, h - 0.5 - r], [w - 0.5 - r * 0.3, h - 0.5 - r * 0.3],
+  [w - 0.5 - r, h - 0.5], [-0.5 + r, h - 0.5], [-0.5 + r * 0.3, h - 0.5 - r * 0.3],
+  [-0.5, h - 0.5 - r], [-0.5, -0.5 + r], [-0.5 + r * 0.3, -0.5 + r * 0.3]
+];
+const rectangularOutline = (w: number, h: number): [number, number][] => [[-0.5, -0.5], [w - 0.5, -0.5], [w - 0.5, h - 0.5], [-0.5, h - 0.5]];
 
 const powerOf = (n: string): 0 | 1 | undefined => (/^(GND|AGND|G)$/.test(n) ? 0 : /^(5V|3V3|3\.3|VIN|IOREF|VBUS|VSYS|3V3\(OUT\))$/.test(n) ? 1 : undefined);
 const row = (names: string[], x0: number, y: number, ids?: (n: string, i: number) => string, step = 1): PinDef[] =>
@@ -31,7 +52,8 @@ export const arduinoNano: PartDef & { style: BoardStyle } = {
   type: "arduino-nano", name: "Arduino Nano", category: "boards", role: "avr", w: 17, h: 8, pins: nanoPins,
   groups: [gnds(nanoPins), supplies(nanoPins, "RESET")],
   style: {
-    color: "#0f6f8f", headers: [[0.5, 0.5, 15, 1], [0.5, 6.5, 15, 1]],
+    color: "#1766a3", finish: "glossy", outline: roundedOutline(17, 8), holes: [],
+    silk: [{ x: 9.8, y: 5.65, text: "ARDUINO NANO", size: 0.3, rotate: 270, anchor: "start" }], headers: [[0.5, 0.5, 15, 1], [0.5, 6.5, 15, 1]],
     components: [
       { kind: "ic", x: 6.4, y: 2.5, w: 2.8, h: 2.8, ref: "U1", name: "ATmega328P", detail: "Runs sketches using its internal flash and a 16 MHz clock." },
       { kind: "usb", x: -0.9, y: 2.5, w: 3, h: 3, ref: "USB", name: "Mini-B USB", detail: "Connects USB power and serial data to the host." },
@@ -68,13 +90,17 @@ const megaPins: PinDef[] = [
 ];
 for (let r = 0; r < 18; r++) {
   const [a, b] = r === 0 ? ["5V", "5V"] : r === 17 ? ["GND", "GND"] : [`D${22 + (r - 1) * 2}`, `D${23 + (r - 1) * 2}`];
-  megaPins.push({ id: r === 0 ? "5V_a" : r === 17 ? "GND_a" : a, label: a, x: 37, y: r + 2, power: powerOf(a) }, { id: r === 0 ? "5V_b" : r === 17 ? "GND_b" : b, label: b, x: 38, y: r + 2, power: powerOf(b) });
+  megaPins.push({ id: r === 0 ? "5V_a" : r === 17 ? "GND_a" : a, label: a, x: 37, y: r + 1, power: powerOf(a) }, { id: r === 0 ? "5V_b" : r === 17 ? "GND_b" : b, label: b, x: 38, y: r + 1, power: powerOf(b) });
 }
 export const arduinoMega: PartDef & { style: BoardStyle } = {
   type: "arduino-mega-2560", name: "Arduino Mega 2560 Rev3", category: "boards", role: "board", w: 40, h: 21, pins: megaPins,
   groups: [gnds(megaPins), ["SDA", "D20"], ["SCL", "D21"], ["5V_p", "5V_a", "5V_b", "IOREF"]],
   style: {
-    color: "#00878f", headers: [[7.5, 0.5, 10, 1], [18.1, 0.5, 8, 1], [26.5, 0.5, 8, 1], [9.1, 19.5, 8, 1], [18.1, 19.5, 8, 1], [26.5, 19.5, 8, 1], [36.5, 1.5, 2, 18]],
+    color: "#00878f", finish: "glossy", outline: rectangularOutline(40, 21),
+    // Mega R3 mounting pattern in mm; reflect Eagle's bottom-origin Y into canvas Y.
+    holes: [[13.97, 2.54], [66.04, 7.62], [96.52, 2.54], [90.17, 50.8], [66.04, 35.56], [15.24, 50.8]]
+      .map(([x, y]): [number, number, number] => [x / 2.54 - 0.5, (53.34 - y) / 2.54 - 0.5, 1.6 / 2.54]),
+    silk: [{ x: 20.5, y: 17.5, text: "MEGA", size: 0.8 }], headers: [[7.5, 0.5, 10, 1], [18.1, 0.5, 8, 1], [26.5, 0.5, 8, 1], [9.1, 19.5, 8, 1], [18.1, 19.5, 8, 1], [26.5, 19.5, 8, 1], [36.5, 0.5, 2, 18]],
     components: [
       { kind: "ic", x: 18, y: 8, w: 6.3, h: 6.3, ref: "IC3", name: "ATmega2560", detail: "Runs sketches using its internal flash and a 16 MHz clock." },
       { kind: "ic", x: 6, y: 4.5, w: 2.8, h: 2.8, ref: "IC4", name: "ATmega16U2-MU", detail: "Bridges the USB port to the main processor UART." },
@@ -85,7 +111,7 @@ export const arduinoMega: PartDef & { style: BoardStyle } = {
       { kind: "ic", x: 9.6, y: 12.2, w: 1.2, h: 1.2, ref: "IC7", name: "LMV358", detail: "Controls automatic power selection and buffers the D13 LED." },
       { kind: "crystal", x: 15.3, y: 9, w: 1.8, h: 0.8, ref: "Y1", name: "16 MHz ceramic resonator", detail: "Provides the ATmega2560 clock reference." },
       { kind: "crystal", x: 6, y: 8.1, w: 2.6, h: 1.1, ref: "Y2", name: "16 MHz crystal", detail: "Provides the ATmega16U2 USB interface clock reference." },
-      { kind: "button", x: 4.5, y: 0.2, w: 2.2, h: 1.8, ref: "RESET", name: "Reset button", detail: "Restarts the ATmega2560." },
+      { kind: "button", x: 3, y: 8.1, w: 2.2, h: 1.8, ref: "RESET", name: "Reset button", detail: "Restarts the ATmega2560." },
       { kind: "led", x: 10, y: 2.5, w: 0.65, h: 0.35, ref: "L", name: "Yellow user LED", detail: "Indicates the buffered D13 output state.", pin: "D13" },
       { kind: "led", x: 10, y: 4, w: 0.65, h: 0.35, ref: "TX", name: "Yellow transmit LED", detail: "Shows serial transmit activity controlled by the ATmega16U2." },
       { kind: "led", x: 10, y: 5.5, w: 0.65, h: 0.35, ref: "RX", name: "Yellow receive LED", detail: "Shows serial receive activity controlled by the ATmega16U2." },
@@ -104,22 +130,40 @@ export const arduinoMega: PartDef & { style: BoardStyle } = {
 // Raspberry Pi Pico: pins 1-20 down one side, 21-40 up the other (pin 40 opposite pin 1).
 const PICO_A = ["GP0", "GP1", "GND", "GP2", "GP3", "GP4", "GP5", "GND", "GP6", "GP7", "GP8", "GP9", "GND", "GP10", "GP11", "GP12", "GP13", "GND", "GP14", "GP15"];
 const PICO_B = ["GP16", "GP17", "GND", "GP18", "GP19", "GP20", "GP21", "GND", "GP22", "RUN", "GP26", "GP27", "AGND", "GP28", "ADC_VREF", "3V3(OUT)", "3V3_EN", "GND", "VSYS", "VBUS"];
-const picoPins = [...row(PICO_A, 1, 1, (n, i) => `P${i + 1}`), ...row([...PICO_B].reverse(), 1, 8, (n, i) => `P${40 - i}`)];
+const picoPins = [...row(PICO_A, 1.37 / 2.54 - 0.5, 1.61 / 2.54 - 0.5, (n, i) => `P${i + 1}`), ...row([...PICO_B].reverse(), 1.37 / 2.54 - 0.5, 19.39 / 2.54 - 0.5, (n, i) => `P${40 - i}`)];
 export const raspberryPico: PartDef & { style: BoardStyle } = {
-  type: "raspberry-pi-pico", name: "Raspberry Pi Pico", category: "boards", role: "board", w: 22, h: 10, pins: picoPins,
+  type: "raspberry-pi-pico", name: "Raspberry Pi Pico", category: "boards", role: "board", w: 51 / 2.54, h: 21 / 2.54, pins: picoPins,
   groups: [gnds(picoPins)],
   style: {
-    color: "#1f7a3e", headers: [[0.5, 0.5, 20, 1], [0.5, 7.5, 20, 1]],
+    color: "#1f7a3e", finish: "matte",
+    // The main header edges are castellated; shallow polygonal scallops show those cutouts.
+    outline: [
+      [51 / 2.54 - 0.5, -0.5],
+      ...Array.from({ length: 20 }, (_, i): [number, number][] => {
+        const x = 1.37 / 2.54 - 0.5 + 19 - i;
+        return [[x + 0.18, -0.5], [x, -0.32], [x - 0.18, -0.5]];
+      }).flat(),
+      [-0.5, -0.5], [-0.5, 21 / 2.54 - 0.5],
+      ...Array.from({ length: 20 }, (_, i): [number, number][] => {
+        const x = 1.37 / 2.54 - 0.5 + i;
+        return [[x - 0.18, 21 / 2.54 - 0.5], [x, 21 / 2.54 - 0.68], [x + 0.18, 21 / 2.54 - 0.5]];
+      }).flat(),
+      [51 / 2.54 - 0.5, 21 / 2.54 - 0.5], [51 / 2.54 - 0.5, -0.5]
+    ],
+    holes: [[2 / 2.54 - 0.5, 4.8 / 2.54 - 0.5, 1.05 / 2.54], [49 / 2.54 - 0.5, 4.8 / 2.54 - 0.5, 1.05 / 2.54],
+      [2 / 2.54 - 0.5, 16.2 / 2.54 - 0.5, 1.05 / 2.54], [49 / 2.54 - 0.5, 16.2 / 2.54 - 0.5, 1.05 / 2.54]],
+    silk: [{ x: 11.9, y: 5.8, text: "Raspberry Pi Pico ©2020", size: 0.24 }],
+    headers: [[1.37 / 2.54 - 1, 1.61 / 2.54 - 1, 20, 1], [1.37 / 2.54 - 1, 19.39 / 2.54 - 1, 20, 1]],
     components: [
-      { kind: "ic", x: 10.8, y: 3.1, w: 2.76, h: 2.76, ref: "U1", name: "RP2040", detail: "Runs user code on two Cortex-M0+ cores in a 7 mm QFN package." },
-      { kind: "usb", x: -1.2, y: 3.3, w: 2.8, h: 3, ref: "J1", name: "Micro-B USB", detail: "Connects power and data directly to the RP2040 USB controller." },
+      { kind: "ic", x: 10.5, y: 2.1, w: 2.76, h: 2.76, ref: "U1", name: "RP2040", detail: "Runs user code on two Cortex-M0+ cores in a 7 mm QFN package." },
+      { kind: "usb", x: -1.2, y: 2.1, w: 2.8, h: 3, ref: "J1", name: "Micro-B USB", detail: "Connects power and data directly to the RP2040 USB controller." },
       { kind: "ic", x: 7.3, y: 2.3, w: 1.2, h: 0.8, ref: "U3", name: "W25Q16JV", detail: "Stores firmware in 2 MB of external QSPI flash." },
       { kind: "crystal", x: 16, y: 3.2, w: 1.3, h: 1, ref: "X1", name: "12 MHz", detail: "Provides the RP2040 reference clock." },
-      { kind: "regulator", x: 4, y: 5.2, w: 1.2, h: 1.2, ref: "U2", name: "RT6150 buck-boost (3.3 V)", detail: "Converts VSYS into the regulated 3.3 V rail." },
-      { kind: "inductor", x: 4, y: 6.5, w: 1.2, h: 0.4, ref: "L1", name: "2.2 uH", detail: "Stores energy for the RT6150 buck-boost converter." },
+      { kind: "regulator", x: 4, y: 4.8, w: 1.2, h: 1.2, ref: "U2", name: "RT6150 buck-boost (3.3 V)", detail: "Converts VSYS into the regulated 3.3 V rail." },
+      { kind: "inductor", x: 5.4, y: 4.6, w: 1.2, h: 0.4, ref: "L1", name: "2.2 uH", detail: "Stores energy for the RT6150 buck-boost converter." },
       { kind: "button", x: 3.7, y: 2.4, w: 1.8, h: 1.6, ref: "SW1", name: "BOOTSEL", detail: "Holds flash chip select low to enter the USB bootloader at startup." },
       { kind: "led", x: 1.9, y: 2.4, w: 0.65, h: 0.35, ref: "D2", name: "Green user LED", detail: "Connects to GP25, which is not exposed on the GPIO headers." },
-      { kind: "connector", x: 20.5, y: 3, w: 0.8, h: 3, ref: "J2", name: "SWD pads (3-pin)", detail: "Exposes SWCLK, ground and SWDIO on unpopulated debug pads." }
+      { kind: "connector", x: 17.4, y: 2.5, w: 0.8, h: 2.2, ref: "J2", name: "SWD pads (3-pin)", detail: "Exposes SWCLK, ground and SWDIO on unpopulated debug pads." }
     ]
   },
   mcu: "RP2040, dual Cortex-M0+, 133 MHz", run: "Pinout and wiring only. The RP2040 is not emulated yet.", licence: "Design files published by Raspberry Pi Ltd (see the datasheet for terms)",
@@ -136,7 +180,8 @@ export const bluePill: PartDef & { style: BoardStyle } = {
   type: "stm32-blue-pill", name: "STM32F103C8T6 Blue Pill", category: "boards", role: "board", w: 22, h: 8, pins: bpPins,
   groups: [gnds(bpPins), supplies(bpPins, "3V3")],
   style: {
-    color: "#1d4fd8", headers: [[0.5, 0.5, 20, 1], [0.5, 6.5, 20, 1]],
+    color: "#1d4fd8", finish: "glossy", outline: rectangularOutline(22, 8), holes: [],
+    silk: [{ x: 14.3, y: 5.7, text: "BOOT0", size: 0.3 }], headers: [[0.5, 0.5, 20, 1], [0.5, 6.5, 20, 1]],
     components: [
       { kind: "ic", x: 9, y: 2.5, w: 2.8, h: 2.8, ref: "MCU", name: "STM32F103C8T6", detail: "Runs Cortex-M3 code from internal flash with a maximum 72 MHz system clock." },
       { kind: "usb", x: 20.2, y: 2.5, w: 2.8, h: 3, ref: "USB", name: "Micro-B USB", detail: "Connects 5 V power and the STM32 native USB data pins." },
@@ -172,7 +217,8 @@ export const iceBreaker: PartDef & { style: BoardStyle } = {
   type: "icebreaker", name: "iCEBreaker v1.1a (iCE40UP5K)", category: "boards", role: "board", w: 28, h: 15, pins: iceboxPins,
   groups: [gnds(iceboxPins), iceboxPins.filter((p) => p.label === "3V3").map((p) => p.id)],
   style: {
-    color: "#3b2a6b", headers: [[1.5, 11.5, 6, 2], [10.5, 11.5, 6, 2], [19.5, 11.5, 6, 2]],
+    color: "#592c82", finish: "matte", outline: rectangularOutline(28, 15),
+    silk: [{ x: 9.5, y: 1.2, text: "iCEBreaker", size: 0.45 }], headers: [[1.5, 11.5, 6, 2], [10.5, 11.5, 6, 2], [19.5, 11.5, 6, 2]],
     components: [
       { kind: "ic", x: 12, y: 4, w: 2.8, h: 2.8, ref: "U6", name: "iCE40UP5K-SG48", detail: "Implements user logic in the Lattice UltraPlus FPGA." },
       { kind: "usb", x: -1, y: 4.3, w: 3.2, h: 3.5, ref: "J1", name: "USB Type-C", detail: "Connects USB power and data to the FT2232H on revision v1.1a." },
@@ -210,4 +256,101 @@ export const iceBreaker: PartDef & { style: BoardStyle } = {
   note: "Each PMOD label shows its FPGA package pin from icebreaker.pcf. Pins 5 and 11 are GND, 6 and 12 are 3.3 V. Connector positions are approximate."
 };
 
-export const EXTRA_BOARDS = [arduinoNano, arduinoMega, raspberryPico, bluePill, iceBreaker];
+// Header names and order are transcribed from each linked esp-dev-kits guide.
+// Viewed with the antenna at the left: pin 1 is at the left of both rows,
+// except DevKitM's single perimeter-numbered table (P18 faces P17).
+const S3_J1 = ["3V3", "3V3", "RST", "4", "5", "6", "7", "15", "16", "17", "18", "8", "3", "46", "9", "10", "11", "12", "13", "14", "5V", "G"];
+const S3_J3 = ["G", "TX", "RX", "1", "2", "42", "41", "40", "39", "38", "37", "36", "35", "0", "45", "48", "47", "21", "20", "19", "G", "G"];
+const C3_J1 = ["GND", "3V3", "3V3", "IO2", "IO3", "GND", "RST", "GND", "IO0", "IO1", "IO10", "GND", "5V", "5V", "GND"];
+const C3_J3 = ["GND", "TX", "RX", "GND", "IO9", "IO8", "GND", "IO7", "IO6", "IO5", "IO4", "GND", "IO18", "IO19", "GND"];
+const C6_J1 = ["3V3", "RST", "4", "5", "6", "7", "0", "1", "8", "10", "11", "2", "3", "5V", "G", "NC"];
+const C6_J3 = ["G", "TX", "RX", "15", "23", "22", "21", "20", "19", "18", "9", "G", "13", "12", "G", "NC"];
+const M_PINS = ["GND", "3V3", "I36", "I37", "I38", "I39", "RST", "I34", "I35", "IO32", "IO33", "IO25", "IO26", "IO27", "IO14", "5V", "GND",
+  "IO12", "IO13", "IO15", "IO2", "IO0", "IO4", "IO9", "IO10", "IO5", "IO18", "IO23", "IO19", "IO22", "IO21", "RXD0", "TXD0", "GND"];
+const S2_J2 = ["3V3", "IO0", "IO1", "IO2", "IO3", "IO4", "IO5", "IO6", "IO7", "IO8", "IO9", "IO10", "IO11", "IO12", "IO13", "IO14", "IO15", "IO16", "IO17", "5V0", "GND"];
+// The guide has a numbering typo at IO34/IO33 (16/17/17); these are
+// consecutive physical contacts 15/16/17 in the linked schematic and J3 signal order.
+const S2_J3 = ["GND", "RST", "IO46", "IO45", "IO44", "IO43", "IO42", "IO41", "IO40", "IO39", "IO38", "IO37", "IO36", "IO35", "IO34", "IO33", "IO26", "IO21", "IO20", "IO19", "IO18"];
+const espPins = (a: string[], b: string[], gap: number, first = "J1"): PinDef[] => [
+  ...row(a, 0, 0, (_, i) => `${first}_${i + 1}`), ...row(b, 0, gap, (_, i) => `J3_${i + 1}`)
+];
+const guideRoot = "https://docs.espressif.com/projects/esp-dev-kits/en/latest/";
+const espDocs = (guide: string, schematic: string, dimensions: string) => [
+  { label: "Official user guide", url: guideRoot + guide }, { label: "Schematic (PDF)", url: "https://dl.espressif.com/dl/schematics/" + schematic },
+  { label: "Dimensions / PCB layout (PDF)", url: "https://dl.espressif.com/dl/schematics/" + dimensions }
+];
+const pinoutOnly = "Pinout and wiring only. This chip is not emulated.";
+const espLicence = "Espressif reference design; no explicit hardware licence stated in the user guide.";
+// Component locations are schematic approximations, rotated to match the horizontal canvas.
+const espStyle = (w: number, gap: number, count: number, module: string, moduleLength: number, dualUsb: boolean, rgb?: string, usbC = false): BoardStyle => ({
+  color: "#202326", finish: "matte", outline: rectangularOutline(w, gap + 1), holes: [],
+  headers: [[-0.5, -0.5, count, 1], [-0.5, gap - 0.5, count, 1]],
+  silk: [{ x: moduleLength + 1.5, y: 2.3, text: rgb ? `RGB@IO${rgb}` : "RST", size: 0.28 }],
+  components: [
+    { kind: "module", x: 0.15, y: 1.5, w: moduleLength, h: gap - 3, ref: "MODULE", name: module, detail: "Shielded MCU and radio module with a PCB antenna at the left end." },
+    { kind: "ic", x: moduleLength + 1, y: 3.4, w: 1.6, h: 1.6, ref: "UART", name: "USB-to-UART bridge", detail: "Connects the UART programming interface to USB." },
+    { kind: "regulator", x: moduleLength + 1, y: 6.1, w: 1.5, h: 1, ref: "LDO", name: "3.3 V LDO", detail: "Regulates the 5 V supply to 3.3 V." },
+    { kind: "button", x: w - 4.3, y: 1.5, w: 1.3, h: 1.1, ref: "BOOT", name: "Boot button", detail: "Holds the boot strapping signal low to select firmware download mode." },
+    { kind: "button", x: w - 4.3, y: gap - 3.1, w: 1.3, h: 1.1, ref: "RESET", name: "Reset button", detail: "Pulls the module enable signal low to reset the chip." },
+    { kind: "usb", x: w - 2.5, y: dualUsb ? 1.5 : gap / 2 - 1.5, w: 2.4, h: dualUsb ? 2.5 : 3, ref: "USB-UART", name: usbC ? "USB Type-C (UART)" : "Micro-B USB (UART)", detail: "Supplies 5 V power and connects to the USB-to-UART bridge." },
+    ...(dualUsb ? [{ kind: "usb" as const, x: w - 2.5, y: gap - 4, w: 2.4, h: 2.5, ref: "USB", name: usbC ? "USB Type-C (native)" : "Micro-B USB (native)", detail: "Connects the chip's native USB interface and supplies power." }] : []),
+    ...(rgb ? [{ kind: "led" as const, x: moduleLength + 3.1, y: 4.1, w: 0.5, h: 0.5, ref: "RGB", name: "Addressable RGB LED", detail: `Driven by GPIO${rgb}.`, pin: module.includes("MINI") || module.includes("S2") ? `IO${rgb}` : rgb }] : [])
+  ]
+});
+const s3Guide = "esp32s3/esp32-s3-devkitc-1/user_guide_v1.1.html";
+const s3Pins = espPins(S3_J1, S3_J3, 9);
+export const esp32S3DevKitC1: PartDef & { style: BoardStyle } = {
+  type: "esp32-s3-devkitc-1", name: "ESP32-S3-DevKitC-1 v1.1", role: "board", category: "boards", w: 62.74 / 2.54, h: 10, pins: s3Pins,
+  groups: [gnds(s3Pins), supplies(s3Pins, "3V3")], style: { ...espStyle(62.74 / 2.54, 9, 22, "ESP32-S3-WROOM-1", 10, true, "38"),
+    silk: [{ x: 11.5, y: 2.3, text: "RGB@IO38", size: 0.28 }, { x: 16.5, y: 6.4, text: "ESP32-S3-DevKitC-1", size: 0.3 }] },
+  mcu: "ESP32-S3, dual Xtensa LX7, up to 240 MHz", run: pinoutOnly, licence: espLicence,
+  source: { label: "Espressif user guide v1.1", url: guideRoot + s3Guide },
+  docs: espDocs(s3Guide, "SCH_ESP32-S3-DevKitC-1_V1.1_20220413.pdf", "esp_idf/DXF_ESP32-S3-DevKitC-1_V1.1_20220429.pdf"),
+  note: "J1/J3 start at the antenna end; 0.9 in row spacing. v1.1 RGB LED is on GPIO38. GPIO35/36/37 are reserved on octal-memory variants. Component positions are approximate."
+};
+const c3Guide = "esp32c3/esp32-c3-devkitm-1/user_guide.html";
+const c3Pins = espPins(C3_J1, C3_J3, 9);
+export const esp32C3DevKitM1: PartDef & { style: BoardStyle } = {
+  type: "esp32-c3-devkitm-1", name: "ESP32-C3-DevKitM-1", role: "board", category: "boards", w: 38.91 / 2.54, h: 10, pins: c3Pins,
+  groups: [gnds(c3Pins), supplies(c3Pins, "3V3"), supplies(c3Pins, "5V")], style: espStyle(38.91 / 2.54, 9, 15, "ESP32-C3-MINI-1", 6.1, false, "8"),
+  mcu: "ESP32-C3, RISC-V, up to 160 MHz", run: pinoutOnly, licence: espLicence,
+  source: { label: "Espressif user guide", url: guideRoot + c3Guide },
+  docs: espDocs(c3Guide, "SCH_ESP32-C3-DEVKITM-1_V1_20200915A.pdf", "DIMENSION_ESP32-C3-DEVKITM-1_V1_20200915AA.pdf"),
+  note: "J1/J3 numbered from the antenna end; 0.9 in row spacing. RGB LED on GPIO8; GPIO2/8/9 are strapping pins. Component positions are approximate."
+};
+const c6Guide = "esp32c6/esp32-c6-devkitc-1/user_guide.html";
+const c6Pins = espPins(C6_J1, C6_J3, 9);
+export const esp32C6DevKitC1: PartDef & { style: BoardStyle } = {
+  type: "esp32-c6-devkitc-1", name: "ESP32-C6-DevKitC-1 v1.2", role: "board", category: "boards", w: 51.8 / 2.54, h: 10, pins: c6Pins,
+  groups: [gnds(c6Pins)],
+  style: { ...espStyle(51.8 / 2.54, 9, 16, "ESP32-C6-WROOM-1", 9, true, "8", true), outline: roundedOutline(51.8 / 2.54, 10, 0.2),
+    components: [...espStyle(51.8 / 2.54, 9, 16, "ESP32-C6-WROOM-1", 9, true, "8", true).components!,
+      { kind: "jumper", x: 13.2, y: 6.1, w: 1, h: 0.7, ref: "J5", name: "Current measurement jumper", detail: "Remove the shunt and insert an ammeter to measure module supply current." }] },
+  mcu: "ESP32-C6, RISC-V, up to 160 MHz", run: pinoutOnly, licence: espLicence,
+  source: { label: "Espressif user guide v1.2", url: guideRoot + c6Guide },
+  docs: espDocs(c6Guide, "esp32-c6-devkitc-1-schematics_v1.2.pdf", "esp32-c6-devkitc-1-dimensions_v1.2.pdf"),
+  note: "J1/J3 numbered from the antenna end; 0.9 in row spacing. Both pin 16 contacts are NC and are not connected. RGB LED on GPIO8. J5 is drawn with its factory shunt fitted. Component positions are approximate."
+};
+const mGuide = "esp32/esp32-devkitm-1/user_guide.html";
+const mPins = [...row(M_PINS.slice(0, 17), 0, 0, (_, i) => `P${i + 1}`), ...row(M_PINS.slice(17).reverse(), 0, 9, (_, i) => `P${34 - i}`)];
+export const esp32DevKitM1: PartDef & { style: BoardStyle } = {
+  type: "esp32-devkitm-1", name: "ESP32-DevKitM-1", role: "board", category: "boards", w: 43.81 / 2.54, h: 10, pins: mPins,
+  groups: [gnds(mPins)], style: espStyle(43.81 / 2.54, 9, 17, "ESP32-MINI-1", 7.2, false),
+  mcu: "ESP32, Xtensa LX6, up to 240 MHz", run: pinoutOnly, licence: espLicence,
+  source: { label: "Espressif user guide", url: guideRoot + mGuide },
+  docs: espDocs(mGuide, "SCH_ESP32-DEVKITM-1_V1_20200910A.pdf", "PCB_ESP32-DevKitM-1_V1_20200910AE.pdf"),
+  note: "P1-P34 follow the guide's perimeter numbering; P34 faces P1. 0.9 in row spacing. I34-I39 are input-only; early boards have a single-core module. Component positions are approximate."
+};
+const s2Guide = "esp32s2/esp32-s2-saola-1/user_guide_v1.2.html";
+const s2Pins = espPins(S2_J2, S2_J3, 10, "J2").map((p) => p.label === "5V0" ? { ...p, power: 1 as const } : p);
+export const esp32S2Saola1: PartDef & { style: BoardStyle } = {
+  type: "esp32-s2-saola-1", name: "ESP32-S2-Saola-1 v1.2", role: "board", category: "boards", w: 53.9 / 2.54, h: 27.9 / 2.54, pins: s2Pins,
+  groups: [gnds(s2Pins)], style: { ...espStyle(53.9 / 2.54, 10, 21, "ESP32-S2-WROVER", 10, false, "18"), outline: rectangularOutline(53.9 / 2.54, 27.9 / 2.54) },
+  mcu: "ESP32-S2, Xtensa LX7, up to 240 MHz", run: pinoutOnly, licence: espLicence,
+  source: { label: "Espressif user guide v1.2", url: guideRoot + s2Guide },
+  docs: espDocs(s2Guide, "ESP32-S2-SAOLA-1_V1.1_schematics.pdf", "ESP32-S2-Saola-1_V1.2_Dimensions.pdf"),
+  note: "J2/J3 start at the antenna end; 1.0 in row spacing. J3 contacts follow table signal order, correcting the numbering typo against the linked schematic: IO34=15, IO33=16, IO26=17. RGB LED on GPIO18. Component positions are approximate."
+};
+
+export const EXTRA_BOARDS = [arduinoNano, arduinoMega, raspberryPico, bluePill, iceBreaker,
+  esp32S3DevKitC1, esp32C3DevKitM1, esp32C6DevKitC1, esp32DevKitM1, esp32S2Saola1];

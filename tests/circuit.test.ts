@@ -137,26 +137,115 @@ test("an Arduino Nano runs a sketch on its own pin numbering", async () => {
   assert.equal(uno.pin(nano.pins.find((p) => p.id === "P16")!.label!), "high");
 });
 
-test("on-board components stay inside each board and clear of headers and each other", () => {
+test("on-board components and silkscreen stay clear of headers, pin labels and each other", () => {
   for (const d of CATALOG.filter((x) => x.style)) {
     const st = d.style!, comps = st.components ?? [];
     assert.ok(comps.some((c) => c.kind === "ic" || c.kind === "module"), `${d.type} has a processor`);
     const over = (a: number[], b: number[]) => a[0] < b[0] + b[2] - 0.01 && b[0] < a[0] + a[2] - 0.01 && a[1] < b[1] + b[3] - 0.01 && b[1] < a[1] + a[3] - 0.01;
+    const at = new Set(d.pins.map((q) => `${q.x},${q.y}`));
+    const bands = d.pins.flatMap((q) => {
+      if (at.has(`${q.x},${q.y - 1}`) && at.has(`${q.x},${q.y + 1}`)) return [];
+      const below = at.has(`${q.x},${q.y - 1}`) ? true : at.has(`${q.x},${q.y + 1}`) ? false : q.y < d.h / 2;
+      return [{ pin: q.label ?? q.id, rect: below ? [q.x - 0.5, q.y + 0.55, 1, 0.75] : [q.x - 0.5, q.y - 1.05, 1, 0.75] }];
+    });
+    const silks = (st.silk ?? []).map((t) => {
+      const width = 0.6 * t.size * t.text.length;
+      const dx = t.anchor === "start" ? 0 : t.anchor === "end" ? -width : -width / 2;
+      // SVG text coordinates are the anchor on the baseline. Rotate all corners
+      // so middle/end anchors and both supported rotations use the same bounds.
+      const corners = [[dx, -t.size], [dx + width, -t.size], [dx, 0], [dx + width, 0]].map(([x, y]) =>
+        t.rotate === 90 ? [t.x - y, t.y + x] : t.rotate === 270 ? [t.x + y, t.y - x] : [t.x + x, t.y + y]);
+      const xs = corners.map(([x]) => x), ys = corners.map(([, y]) => y);
+      return { text: t.text, rect: [Math.min(...xs), Math.min(...ys), Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)] };
+    });
+    silks.forEach((t, i) => {
+      const [x, y, w, h] = t.rect;
+      assert.ok(x >= -0.5 && y >= -0.5 && x + w <= d.w - 0.5 && y + h <= d.h - 0.5, `${d.type} silk ${t.text} outside`);
+      for (const hd of st.headers) assert.ok(!over(t.rect, hd), `${d.type} silk ${t.text} on a header`);
+      for (const band of bands) assert.ok(!over(t.rect, band.rect), `${d.type} silk ${t.text} covers pin ${band.pin}`);
+      for (const c of comps) assert.ok(!over(t.rect, [c.x, c.y, c.w, c.h + (c.kind === "led" || c.kind === "button" ? 0.7 : 0)]), `${d.type} silk ${t.text} overlaps ${c.ref}`);
+      for (const o of silks.slice(i + 1)) assert.ok(!over(t.rect, o.rect), `${d.type} silk ${t.text} overlaps ${o.text}`);
+    });
     comps.forEach((c, i) => {
       const r = [c.x, c.y, c.w, c.h];
       const edge = c.kind === "usb" || c.kind === "jack" ? 1.6 : 0.01;
       assert.ok(c.x >= -0.5 - edge && c.y >= -0.5 - edge && c.x + c.w <= d.w - 0.5 + edge && c.y + c.h <= d.h - 0.5 + edge, `${d.type} ${c.ref} outside`);
       for (const hd of st.headers) assert.ok(!over(r, hd), `${d.type} ${c.ref} on a header`);
-      const at = new Set(d.pins.map((q) => `${q.x},${q.y}`));
       const drawn = [c.x, c.y, c.w, c.h + (c.kind === "led" || c.kind === "button" ? 0.7 : 0)];
-      for (const q of d.pins) {
-        if (at.has(`${q.x},${q.y - 1}`) && at.has(`${q.x},${q.y + 1}`)) continue;
-        const below = at.has(`${q.x},${q.y - 1}`) ? true : at.has(`${q.x},${q.y + 1}`) ? false : q.y < d.h / 2;
-        const band = below ? [q.x - 0.5, q.y + 0.55, 1, 0.75] : [q.x - 0.5, q.y - 1.05, 1, 0.75];
-        assert.ok(!over(drawn, band), `${d.type} ${c.ref} covers the label of pin ${q.label ?? q.id}`);
-      }
+      for (const band of bands) assert.ok(!over(drawn, band.rect), `${d.type} ${c.ref} covers the label of pin ${band.pin}`);
       comps.slice(i + 1).forEach((o) => assert.ok(!over(r, [o.x, o.y, o.w, o.h]), `${d.type} ${c.ref} overlaps ${o.ref}`));
       assert.ok(c.ref && c.name && c.detail, `${d.type} component text`);
     });
   }
+});
+
+
+test("Espressif headers preserve every signal in the official guide tables", () => {
+  const cases: [string, string, string[], number][] = [
+    ["esp32-s3-devkitc-1", "J1", ["3V3 3V3 RST 4 5 6 7 15 16 17 18 8 3 46 9 10 11 12 13 14 5V G", "G TX RX 1 2 42 41 40 39 38 37 36 35 0 45 48 47 21 20 19 G G"], 9],
+    ["esp32-c3-devkitm-1", "J1", ["GND 3V3 3V3 IO2 IO3 GND RST GND IO0 IO1 IO10 GND 5V 5V GND", "GND TX RX GND IO9 IO8 GND IO7 IO6 IO5 IO4 GND IO18 IO19 GND"], 9],
+    ["esp32-c6-devkitc-1", "J1", ["3V3 RST 4 5 6 7 0 1 8 10 11 2 3 5V G NC", "G TX RX 15 23 22 21 20 19 18 9 G 13 12 G NC"], 9],
+    ["esp32-s2-saola-1", "J2", ["3V3 IO0 IO1 IO2 IO3 IO4 IO5 IO6 IO7 IO8 IO9 IO10 IO11 IO12 IO13 IO14 IO15 IO16 IO17 5V0 GND", "GND RST IO46 IO45 IO44 IO43 IO42 IO41 IO40 IO39 IO38 IO37 IO36 IO35 IO34 IO33 IO26 IO21 IO20 IO19 IO18"], 10]
+  ];
+  for (const [type, first, tables, gap] of cases) {
+    const d = CATALOG.find((d) => d.type === type)!;
+    assert.ok(d, type);
+    assert.equal(d.pins.length, tables.join(" ").split(" ").length);
+    tables.forEach((table, side) => table.split(" ").forEach((label, i) => {
+      const p = d.pins.find((p) => p.id === `${side ? "J3" : first}_${i + 1}`)!;
+      assert.deepEqual([p.label, p.x, p.y], [label, i, side * gap], `${type} ${p.id}`);
+    }));
+  }
+  const m = CATALOG.find((d) => d.type === "esp32-devkitm-1")!;
+  const labels = "GND 3V3 I36 I37 I38 I39 RST I34 I35 IO32 IO33 IO25 IO26 IO27 IO14 5V GND IO12 IO13 IO15 IO2 IO0 IO4 IO9 IO10 IO5 IO18 IO23 IO19 IO22 IO21 RXD0 TXD0 GND".split(" ");
+  assert.equal(m.pins.length, 34);
+  labels.forEach((label, i) => {
+    const p = m.pins.find((p) => p.id === `P${i + 1}`)!;
+    assert.deepEqual([p.label, p.x, p.y], [label, i < 17 ? i : 33 - i, i < 17 ? 0 : 9]);
+  });
+});
+
+test("new Espressif boards have distinct modules, documented metadata and connected grounds", () => {
+  const boards = CATALOG.filter((d) => /^esp32-(s3-devkitc-1|c3-devkitm-1|c6-devkitc-1|devkitm-1|s2-saola-1)$/.test(d.type));
+  assert.equal(boards.length, 5);
+  for (const d of boards) {
+    assert.equal(d.role, "board");
+    assert.equal(d.run, "Pinout and wiring only. This chip is not emulated.");
+    assert.match(d.source!.url, /^https:\/\/docs\.espressif\.com\/projects\/esp-dev-kits\//);
+    assert.ok(d.docs!.some((x) => /schematic/i.test(x.label) && /\.pdf$/.test(x.url)));
+    assert.ok(d.licence && d.mcu && d.note);
+    assert.equal(new Set(d.pins.map((p) => p.id)).size, d.pins.length);
+    const c = doc([{ id: "b", type: d.type, x: 0, y: 0 }]), nets = buildNets(c);
+    const ground = d.pins.filter((p) => /^(G|GND)$/.test(p.label!));
+    assert.ok(ground.length > 1);
+    for (const p of d.pins) {
+      assert.equal(p.power, /^(G|GND)$/.test(p.label!) ? 0 : /^(3V3|5V|5V0)$/.test(p.label!) ? 1 : undefined, `${d.type} ${p.id}`);
+      if (p.power === 0) assert.equal(nets.net(`b:${p.id}`), nets.net(`b:${ground[0].id}`));
+      if (p.label === "NC") assert.ok(!(d.groups ?? []).some((g) => g.includes(p.id)), "NC must remain isolated");
+    }
+    assert.ok(d.style!.components!.some((c) => c.kind === "module" && /^ESP32/.test(c.name)));
+  }
+  assert.equal(new Set(boards.map((d) => d.style!.components!.find((c) => c.kind === "module")!.name)).size, 5);
+});
+
+test("board finishes and Pico mounting geometry are explicit", () => {
+  const types = ["arduino-nano", "arduino-mega-2560", "raspberry-pi-pico", "stm32-blue-pill", "icebreaker", "esp32-s3-devkitc-1", "esp32-c3-devkitm-1", "esp32-c6-devkitc-1", "esp32-devkitm-1", "esp32-s2-saola-1"];
+  for (const type of types) {
+    const d = CATALOG.find((d) => d.type === type)!;
+    assert.ok(d.style!.outline!.length >= 4, type);
+    assert.ok(d.style!.silk!.length > 0, type);
+    assert.ok(["glossy", "matte"].includes(d.style!.finish!), type);
+  }
+  assert.deepEqual(CATALOG.find((d) => d.type === "arduino-nano")!.style!.holes, []);
+  const pico = CATALOG.find((d) => d.type === "raspberry-pi-pico")!;
+  assert.equal(pico.w * 2.54, 51);
+  assert.equal(pico.h * 2.54, 21);
+  const holes = pico.style!.holes!;
+  assert.equal(holes.length, 4);
+  for (const [x, y, r] of holes) {
+    assert.ok(Math.abs(r * 2 * 2.54 - 2.1) < 1e-9);
+    assert.ok(x - r >= -0.5 && x + r <= pico.w - 0.5 && y - r >= -0.5 && y + r <= pico.h - 0.5);
+  }
+  assert.ok(Math.abs((holes[1][0] - holes[0][0]) * 2.54 - 47) < 1e-9);
+  assert.ok(Math.abs((holes[2][1] - holes[0][1]) * 2.54 - 11.4) < 1e-9);
 });

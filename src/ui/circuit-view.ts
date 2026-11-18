@@ -103,7 +103,9 @@ function drawComponent(c: BoardComponent): string {
 /** Generic development board: outline, headers, processor, USB and pin labels from the board definition. */
 export function drawBoard(def: PartDef): string {
   const st = def.style!;
-  let s = `<rect x="-0.5" y="-0.5" width="${def.w}" height="${def.h}" rx="0.5" fill="${esc(st.color)}" class="cv-devboard"/>`;
+  let s = st.outline?.length ? `<path d="M${st.outline.map(([x, y]) => `${x} ${y}`).join("L")}Z" fill="${esc(st.color)}" class="cv-devboard"/>` : `<rect x="-0.5" y="-0.5" width="${def.w}" height="${def.h}" rx="0.5" fill="${esc(st.color)}" class="cv-devboard"/>`;
+  for (const [x, y, r] of st.holes ?? []) s += `<circle cx="${x}" cy="${y}" r="${r + 0.22}" class="cv-hole-ring"/><circle cx="${x}" cy="${y}" r="${r}" class="cv-mount"/>`;
+  for (const t of st.silk ?? []) s += `<text x="${t.x}" y="${t.y}" font-size="${t.size}" text-anchor="${t.anchor ?? "middle"}" class="cv-silk cv-print"${t.rotate ? ` transform="rotate(${t.rotate === 90 ? 90 : -90} ${t.x} ${t.y})"` : ""}>${esc(t.text)}</text>`;
   if (st.usb) s += `<rect x="${st.usb[0]}" y="${st.usb[1]}" width="${st.usb[2]}" height="${st.usb[3]}" rx="0.2" class="cv-metal"/>`;
   for (const [x, y, w, hh] of st.headers) s += `<rect x="${x}" y="${y}" width="${w}" height="${hh}" class="cv-header"/>`;
   if (st.chip) { const [x, y, w, hh, name] = st.chip; s += `<rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="0.15" class="cv-ic"/>` + label(x + w / 2, y + hh / 2 + 0.2, name, fitSize(name, 0.55) * Math.min(1.6, w / 2.2), "cv-ic-txt"); }
@@ -116,7 +118,16 @@ export function drawBoard(def: PartDef): string {
     const column = at.has(`${q.x},${q.y - 1}`) && at.has(`${q.x},${q.y + 1}`) || (at.has(`${q.x - 1},${q.y}`) !== at.has(`${q.x + 1},${q.y}`) && (at.has(`${q.x},${q.y - 1}`) || at.has(`${q.x},${q.y + 1}`)) && !at.has(`${q.x + 2},${q.y}`) && !at.has(`${q.x - 2},${q.y}`));
     const below = at.has(`${q.x},${q.y - 1}`) ? true : at.has(`${q.x},${q.y + 1}`) ? false : q.y < def.h / 2;
     if (column) s += `<text x="${q.x + (q.x === def.w - 2 ? 0.55 : -0.55)}" y="${q.y + 0.14}" font-size="0.34" class="cv-silk" text-anchor="${q.x === def.w - 2 ? "start" : "end"}">${esc(text)}</text>`;
-    else s += label(q.x, below ? q.y + 1.15 : q.y - 0.7, text, Math.min(0.36, 0.84 / Math.max(1, text.length * 0.6)), "cv-silk");
+    else {
+      const size = Math.min(0.36, 0.84 / Math.max(1, text.length * 0.6));
+      let ly = below ? q.y + 1.15 : q.y - 0.7;
+      for (const [hx, hy, hr] of st.holes ?? []) {
+        if (Math.abs(hx - q.x) > hr + 0.75) continue;
+        const top = ly - size, bottom = ly + 0.05, near = hy - hr - 0.25, far = hy + hr + 0.25;
+        if (bottom > near && top < far) ly = below ? q.y - 0.75 : q.y + 0.75 + size;
+      }
+      s += label(q.x, ly, text, size, "cv-silk");
+    }
   }
   return s;
 }
