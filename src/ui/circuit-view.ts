@@ -3,6 +3,7 @@ import { emptyCircuit, nextId, pinKey, pinWorld, readCircuit, sizeOf, splitKey, 
 import { buildNets, type Nets } from "../circuit/nets.ts";
 import { evaluate, SEGMENTS, type CircuitState } from "../circuit/sim.ts";
 import { AvrUno, UNO_PINS } from "../mcu/avr.ts";
+import { Esp32Link } from "../mcu/esp32-link.ts";
 import { $, esc, h, storage, svg } from "./dom.ts";
 import { addTranslations, t } from "./i18n.ts";
 import { icon } from "./icons.ts";
@@ -23,6 +24,9 @@ addTranslations("pt", {
   "Your HDL design drives this header.": "O seu projeto HDL controla este conector.", "pin order from the official guide, positions approximate": "ordem dos pinos do guia oficial, posições aproximadas",
   "Load sketch (.hex)": "Carregar sketch (.hex)", "Remove sketch": "Remover sketch", "Reset": "Reiniciar", "Serial monitor": "Monitor serial",
   "In the Arduino IDE use Sketch > Export Compiled Binary, or run arduino-cli compile -e, then load the .hex file.": "No Arduino IDE use Sketch > Exportar binário compilado, ou rode arduino-cli compile -e, e carregue o arquivo .hex.",
+  "Bridge address": "Endereço da ponte", "Run firmware (merged flash .bin)": "Executar firmware (.bin da flash completa)", "Stop": "Parar", "Send to serial (Enter)": "Enviar pela serial (Enter)",
+  "idle": "parado", "connecting": "conectando", "running": "executando", "stopped": "parado", "error": "erro",
+  "ESP32 firmware runs in Espressif QEMU on this computer through the local bridge: node tools/esp32-bridge.mjs. QEMU emulates the UART but not GPIO, so the serial output shows here and the pins stay idle.": "O firmware do ESP32 roda no QEMU da Espressif neste computador pela ponte local: node tools/esp32-bridge.mjs. O QEMU emula a UART mas não os GPIOs, então a saída serial aparece aqui e os pinos ficam parados.",
   "Colour": "Cor", "Label": "Rótulo", "Common": "Comum", "anode": "ânodo", "cathode": "cátodo"
 });
 
@@ -137,6 +141,7 @@ export class CircuitView {
   private solderHold: { hole: PinHit; start: number; raf: number } | null = null;
   private readonly mcus = new Map<string, { hex: string; uno: AvrUno | null; error?: string }>();
   private raf = 0;
+  private readonly esp = new Map<string, Esp32Link>();
   private lastRun = 0;
 
   constructor(root: HTMLElement, bench: Workbench) {
@@ -375,7 +380,9 @@ export class CircuitView {
         ${this.doc.firmware?.[p.id] ? `<button class="sb-btn" data-mcu="reset">${icon("restart")}<span>${t("Reset")}</span></button><button class="sb-btn sb-ghost" data-mcu="remove">${icon("trash")}<span>${t("Remove sketch")}</span></button>` : ""}
         ${this.mcus.get(p.id)?.error ? `<p class="sb-error">${esc(this.mcus.get(p.id)!.error)}</p>` : ""}
         <p class="sb-note">${t("In the Arduino IDE use Sketch > Export Compiled Binary, or run arduino-cli compile -e, then load the .hex file.")}</p>
-        <h4>${t("Serial monitor")}</h4><pre class="cv-serial" data-serial>${esc(this.mcus.get(p.id)?.uno?.serial ?? "")}</pre></div>` : ""}`;
+        <h4>${t("Serial monitor")}</h4><pre class="cv-serial" data-serial>${esc(this.mcus.get(p.id)?.uno?.serial ?? "")}</pre></div>` : ""}
+      ${d.role === "esp32-devkitc" ? this.espPanel(p.id) : ""}`;
+    if (d.role === "esp32-devkitc") this.wireEsp(el, p.id);
     el.querySelector<HTMLInputElement>("[data-hex]")?.addEventListener("change", async (e) => {
       const file = (e.target as HTMLInputElement).files?.[0];
       if (!file || file.size > 400_000) return;
@@ -389,6 +396,40 @@ export class CircuitView {
     el.querySelectorAll<HTMLInputElement | HTMLSelectElement>("[data-prop]").forEach((inp) => {
       inp.onchange = () => { this.snapshot(); (p.props ??= {})[inp.dataset.prop!] = inp.value.slice(0, 24); this.changed(); };
     });
+  }
+
+  private espPanel(id: string): string {
+    const link = this.esp.get(id), url = storage.get("esp32-bridge") ?? "";
+    return `<div class="cv-mcu"><label class="cv-prop">${t("Bridge address")}<input class="sb-input" data-esp="url" placeholder="ws://127.0.0.1:8765/?token=…" value="${esc(url)}"></label>
+      <label class="sb-btn">${icon("upload")}<span>${t("Run firmware (merged flash .bin)")}</span><input type="file" accept=".bin" class="sb-visually-hidden" data-esp="bin"></label>
+      ${link && (link.state === "running" || link.state === "connecting") ? `<button class="sb-btn" data-esp="stop">${icon("close")}<span>${t("Stop")}</span></button>` : ""}
+      <p class="sb-note" data-esp="state">${esc(link ? `${t(link.state)}${link.message ? ` · ${link.message}` : ""}` : "")}</p>
+      <p class="sb-note">${t("ESP32 firmware runs in Espressif QEMU on this computer through the local bridge: node tools/esp32-bridge.mjs. QEMU emulates the UART but not GPIO, so the serial output shows here and the pins stay idle.")}</p>
+      <h4>${t("Serial monitor")}</h4><pre class="cv-serial" data-serial>${esc(link?.serial ?? "")}</pre>
+      <input class="sb-input" data-esp="input" placeholder="${t("Send to serial (Enter)")}"></div>`;
+  }
+
+  private wireEsp(el: HTMLElement, id: string) {
+    const url = el.querySelector<HTMLInputElement>("[data-esp=url]")!;
+    url.onchange = () => storage.set("esp32-bridge", url.value.trim());
+    el.querySelector<HTMLInputElement>("[data-esp=bin]")!.onchange = async (e) => {
+      const file = (e.target as HTMLInputElement).files?.[0];
+      if (!file || file.size > 16 * 1024 * 1024) return;
+      let link = this.esp.get(id);
+      if (!link) { link = new Esp32Link(); this.esp.set(id, link); }
+      link.onChange = () => {
+        if (this.selected !== id) return;
+        const out = this.root.querySelector<HTMLElement>("[data-serial]"), st = this.root.querySelector<HTMLElement>("[data-esp=state]");
+        if (out && out.textContent !== link!.serial) { out.textContent = link!.serial; out.scrollTop = out.scrollHeight; }
+        if (st) st.textContent = `${t(link!.state)}${link!.message ? ` · ${link!.message}` : ""}`;
+      };
+      link.start(url.value.trim(), await file.arrayBuffer());
+      this.renderProps();
+    };
+    const stop = el.querySelector<HTMLElement>("[data-esp=stop]");
+    if (stop) stop.onclick = () => { this.esp.get(id)?.stop(); this.renderProps(); };
+    const input = el.querySelector<HTMLInputElement>("[data-esp=input]")!;
+    input.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") { this.esp.get(id)?.send(`${input.value}\r\n`); input.value = ""; } };
   }
 
   private setTool(tool: Tool) {
@@ -625,7 +666,7 @@ export class CircuitView {
   shown() { if (!this.fitted) { this.fitted = true; requestAnimationFrame(() => this.fit()); } this.simulate(); }
 
   dispose() {
-    clearTimeout(this.raf); this.raf = 0; this.mcus.clear(); if (Object.keys(this.sent).length) this.bench.host.send({ type: "external", levels: Object.fromEntries(Object.keys(this.sent).map((k) => [k, null])) }); }
+    clearTimeout(this.raf); this.raf = 0; this.mcus.clear(); this.esp.forEach((l) => l.stop()); this.esp.clear(); if (Object.keys(this.sent).length) this.bench.host.send({ type: "external", levels: Object.fromEntries(Object.keys(this.sent).map((k) => [k, null])) }); }
 }
 
 export const circuitHolder = (): HTMLElement => h("div", { class: "cv-host" });
