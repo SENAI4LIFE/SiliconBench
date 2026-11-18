@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { outputPins, validateArt, validateBoard, type BoardDef } from "../src/core/board.ts";
-import { overlaps, passiveLabels, type Box } from "./silk.ts";
+import { mainTexts, overlaps, passiveBodies, passiveLabels, type Box } from "./silk.ts";
 
 const root = join(import.meta.dirname, "..", "public", "boards");
 const index = JSON.parse(readFileSync(join(root, "index.json"), "utf8")) as { id: string; path: string }[];
@@ -43,14 +43,23 @@ for (const entry of index) {
   });
   test(`${entry.id}: designator labels do not overlap parts or each other`, () => {
     const labels = passiveLabels(readFileSync(join(dir, def.art.front), "utf8"));
-    const owns = [...new Set(labels.map((l) => l.own).filter(Boolean))] as Box[];
+    const owns = passiveBodies(readFileSync(join(dir, def.art.front), "utf8"));
     const bodies = (def.model3d?.blocks ?? []).map((b) => b.rect as Box);
+    const texts = mainTexts(readFileSync(join(dir, def.art.front), "utf8"));
     const clashes: string[] = [];
     for (const l of labels) {
       const own = l.own;
       if (own && l.box[0] >= own[0] - 0.5 && l.box[1] >= own[1] - 0.5 && l.box[0] + l.box[2] <= own[0] + own[2] + 0.5 && l.box[1] + l.box[3] <= own[1] + own[3] + 0.5) continue;
-      if (owns.some((p) => p !== own && overlaps(l.box, p, 0.3)) || bodies.some((p) => overlaps(l.box, p, 0.3)) || labels.some((o) => o !== l && overlaps(l.box, o.box, 0.2))) clashes.push(l.text);
+      if (owns.some((p) => p !== own && overlaps(l.box, p, 0.3)) || bodies.some((p) => overlaps(l.box, p, 0.3)) || labels.some((o) => o !== l && overlaps(l.box, o.box, 0.2)) || texts.some((o) => overlaps(l.box, o.box, 0.2))) clashes.push(l.text);
     }
+    for (let i = 0; i < texts.length; i++) for (let j = i + 1; j < texts.length; j++) if (overlaps(texts[i].box, texts[j].box, 0.2)) clashes.push(`${texts[i].text} x ${texts[j].text}`);
+    assert.deepEqual(clashes, []);
+  });
+  test(`${entry.id}: passive parts keep a gap from board text`, () => {
+    const art = readFileSync(join(dir, def.art.front), "utf8");
+    const grow = (b: Box, g: number): Box => [b[0] - g, b[1] - g, b[2] + 2 * g, b[3] + 2 * g];
+    const texts = mainTexts(art);
+    const clashes = passiveBodies(art).filter((b) => texts.some((t) => overlaps(grow(t.box, 0.8), b, 0))).map((b) => b.map(Math.round).join(","));
     assert.deepEqual(clashes, []);
   });
   test(`${entry.id}: pads sit inside the board`, () => {

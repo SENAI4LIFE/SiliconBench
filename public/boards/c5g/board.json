@@ -694,7 +694,7 @@
    "category": "chip",
    "rect": [
     140,
-    118,
+    124,
     11,
     5.5
    ],
@@ -706,7 +706,7 @@
    "name": "SMD ceramic capacitor C1",
    "category": "chip",
    "rect": [
-    178,
+    176,
     113,
     11,
     5.5
@@ -1292,7 +1292,7 @@
    "category": "chip",
    "rect": [
     340,
-    224,
+    226,
     11,
     5.5
    ],
@@ -1343,8 +1343,8 @@
    "name": "Crystal or oscillator X1",
    "category": "clock",
    "rect": [
-    254,
     246,
+    244,
     26,
     13
    ],
@@ -1357,7 +1357,7 @@
    "category": "led",
    "rect": [
     287,
-    248,
+    244,
     7,
     12
    ],
@@ -1733,7 +1733,7 @@
    "name": "SMD ceramic capacitor C20",
    "category": "chip",
    "rect": [
-    600,
+    596,
     237,
     11,
     5.5
@@ -1954,7 +1954,7 @@
    "name": "SMD ceramic capacitor C39",
    "category": "chip",
    "rect": [
-    845,
+    847,
     231,
     11,
     5.5
@@ -1993,7 +1993,7 @@
    "name": "SMD ceramic capacitor",
    "category": "chip",
    "rect": [
-    790,
+    788,
     234,
     5.5,
     11
@@ -2630,7 +2630,7 @@
    "name": "Jumper JP6",
    "category": "jumper",
    "rect": [
-    276,
+    284,
     400,
     12,
     26
@@ -3060,7 +3060,7 @@
    "category": "jumper",
    "rect": [
     551,
-    320,
+    324,
     14,
     30
    ],
@@ -3073,7 +3073,7 @@
    "category": "chip",
    "rect": [
     571,
-    322,
+    324,
     14,
     28
    ],
@@ -4074,7 +4074,7 @@
    "category": "clock",
    "rect": [
     712,
-    670,
+    672,
     24,
     12
    ],
@@ -4086,7 +4086,7 @@
    "name": "SMD resistor R112",
    "category": "chip",
    "rect": [
-    628,
+    624,
     655,
     11,
     5.5
@@ -4177,8 +4177,8 @@
    "name": "Crystal or oscillator X20",
    "category": "clock",
    "rect": [
-    838,
-    646,
+    840,
+    636,
     22,
     13
    ],
