@@ -8,6 +8,7 @@ import { $, download, esc, h, storage } from "./ui/dom.ts";
 import { addTranslations, getLang, setLang, t, type Lang } from "./ui/i18n.ts";
 import { icon } from "./ui/icons.ts";
 import { installLegacyApi } from "./ui/legacy.ts";
+import { buildLibrary } from "./ui/library.ts";
 import { loadThree } from "./ui/view3d.ts";
 import { Workbench } from "./ui/workbench.ts";
 
@@ -26,6 +27,7 @@ function shell(embedded: Embedded | null): HTMLElement {
     <div class="sb-brand"><img src="" alt="" width="28" height="28" data-logo><b data-title>${esc(title)}</b><span class="sb-sep">/</span><span data-subtitle>${esc(embedded?.options?.subtitle ?? t("Simulator"))}</span></div>
     <nav class="sb-tabs" role="tablist" data-abas>
       <button role="tab" data-tab="board" aria-selected="true">${icon("board")}<span>${t("Simulator")}</span></button>
+      <button role="tab" data-tab="library" aria-selected="false">${icon("breadboard")}<span>${t("Library")}</span></button>
       <button role="tab" data-tab="import" aria-selected="false">${icon("import")}<span>${t("Import")}</span></button>
       <button role="tab" data-tab="sobre" aria-selected="false">${icon("help")}<span>${t("Help")}</span></button>
     </nav>
@@ -45,6 +47,7 @@ function shell(embedded: Embedded | null): HTMLElement {
   </header>
   <main class="sb-main">
     <section class="sb-page sb-visible" data-page="board"><div data-welcome></div><div data-app></div></section>
+    <section class="sb-page" data-page="library"><div data-library></div></section>
     <section class="sb-page" data-page="import"><div data-import></div></section>
     <section class="sb-page" data-page="sobre"><div data-help></div></section>
   </main>`;
@@ -176,6 +179,7 @@ ${e instanceof Error ? e.message : String(e)}`); }
   $(app, "[data-top=capture]").onclick = () => bench && void bench.capture(true);
   buildImport($(app, "[data-import]"), (b) => { boards.set(b.def.id, b); const sel = welcome.querySelector<HTMLSelectElement>("[data-board]"); if (sel && ![...sel.options].some((o) => o.value === b.def.id)) sel.insertAdjacentHTML("afterbegin", `<option value="${esc(b.def.id)}">${esc(b.def.name)}</option>`); });
   buildHelp($(app, "[data-help]"));
+  buildLibrary($(app, "[data-library]"), import.meta.env.BASE_URL);
   if (embedded?.project) await open(normalizeProject(embedded.project));
 }
 

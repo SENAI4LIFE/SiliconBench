@@ -110,3 +110,29 @@ test("readCircuit rejects unknown pins and joints off solderable boards", () => 
   assert.equal(d.wires.length, 0);
   assert.deepEqual(d.joints, [{ at: "pb:h0_0", quality: "good" }, { at: "pb:h1_1", quality: "bridge", bridge: "pb:h1_2" }]);
 });
+
+test("open boards follow their documented pin numbering", () => {
+  const def = (t: string) => CATALOG.find((d) => d.type === t)!;
+  const pin = (t: string, id: string) => def(t).pins.find((p) => p.id === id)!;
+  assert.equal(pin("arduino-nano", "P16").label, "D13");
+  assert.equal(pin("arduino-nano", "P30").label, "VIN");
+  assert.equal(pin("arduino-nano", "P1").x, pin("arduino-nano", "P30").x, "pin 30 faces pin 1");
+  assert.equal(pin("raspberry-pi-pico", "P1").label, "GP0");
+  assert.equal(pin("raspberry-pi-pico", "P40").label, "VBUS");
+  assert.equal(pin("raspberry-pi-pico", "P21").x, pin("raspberry-pi-pico", "P20").x, "pin 21 faces pin 20");
+  assert.equal(pin("stm32-blue-pill", "H1_1").label, "VBAT");
+  assert.equal(pin("stm32-blue-pill", "H2_20").label, "B12");
+  assert.equal(pin("icebreaker", "P1A_1").fpga, "4");
+  assert.equal(pin("icebreaker", "P2_10").fpga, "18");
+  assert.equal(pin("arduino-mega-2560", "D53").x, 38);
+  for (const d of CATALOG.filter((x) => x.category === "boards")) for (const u of [d.source?.url, ...(d.docs ?? []).map((x) => x.url)]) if (u) assert.match(u, /^https:\/\//, d.type);
+});
+
+test("an Arduino Nano runs a sketch on its own pin numbering", async () => {
+  const { AvrUno } = await import("../src/mcu/avr.ts");
+  const uno = new AvrUno(":0A000000259A2D9A5A9A09B1FECFF5\n:00000001FF");
+  uno.run(1, 1e9);
+  const nano = CATALOG.find((d) => d.type === "arduino-nano")!;
+  assert.equal(nano.role, "avr");
+  assert.equal(uno.pin(nano.pins.find((p) => p.id === "P16")!.label!), "high");
+});

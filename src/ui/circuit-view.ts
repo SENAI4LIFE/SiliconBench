@@ -2,7 +2,7 @@ import { CATALOG, fpgaTemplate, partDef, type PartDef, type PinDef } from "../ci
 import { emptyCircuit, nextId, pinKey, pinWorld, readCircuit, sizeOf, splitKey, type CircuitDoc, type JointQuality, type PartInst, type Rot } from "../circuit/model.ts";
 import { buildNets, type Nets } from "../circuit/nets.ts";
 import { evaluate, SEGMENTS, type CircuitState } from "../circuit/sim.ts";
-import { ALLOYS, AMBIENT, heatColor, MAX_MOLTEN, solderAt, WETTING_MARGIN, type Alloy } from "../circuit/solder.ts";
+import { ALLOYS, AMBIENT, heatColor, MAX_MOLTEN, solderAt, TAU, WETTING_MARGIN, type Alloy } from "../circuit/solder.ts";
 import { AvrUno, UNO_PINS } from "../mcu/avr.ts";
 import { Esp32Link } from "../mcu/esp32-link.ts";
 import { $, esc, h, storage, svg } from "./dom.ts";
@@ -19,7 +19,8 @@ addTranslations("pt", {
   "{part} has no current-limiting resistor.": "{part} está sem resistor limitador de corrente.",
   "Click a pin, then another pin, to run a wire. Esc cancels.": "Clique num pino e depois noutro para passar um fio. Esc cancela.",
   "Hold the iron on a hole and watch the joint temperature. Release once the solder has wetted (past the green mark); releasing earlier leaves a cold joint, and staying molten too long bridges to the next pad.": "Segure o ferro sobre um furo e acompanhe a temperatura da junta. Solte depois que a solda molhar (após a marca verde); soltar antes deixa uma solda fria, e manter a solda derretida por muito tempo faz uma ponte com o furo vizinho.",
-  "Iron": "Ferro", "heating": "aquecendo", "melting": "derretendo", "wetted": "molhou", "too long": "tempo demais", "peak": "pico", "melts at {t} °C · tip {tip} °C": "funde a {t} °C · ponta {tip} °C",
+  "Iron": "Ferro", "Model": "Modelo",
+  "First-order heating of the pad toward the tip temperature (time constant {tau} s, ambient {amb} °C). The solder wets at the liquidus plus {wet} °C; staying molten for more than {max} s spends the flux and bridges to the next pad. Liquidus: Sn63/Pb37 183 °C, Sn60/Pb40 190 °C, SAC305 220 °C. Real joints vary with tip size, pad copper and lead mass.": "Aquecimento de primeira ordem do pad até a temperatura da ponta (constante de tempo {tau} s, ambiente {amb} °C). A solda molha no liquidus mais {wet} °C; ficar derretida por mais de {max} s esgota o fluxo e faz ponte com o pad vizinho. Liquidus: Sn63/Pb37 183 °C, Sn60/Pb40 190 °C, SAC305 220 °C. Juntas reais variam com o tamanho da ponta, o cobre do pad e a massa do terminal.", "heating": "aquecendo", "melting": "derretendo", "wetted": "molhou", "too long": "tempo demais", "peak": "pico", "melts at {t} °C · tip {tip} °C": "funde a {t} °C · ponta {tip} °C",
   "Click a part, wire or joint to delete it.": "Clique num componente, fio ou solda para apagar.",
   "Drag parts to move them. R rotates, Delete removes. Click buttons and switches to use them.": "Arraste para mover. R gira, Delete apaga. Clique em botões e chaves para usá-los.",
   "Good joint": "Solda boa", "Cold joint: no contact": "Solda fria: sem contato", "Solder bridge to the next pad": "Ponte de solda com o furo vizinho",
@@ -29,6 +30,7 @@ addTranslations("pt", {
   "Bridge address": "Endereço da ponte", "Run firmware (merged flash .bin)": "Executar firmware (.bin da flash completa)", "Stop": "Parar", "Send to serial (Enter)": "Enviar pela serial (Enter)",
   "idle": "parado", "connecting": "conectando", "running": "executando", "stopped": "parado", "error": "erro",
   "ESP32 firmware runs in Espressif QEMU on this computer through the local bridge: node tools/esp32-bridge.mjs. QEMU emulates the UART but not GPIO, so the serial output shows here and the pins stay idle.": "O firmware do ESP32 roda no QEMU da Espressif neste computador pela ponte local: node tools/esp32-bridge.mjs. O QEMU emula a UART mas não os GPIOs, então a saída serial aparece aqui e os pinos ficam parados.",
+  "Processor": "Processador", "Simulation": "Simulação", "Licence": "Licença",
   "Colour": "Cor", "Label": "Rótulo", "Common": "Comum", "anode": "ânodo", "cathode": "cátodo"
 });
 
@@ -55,7 +57,28 @@ const pads = (pins: PinDef[], r: number) => pins.map((p) => `M${p.x - r} ${p.y}a
 const fitSize = (s: string, max: number) => Math.min(max, 0.92 / Math.max(1, s.length * 0.58));
 const label = (x: number, y: number, s: string, size = 0.55, cls = "") => `<text x="${x}" y="${y}" font-size="${size}" class="${cls}" text-anchor="middle">${esc(s)}</text>`;
 
-function drawPart(def: PartDef, inst: PartInst): string {
+/** Generic development board: outline, headers, processor, USB and pin labels from the board definition. */
+export function drawBoard(def: PartDef): string {
+  const st = def.style!;
+  let s = `<rect x="-0.5" y="-0.5" width="${def.w}" height="${def.h}" rx="0.5" fill="${esc(st.color)}" class="cv-devboard"/>`;
+  if (st.usb) s += `<rect x="${st.usb[0]}" y="${st.usb[1]}" width="${st.usb[2]}" height="${st.usb[3]}" rx="0.2" class="cv-metal"/>`;
+  for (const [x, y, w, hh] of st.headers) s += `<rect x="${x}" y="${y}" width="${w}" height="${hh}" class="cv-header"/>`;
+  if (st.chip) { const [x, y, w, hh, name] = st.chip; s += `<rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="0.15" class="cv-ic"/>` + label(x + w / 2, y + hh / 2 + 0.2, name, fitSize(name, 0.55) * Math.min(1.6, w / 2.2), "cv-ic-txt"); }
+  if (st.led) s += `<circle cx="${st.led[0]}" cy="${st.led[1]}" r="0.3" class="cv-smd-led" data-led="L"/>` + label(st.led[0] + 0.7, st.led[1] + 0.2, "L", 0.42, "cv-silk");
+  s += `<path d="${holes(def.pins, 0.18)}" class="cv-hole"/>`;
+  const at = new Set(def.pins.map((q) => `${q.x},${q.y}`));
+  for (const q of def.pins) {
+    const text = (q.label ?? q.id).replace(/ · pin \d+$/, "").replace(/^P\d[AB]?\./, "");
+    const column = at.has(`${q.x},${q.y - 1}`) && at.has(`${q.x},${q.y + 1}`) || (at.has(`${q.x - 1},${q.y}`) !== at.has(`${q.x + 1},${q.y}`) && (at.has(`${q.x},${q.y - 1}`) || at.has(`${q.x},${q.y + 1}`)) && !at.has(`${q.x + 2},${q.y}`) && !at.has(`${q.x - 2},${q.y}`));
+    const below = at.has(`${q.x},${q.y - 1}`) ? true : at.has(`${q.x},${q.y + 1}`) ? false : q.y < def.h / 2;
+    if (column) s += `<text x="${q.x + (q.x === def.w - 2 ? 0.55 : -0.55)}" y="${q.y + 0.14}" font-size="0.34" class="cv-silk" text-anchor="${q.x === def.w - 2 ? "start" : "end"}">${esc(text)}</text>`;
+    else s += label(q.x, below ? q.y + 1.15 : q.y - 0.7, text, Math.min(0.36, 0.84 / Math.max(1, text.length * 0.6)), "cv-silk");
+  }
+  return s;
+}
+
+export function drawPart(def: PartDef, inst: PartInst): string {
+  if (def.style) return drawBoard(def);
   const body = (cls: string, rx = 0.3) => `<rect x="-0.5" y="-0.5" width="${def.w}" height="${def.h}" rx="${rx}" class="${cls}"/>`;
   const p = inst.props ?? {};
   switch (def.role) {
@@ -75,7 +98,7 @@ function drawPart(def: PartDef, inst: PartInst): string {
       if (strips) for (let r = 1; r < def.h; r++) s += `<rect x="0.55" y="${r - 0.38}" width="${def.w - 2.1}" height="0.76" class="cv-strip"/>`;
       return s + `<path d="${pads(def.pins, 0.33)}" class="cv-pad"/><path d="${pads(def.pins, 0.13)}" class="cv-drill"/>`;
     }
-    case "arduino-uno": {
+    case "avr": {
       let s = body("cv-uno", 0.8) + `<rect x="-1.4" y="2.5" width="4.6" height="4.6" rx="0.2" class="cv-metal"/><rect x="-0.9" y="13.6" width="5" height="3.6" rx="0.3" class="cv-jack"/>`;
       s += `<rect x="11" y="9" width="13.8" height="3.6" rx="0.2" class="cv-ic"/>` + label(17.9, 11.2, "ATMEGA328P", 0.7, "cv-ic-txt");
       s += `<rect x="7.5" y="0.5" width="10" height="1" class="cv-header"/><rect x="18.1" y="0.5" width="8" height="1" class="cv-header"/><rect x="9.1" y="19.5" width="8" height="1" class="cv-header"/><rect x="18.1" y="19.5" width="6" height="1" class="cv-header"/>`;
@@ -114,6 +137,7 @@ function drawPart(def: PartDef, inst: PartInst): string {
       return `<rect x="-0.4" y="-0.3" width="4.8" height="6.6" rx="0.2" class="cv-seg-body"/><g transform="translate(0 0.1) scale(1.0)">${SEGMENTS.filter((s) => s !== "dp").map((s) => `<path d="${S[s]}" data-seg="${s}" fill="${c}" class="cv-seg"/>`).join("")}<circle cx="3.6" cy="5.3" r="0.22" data-seg="dp" fill="${c}" class="cv-seg"/></g>`;
     }
   }
+  return body("cv-devboard");
 }
 
 interface PinHit { key: string; x: number; y: number; host: boolean; label: string }
@@ -188,7 +212,7 @@ export class CircuitView {
     return `<div class="cv">
       <div class="cv-bar">
         <div class="sb-seg">${tool("select", "M5 3l13 8-6 1.5L9 19z", "Select and move", "V")}${tool("wire", "M4 18c4 0 4-12 8-12s4 12 8 12M4 18h.01M20 18h.01", "Wire", "W")}${tool("solder", "M14 3l7 7-3 3-7-7zM11 6l-7 7v3h3l7-7M5 21h4", "Solder", "S")}${tool("delete", "trash", "Delete", "X")}</div>
-        <div class="cv-solder-set" data-solder-set hidden><label class="sb-field">${t("Solder")}<select class="sb-select" data-alloy>${Object.entries(ALLOYS).map(([k, a]) => `<option value="${k}"${k === this.alloy ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label><label class="sb-field">${t("Iron")}<select class="sb-select" data-tip>${[300, 330, 350, 370, 400].map((v) => `<option value="${v}"${v === this.tipTemp ? " selected" : ""}>${v} °C</option>`).join("")}</select></label></div>
+        <div class="cv-solder-set" data-solder-set hidden><label class="sb-field">${t("Solder")}<select class="sb-select" data-alloy>${Object.entries(ALLOYS).map(([k, a]) => `<option value="${k}"${k === this.alloy ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label><label class="sb-field">${t("Iron")}<select class="sb-select" data-tip>${[300, 330, 350, 370, 400].map((v) => `<option value="${v}"${v === this.tipTemp ? " selected" : ""}>${v} °C</option>`).join("")}</select></label><details class="cv-model"><summary>${icon("info")}<span>${t("Model")}</span></summary><p>${t("First-order heating of the pad toward the tip temperature (time constant {tau} s, ambient {amb} °C). The solder wets at the liquidus plus {wet} °C; staying molten for more than {max} s spends the flux and bridges to the next pad. Liquidus: Sn63/Pb37 183 °C, Sn60/Pb40 190 °C, SAC305 220 °C. Real joints vary with tip size, pad copper and lead mass.", { tau: TAU, amb: AMBIENT, wet: WETTING_MARGIN, max: MAX_MOLTEN })}</p></details></div>
         <div class="cv-colors" title="${t("Wire colour")}">${COLORS.map((c, i) => `<button data-color="${c}" style="--c:${c}" aria-pressed="${i === 0}" aria-label="${t("Wire colour")} ${i + 1}"></button>`).join("")}</div>
         <button class="sb-btn sb-icon-only" data-act="rotate" title="${t("Rotate")} (R)" aria-label="${t("Rotate")}">${icon("restart")}</button>
         <button class="sb-btn sb-icon-only" data-act="undo" title="${t("Undo")} (Ctrl+Z)" aria-label="${t("Undo")}">${icon("M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3")}</button>
@@ -244,7 +268,7 @@ export class CircuitView {
     const fw = this.doc.firmware ?? {};
     for (const id of [...this.mcus.keys()]) if (fw[id] !== this.mcus.get(id)!.hex || !this.doc.parts.some((p) => p.id === id)) this.mcus.delete(id);
     for (const [id, hex] of Object.entries(fw)) {
-      if (this.mcus.has(id) || !this.doc.parts.some((p) => p.id === id && p.type === "arduino-uno-r3")) continue;
+      if (this.mcus.has(id) || !this.doc.parts.some((p) => p.id === id && this.def(p)?.role === "avr")) continue;
       try { this.mcus.set(id, { hex, uno: new AvrUno(hex) }); } catch (e) { this.mcus.set(id, { hex, uno: null, error: e instanceof Error ? e.message : String(e) }); }
     }
     if (this.mcus.size && !this.raf) { this.lastRun = performance.now(); this.raf = window.setTimeout(() => this.runMcus(), 16); }
@@ -269,7 +293,7 @@ export class CircuitView {
   }
 
   private render() {
-    const order = (p: PartInst) => { const r = this.def(p)?.role; return r === "breadboard" || r === "perfboard" ? 0 : r === "fpga" || r === "arduino-uno" || r === "esp32-devkitc" ? 1 : 2; };
+    const order = (p: PartInst) => { const r = this.def(p)?.role; return r === "breadboard" || r === "perfboard" ? 0 : r === "fpga" || r === "avr" || r === "board" || r === "esp32-devkitc" ? 1 : 2; };
     let s = "";
     for (const p of [...this.doc.parts].sort((a, b) => order(a) - order(b))) {
       const d = this.def(p);
@@ -317,9 +341,15 @@ export class CircuitView {
     }
     for (const [id, mcu] of this.mcus) {
       if (!mcu.uno) continue;
-      for (const name in UNO_PINS) { const st = mcu.uno.pin(name); if (st === "high" || st === "low") m.set(pinKey(id, name), st === "high" ? 1 : 0); }
+      const part = this.doc.parts.find((p) => p.id === id);
+      for (const name in UNO_PINS) { const pin = part && this.avrPin(part, name), st = mcu.uno.pin(name); if (pin && (st === "high" || st === "low")) m.set(pinKey(id, pin), st === "high" ? 1 : 0); }
     }
     return m;
+  }
+
+  /** Pin id of an ATmega328P port pin (D0-D13, A0-A5) on an AVR board. */
+  private avrPin(p: PartInst, name: string): string | undefined {
+    return this.def(p)?.pins.find((q) => (q.label ?? q.id) === name)?.id;
   }
 
   private tick() { if (this.root.offsetParent || Object.keys(this.sent).length) this.simulate(); }
@@ -332,10 +362,11 @@ export class CircuitView {
     this.state = st;
     for (const [id, m] of this.mcus) {
       if (!m.uno) continue;
+      const part = this.doc.parts.find((p) => p.id === id);
       for (const name in UNO_PINS) {
-        const ps = m.uno.pin(name);
-        if (ps !== "input" && ps !== "pullup") continue;
-        const v = st.level(pinKey(id, name));
+        const ps = m.uno.pin(name), pin = part && this.avrPin(part, name);
+        if (!pin || (ps !== "input" && ps !== "pullup")) continue;
+        const v = st.level(pinKey(id, pin));
         m.uno.setInput(name, v === null ? ps === "pullup" : v === 1);
       }
     }
@@ -356,8 +387,10 @@ export class CircuitView {
     if (Object.keys(diff).length) { this.bench.host.send({ type: "external", levels: diff }); for (const k in diff) { if (diff[k] === null) delete this.sent[k]; else this.sent[k] = diff[k]; } }
     this.world.querySelectorAll<SVGGElement>(".cv-r-led").forEach((g) => g.classList.toggle("cv-lit", !!st.leds.get(g.dataset.part!)));
     this.world.querySelectorAll<SVGGElement>(".cv-r-seg7").forEach((g) => { const seg = st.segments.get(g.dataset.part!); g.querySelectorAll<SVGElement>("[data-seg]").forEach((e) => e.classList.toggle("cv-on", !!seg?.[e.dataset.seg!])); });
-    const uno = this.doc.parts.filter((p) => p.type === "arduino-uno-r3");
-    for (const p of uno) this.world.querySelector(`[data-part="${CSS.escape(p.id)}"] [data-led=L]`)?.classList.toggle("cv-on", st.level(pinKey(p.id, "D13")) === 1);
+    for (const p of this.doc.parts) {
+      const d13 = this.def(p)?.role === "avr" ? this.avrPin(p, "D13") : undefined;
+      if (d13) this.world.querySelector(`[data-part="${CSS.escape(p.id)}"] [data-led=L]`)?.classList.toggle("cv-on", st.level(pinKey(p.id, d13)) === 1);
+    }
     this.status(st);
   }
 
@@ -382,14 +415,13 @@ export class CircuitView {
     const p = this.doc.parts.find((q) => q.id === this.selected);
     const d = p && this.def(p);
     if (!p || !d) { el.innerHTML = `<p class="sb-note">${t("Nothing selected. Pick a part from the library, then click the canvas to place it.")}</p>`; return; }
-    const approx = d.role === "arduino-uno" || d.role === "esp32-devkitc";
     el.innerHTML = `<h4>${esc(d.name)}</h4><p class="sb-note"><code>${esc(p.id)}</code></p>
       ${Object.entries(d.props ?? {}).map(([k, pd]) => `<label class="cv-prop">${t(pd.label)}${pd.kind === "select" ? `<select class="sb-select" data-prop="${esc(k)}">${pd.options!.map((o) => `<option${(p.props?.[k] ?? pd.default) === o ? " selected" : ""} value="${esc(o)}">${esc(t(o))}</option>`).join("")}</select>` : `<input class="sb-input" data-prop="${esc(k)}" maxlength="24" value="${esc(p.props?.[k] ?? pd.default)}">`}</label>`).join("")}
       ${d.note ? `<p class="sb-note">${esc(d.note)}</p>` : ""}
-      ${approx ? `<p class="sb-note">${t("pin order from the official guide, positions approximate")}</p>` : ""}
       ${d.source ? `<p><a class="sb-btn sb-ghost" href="${esc(d.source.url)}" target="_blank" rel="noopener noreferrer">${icon("external")}<span>${esc(d.source.label)}</span></a></p>` : ""}
       <p class="sb-note">${t("Pins")}: ${d.pins.length}</p>
-      ${d.role === "arduino-uno" ? `<div class="cv-mcu"><label class="sb-btn">${icon("upload")}<span>${t("Load sketch (.hex)")}</span><input type="file" accept=".hex,.ihex" class="sb-visually-hidden" data-hex></label>
+      ${d.mcu || d.licence || d.docs?.length ? `<dl class="cv-facts">${d.mcu ? `<dt>${t("Processor")}</dt><dd>${esc(d.mcu)}</dd>` : ""}${d.run ? `<dt>${t("Simulation")}</dt><dd>${esc(d.run)}</dd>` : ""}${d.licence ? `<dt>${t("Licence")}</dt><dd>${esc(d.licence)}</dd>` : ""}</dl>${(d.docs ?? []).map((x) => `<a class="sb-btn sb-ghost cv-doc" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${icon("doc")}<span>${esc(x.label)}</span></a>`).join("")}` : ""}
+      ${d.role === "avr" ? `<div class="cv-mcu"><label class="sb-btn">${icon("upload")}<span>${t("Load sketch (.hex)")}</span><input type="file" accept=".hex,.ihex" class="sb-visually-hidden" data-hex></label>
         ${this.doc.firmware?.[p.id] ? `<button class="sb-btn" data-mcu="reset">${icon("restart")}<span>${t("Reset")}</span></button><button class="sb-btn sb-ghost" data-mcu="remove">${icon("trash")}<span>${t("Remove sketch")}</span></button>` : ""}
         ${this.mcus.get(p.id)?.error ? `<p class="sb-error">${esc(this.mcus.get(p.id)!.error)}</p>` : ""}
         <p class="sb-note">${t("In the Arduino IDE use Sketch > Export Compiled Binary, or run arduino-cli compile -e, then load the .hex file.")}</p>

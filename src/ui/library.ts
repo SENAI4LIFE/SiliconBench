@@ -1,0 +1,68 @@
+import { CATALOG, type PartDef } from "../circuit/catalog.ts";
+import { esc, h } from "./dom.ts";
+import { addTranslations, t } from "./i18n.ts";
+import { icon } from "./icons.ts";
+import { drawPart } from "./circuit-view.ts";
+
+addTranslations("pt", {
+  "Library": "Biblioteca", "Boards and templates": "Placas e modelos",
+  "Development boards with published schematics and pinouts. Add them in the Circuit view.": "Placas de desenvolvimento com esquemáticos e pinagens publicados. Adicione-as na vista Circuito.",
+  "Open-source templates": "Modelos de código aberto",
+  "Example code from the official vendor repositories. Each card shows the licence; the links open GitHub, and the ZIP holds source code only.": "Código de exemplo dos repositórios oficiais dos fabricantes. Cada cartão mostra a licença; os links abrem o GitHub, e o ZIP contém apenas código-fonte.",
+  "Pinout": "Pinagem", "Hide pinout": "Ocultar pinagem", "Browse": "Ver", "Download ZIP": "Baixar ZIP", "Download": "Baixar", "Pin": "Pino", "Name": "Nome", "Type": "Tipo",
+  "power": "alimentação", "ground": "terra", "signal": "sinal", "Processor": "Processador", "Simulation": "Simulação", "Licence": "Licença", "Publisher": "Publicado por", "Boards": "Placas",
+  "FPGA design that ships with SiliconBench: netlist, pin constraints, docs and tests.": "Projeto de FPGA incluído no SiliconBench: netlist, restrições de pinos, documentação e testes."
+});
+
+interface Template { title: string; publisher: string; licence: string; boards: string; text: string; browse: string; zip?: string; local?: boolean }
+
+const TEMPLATES: Template[] = [
+  { title: "SiliconBench counter example", publisher: "SiliconBench", licence: "Same as SiliconBench", boards: "Cyclone V GX Starter Kit", text: "FPGA design that ships with SiliconBench: netlist, pin constraints, docs and tests.", browse: "examples/counter/counter.json", local: true },
+  { title: "Arduino built-in examples", publisher: "Arduino (github.com/arduino)", licence: "CC0-1.0", boards: "Arduino UNO, Nano, Mega", text: "Blink, Button, AnalogReadSerial, Debounce and the other sketches from the Arduino IDE File > Examples menu.", browse: "https://github.com/arduino/arduino-examples/tree/main/examples", zip: "https://github.com/arduino/arduino-examples/archive/refs/heads/main.zip" },
+  { title: "Raspberry Pi Pico examples", publisher: "Raspberry Pi (github.com/raspberrypi)", licence: "BSD-3-Clause", boards: "Raspberry Pi Pico", text: "C examples for the Pico SDK: GPIO, PWM, ADC, UART, I²C, SPI, PIO and more.", browse: "https://github.com/raspberrypi/pico-examples", zip: "https://github.com/raspberrypi/pico-examples/archive/refs/heads/master.zip" },
+  { title: "ESP-IDF get-started examples", publisher: "Espressif (github.com/espressif)", licence: "Apache-2.0", boards: "ESP32-DevKitC", text: "Hello world, blink and the other first projects of the official ESP32 framework. The full repository is large, so browse the folder.", browse: "https://github.com/espressif/esp-idf/tree/master/examples/get-started" },
+  { title: "Arduino core for ESP32 examples", publisher: "Espressif (github.com/espressif)", licence: "LGPL-2.1", boards: "ESP32-DevKitC", text: "Arduino-style sketches for the ESP32: GPIO, touch, timers, deep sleep and more.", browse: "https://github.com/espressif/arduino-esp32/tree/master/libraries/ESP32/examples" },
+  { title: "STM32CubeF1 projects", publisher: "STMicroelectronics (github.com/STMicroelectronics)", licence: "Mixed, see LICENSE.md (drivers BSD-3-Clause)", boards: "STM32F103 Blue Pill", text: "Official HAL and low-level driver examples for STM32F1 parts.", browse: "https://github.com/STMicroelectronics/STM32CubeF1/tree/master/Projects" },
+  { title: "Project IceStorm examples", publisher: "YosysHQ (github.com/YosysHQ)", licence: "ISC", boards: "iCE40 boards such as iCEBreaker", text: "Verilog examples and pin files for the open iCE40 toolchain (Yosys, nextpnr, IceStorm).", browse: "https://github.com/YosysHQ/icestorm/tree/main/examples", zip: "https://github.com/YosysHQ/icestorm/archive/refs/heads/main.zip" }
+];
+
+const kind = (p: PartDef["pins"][number]) => (p.power === 1 ? "power" : p.power === 0 ? "ground" : "signal");
+
+function pinout(d: PartDef): string {
+  return `<div class="lib-pinout"><svg viewBox="-1.2 -1.2 ${d.w + 1.4} ${d.h + 1.4}" class="lib-big" role="img" aria-label="${esc(d.name)}">${drawPart(d, { id: "x", type: d.type, x: 0, y: 0 })}</svg>
+    <table class="sb-table"><thead><tr><th>${t("Pin")}</th><th>${t("Name")}</th><th>${t("Type")}</th></tr></thead><tbody>${d.pins.map((p) => `<tr><td><code>${esc(p.id)}</code></td><td>${esc(p.label ?? p.id)}</td><td class="lib-${kind(p)}">${t(kind(p))}</td></tr>`).join("")}</tbody></table></div>`;
+}
+
+export function buildLibrary(root: HTMLElement, base: string) {
+  const boards = CATALOG.filter((d) => d.category === "boards");
+  root.innerHTML = `<div class="lib">
+    <header class="lib-head"><h1>${t("Boards and templates")}</h1><p>${t("Development boards with published schematics and pinouts. Add them in the Circuit view.")}</p></header>
+    <h2>${icon("board")}${t("Boards")}</h2>
+    <div class="lib-grid">${boards.map((d) => `<article class="lib-card">
+      <div class="lib-thumb"><svg viewBox="-1.2 -1.2 ${d.w + 1.4} ${d.h + 1.4}" aria-hidden="true">${drawPart(d, { id: "x", type: d.type, x: 0, y: 0 })}</svg></div>
+      <h3>${esc(d.name)}</h3>
+      <dl>${d.mcu ? `<dt>${t("Processor")}</dt><dd>${esc(d.mcu)}</dd>` : ""}${d.run ? `<dt>${t("Simulation")}</dt><dd>${esc(d.run)}</dd>` : ""}${d.licence ? `<dt>${t("Licence")}</dt><dd>${esc(d.licence)}</dd>` : ""}</dl>
+      ${d.note ? `<p class="sb-note">${esc(d.note)}</p>` : ""}
+      <div class="lib-actions"><button class="sb-btn" data-pinout="${esc(d.type)}" aria-expanded="false">${icon("pin")}<span>${t("Pinout")}</span></button>${(d.docs ?? []).map((x) => `<a class="sb-btn sb-ghost" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${icon("doc")}<span>${esc(x.label)}</span></a>`).join("")}</div>
+      <div class="lib-more" hidden></div></article>`).join("")}</div>
+    <h2>${icon("download")}${t("Open-source templates")}</h2>
+    <p class="sb-note">${t("Example code from the official vendor repositories. Each card shows the licence; the links open GitHub, and the ZIP holds source code only.")}</p>
+    <div class="lib-grid">${TEMPLATES.map((x) => `<article class="lib-card lib-tpl">
+      <h3>${esc(x.title)}</h3><span class="lib-licence">${esc(x.licence)}</span>
+      <p>${esc(t(x.text))}</p>
+      <dl><dt>${t("Publisher")}</dt><dd>${esc(x.publisher)}</dd><dt>${t("Boards")}</dt><dd>${esc(x.boards)}</dd></dl>
+      <div class="lib-actions">${x.local ? `<a class="sb-btn sb-primary" href="${esc(base + x.browse)}" download>${icon("download")}<span>${t("Download")}</span></a>` : `<a class="sb-btn" href="${esc(x.browse)}" target="_blank" rel="noopener noreferrer">${icon("external")}<span>${t("Browse")}</span></a>${x.zip ? `<a class="sb-btn sb-primary" href="${esc(x.zip)}" rel="noopener noreferrer">${icon("download")}<span>${t("Download ZIP")}</span></a>` : ""}`}</div></article>`).join("")}</div>
+  </div>`;
+  root.querySelectorAll<HTMLButtonElement>("[data-pinout]").forEach((b) => {
+    b.onclick = () => {
+      const more = b.closest(".lib-card")!.querySelector<HTMLElement>(".lib-more")!, open = more.hidden === true;
+      if (open && !more.innerHTML) more.innerHTML = pinout(boards.find((d) => d.type === b.dataset.pinout)!);
+      more.hidden = !open;
+      b.setAttribute("aria-expanded", String(open));
+      b.querySelector("span")!.textContent = open ? t("Hide pinout") : t("Pinout");
+      b.closest(".lib-card")!.classList.toggle("lib-open", open);
+    };
+  });
+}
+
+export const libraryHolder = () => h("div");

@@ -1,4 +1,6 @@
-export type Role = "breadboard" | "perfboard" | "arduino-uno" | "esp32-devkitc" | "fpga" | "led" | "resistor" | "button" | "switch" | "seg7";
+import { EXTRA_BOARDS, type BoardStyle } from "./boards.ts";
+
+export type Role = "breadboard" | "perfboard" | "avr" | "board" | "esp32-devkitc" | "fpga" | "led" | "resistor" | "button" | "switch" | "seg7";
 
 export interface PinDef {
   id: string;
@@ -24,6 +26,14 @@ export interface PartDef {
   props?: Record<string, PropDef>;
   source?: { label: string; url: string };
   note?: string;
+  /** Processor or FPGA. */
+  mcu?: string;
+  /** What the simulator does with this board. */
+  run?: string;
+  licence?: string;
+  /** Schematics, datasheets and design files. */
+  docs?: { label: string; url: string }[];
+  style?: BoardStyle;
 }
 
 
@@ -61,7 +71,7 @@ const UNO_ANALOG = ["A0", "A1", "A2", "A3", "A4", "A5"];
 const powerOf = (n: string): 0 | 1 | undefined => (n === "GND" ? 0 : /^(5V|3V3|VIN|IOREF)$/.test(n) ? 1 : undefined);
 
 const arduinoUno: PartDef = {
-  type: "arduino-uno-r3", name: "Arduino UNO R3", category: "boards", role: "arduino-uno", w: 27, h: 21,
+  type: "arduino-uno-r3", name: "Arduino UNO R3", category: "boards", role: "avr", w: 27, h: 21,
   pins: [
     ...UNO_TOP.map((n, i): PinDef => ({ id: `${n}${n === "GND" ? "_t" : ""}`, label: n, x: 8 + i, y: 1, power: powerOf(n) })),
     ...UNO_TOP2.map((n, i): PinDef => ({ id: n, label: n, x: 18.6 + i, y: 1 })),
@@ -70,6 +80,8 @@ const arduinoUno: PartDef = {
   ],
   groups: [["GND_t", "GND_5", "GND_6"], ["SDA", "A4"], ["SCL", "A5"]],
   source: { label: "Arduino UNO R3 documentation", url: "https://docs.arduino.cc/hardware/uno-rev3/" },
+  mcu: "ATmega328P, 16 MHz", run: "Runs compiled sketches (.hex) in avr8js.", licence: "CC BY-SA 2.5 (Arduino reference design)",
+  docs: [{ label: "Schematic (PDF)", url: "https://docs.arduino.cc/resources/schematics/A000066-schematics.pdf" }, { label: "Documentation", url: "https://docs.arduino.cc/hardware/uno-rev3/" }],
   note: "ATmega328P at 16 MHz. The L LED is on D13. Running a sketch needs a compiled .hex file."
 };
 
@@ -83,6 +95,8 @@ const esp32: PartDef = {
   ],
   groups: [["J2_14", "J3_1", "J3_7"]],
   source: { label: "ESP32-DevKitC V4 user guide (Espressif)", url: "https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc/user_guide.html" },
+  mcu: "ESP32-WROOM-32, dual Xtensa LX6, 240 MHz", run: "Serial output through Espressif QEMU and the local bridge; GPIO is not emulated.", licence: "Schematic published by Espressif",
+  docs: [{ label: "Schematic (PDF)", url: "https://dl.espressif.com/dl/schematics/esp32_devkitc_v4-sch.pdf" }, { label: "User guide", url: "https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc/user_guide.html" }],
   note: "D0–D3, CMD and CLK are used by the SPI flash. GPIO0 is the Boot button. Running firmware needs the local ESP32 bridge."
 };
 
@@ -134,7 +148,7 @@ const seg7: PartDef = {
 };
 
 export const CATALOG: PartDef[] = [
-  arduinoUno, esp32,
+  arduinoUno, ...EXTRA_BOARDS, esp32,
   breadboard("breadboard-full", "Breadboard, 830 points", 63), breadboard("breadboard-half", "Breadboard, 400 points", 30),
   perfboard("perfboard", "Perfboard (pads)", 30, 20, false), perfboard("stripboard", "Stripboard", 30, 20, true),
   led, resistor, button, sw, seg7
