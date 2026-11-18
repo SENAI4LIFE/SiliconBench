@@ -184,13 +184,17 @@ The **Circuit** view is a breadboard bench around the simulated design. Pick a p
 | FPGA board | The board's GPIO 2×20 header, mapped to FPGA pins from the board's pin tables. Output ports drive the header and input ports read it, through the project constraints. |
 | Arduino UNO R3 | Header order from the [Arduino documentation](https://docs.arduino.cc/hardware/uno-rev3/), with approximate positions. Load a compiled `.hex` and the ATmega328P runs in [avr8js](https://github.com/wokwi/avr8js) (MIT), with pull-ups and a serial monitor. |
 | ESP32-DevKitC V4 | J2 and J3 pin order from the [Espressif user guide](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc/user_guide.html). Firmware runs through the local QEMU bridge below. |
+| Arduino Nano | Pin numbers from the Arduino documentation. Runs `.hex` sketches like the UNO. |
+| Arduino Mega 2560, Raspberry Pi Pico, STM32 Blue Pill, iCEBreaker | Pinouts from the official documents (iCEBreaker PMOD pins from `icebreaker.pcf`) for wiring. Their processors and FPGA are not emulated. |
 | Breadboards | 830 and 400 points. Columns a–e and f–j are joined and the rails run along each edge. |
 | Perfboard, stripboard | Pads, or copper strips per row. A part connects only once its hole is soldered. |
 | Components | LED, resistor, push button, slide switch, 7-segment display (common anode or cathode). |
 
 Wires join any two pins. Hovering a pin shows its net and live level. The status line warns about shorts between supply and ground, LEDs with no current-limiting resistor and holes still to solder.
 
-**Soldering.** With the solder tool, hold on a perfboard hole. A ring fills while the iron is on. Release in the green zone for a good joint. Releasing too early leaves a cold joint that does not conduct. Holding too long bridges the hole to its neighbour, which shorts the two pads. The delete tool removes a joint.
+**Library.** The Library tab shows each board with its full pinout, processor, licence and links to the schematic, datasheet and design files, and lists example code from the official Arduino, Raspberry Pi, Espressif, STMicroelectronics and YosysHQ repositories with their licences.
+
+**Soldering.** With the solder tool, hold on a perfboard hole. Choose the alloy (Sn63/Pb37, Sn60/Pb40, SAC305) and the iron temperature. While the iron is on, a first-order thermal model heats the pad toward the tip temperature, and the board shows a thermal-camera heat map, the solder melting and wetting, and a live temperature readout. Releasing before the solder wets leaves a cold joint that does not conduct, and staying molten too long bridges to a neighbouring joint. The thresholds are a teaching heuristic, which the Model note in the toolbar states. The delete tool removes a joint.
 
 **ESP32 bridge.** Espressif QEMU (GPL-2.0) runs on your computer as a separate program. Install it with ESP-IDF (`python $IDF_PATH/tools/idf_tools.py install qemu-xtensa`), then start the bridge:
 
