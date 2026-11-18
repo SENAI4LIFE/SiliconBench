@@ -240,7 +240,7 @@ The desktop app wraps the same build in [Tauri](https://tauri.app) and runs offl
 npm run desktop:build
 ```
 
-On Windows this writes an installer to `src-tauri/target/release/bundle/nsis/`. On Ubuntu it also builds a `.deb` and an AppImage, after installing `libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf`. The `Desktop builds` workflow (`.github/workflows/desktop.yml`) builds the Windows installer, the `.deb` and the AppImage on a version tag or by hand. `npm run desktop:dev` opens the app on the Vite dev server.
+On Windows it puts `SiliconBench.exe` and the installer `SiliconBench_<version>_x64-setup.exe` in the repository root (also in `src-tauri/target/release/`). On Ubuntu it also builds a `.deb` and an AppImage, after installing `libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf`. The `Desktop builds` workflow (`.github/workflows/desktop.yml`) builds the Windows installer, the `.deb` and the AppImage on a version tag or by hand. `npm run desktop:dev` opens the app on the Vite dev server.
 
 The window grants the page no native commands. **Save project** and the exports go to the Downloads folder.
 
