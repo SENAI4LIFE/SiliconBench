@@ -1,6 +1,8 @@
 {
   "identifier": "default",
-  "description": "Main window",
+  "description": "Main window: open https links in the system browser",
   "windows": ["main"],
-  "permissions": []
+  "permissions": [
+    { "identifier": "opener:allow-open-url", "allow": [{ "url": "https://*" }] }
+  ]
 }

@@ -136,3 +136,27 @@ test("an Arduino Nano runs a sketch on its own pin numbering", async () => {
   assert.equal(nano.role, "avr");
   assert.equal(uno.pin(nano.pins.find((p) => p.id === "P16")!.label!), "high");
 });
+
+test("on-board components stay inside each board and clear of headers and each other", () => {
+  for (const d of CATALOG.filter((x) => x.style)) {
+    const st = d.style!, comps = st.components ?? [];
+    assert.ok(comps.some((c) => c.kind === "ic" || c.kind === "module"), `${d.type} has a processor`);
+    const over = (a: number[], b: number[]) => a[0] < b[0] + b[2] - 0.01 && b[0] < a[0] + a[2] - 0.01 && a[1] < b[1] + b[3] - 0.01 && b[1] < a[1] + a[3] - 0.01;
+    comps.forEach((c, i) => {
+      const r = [c.x, c.y, c.w, c.h];
+      const edge = c.kind === "usb" || c.kind === "jack" ? 1.6 : 0.01;
+      assert.ok(c.x >= -0.5 - edge && c.y >= -0.5 - edge && c.x + c.w <= d.w - 0.5 + edge && c.y + c.h <= d.h - 0.5 + edge, `${d.type} ${c.ref} outside`);
+      for (const hd of st.headers) assert.ok(!over(r, hd), `${d.type} ${c.ref} on a header`);
+      const at = new Set(d.pins.map((q) => `${q.x},${q.y}`));
+      const drawn = [c.x, c.y, c.w, c.h + (c.kind === "led" || c.kind === "button" ? 0.7 : 0)];
+      for (const q of d.pins) {
+        if (at.has(`${q.x},${q.y - 1}`) && at.has(`${q.x},${q.y + 1}`)) continue;
+        const below = at.has(`${q.x},${q.y - 1}`) ? true : at.has(`${q.x},${q.y + 1}`) ? false : q.y < d.h / 2;
+        const band = below ? [q.x - 0.5, q.y + 0.55, 1, 0.75] : [q.x - 0.5, q.y - 1.05, 1, 0.75];
+        assert.ok(!over(drawn, band), `${d.type} ${c.ref} covers the label of pin ${q.label ?? q.id}`);
+      }
+      comps.slice(i + 1).forEach((o) => assert.ok(!over(r, [o.x, o.y, o.w, o.h]), `${d.type} ${c.ref} overlaps ${o.ref}`));
+      assert.ok(c.ref && c.name && c.detail, `${d.type} component text`);
+    });
+  }
+});

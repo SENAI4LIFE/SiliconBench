@@ -9,6 +9,7 @@ import { addTranslations, getLang, setLang, t, type Lang } from "./ui/i18n.ts";
 import { icon } from "./ui/icons.ts";
 import { installLegacyApi } from "./ui/legacy.ts";
 import { buildLibrary } from "./ui/library.ts";
+import { routeExternalLinks } from "./ui/external.ts";
 import { loadThree } from "./ui/view3d.ts";
 import { Workbench } from "./ui/workbench.ts";
 
@@ -86,6 +87,7 @@ function shell(embedded: Embedded | null): HTMLElement {
 const readText = (f: File) => f.text();
 
 async function start() {
+  routeExternalLinks();
   let embedded: Embedded | null = null;
   try { embedded = await readEmbedded(); } catch (e) { console.error(e); }
   const app = shell(embedded);

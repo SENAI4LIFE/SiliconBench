@@ -1,4 +1,5 @@
 import { CATALOG, fpgaTemplate, partDef, type PartDef, type PinDef } from "../circuit/catalog.ts";
+import type { BoardComponent } from "../circuit/boards.ts";
 import { emptyCircuit, nextId, pinKey, pinWorld, readCircuit, sizeOf, splitKey, type CircuitDoc, type JointQuality, type PartInst, type Rot } from "../circuit/model.ts";
 import { buildNets, type Nets } from "../circuit/nets.ts";
 import { evaluate, SEGMENTS, type CircuitState } from "../circuit/sim.ts";
@@ -57,6 +58,48 @@ const pads = (pins: PinDef[], r: number) => pins.map((p) => `M${p.x - r} ${p.y}a
 const fitSize = (s: string, max: number) => Math.min(max, 0.92 / Math.max(1, s.length * 0.58));
 const label = (x: number, y: number, s: string, size = 0.55, cls = "") => `<text x="${x}" y="${y}" font-size="${size}" class="${cls}" text-anchor="middle">${esc(s)}</text>`;
 
+/** One on-board component, drawn by kind with its designator. */
+function drawComponent(c: BoardComponent): string {
+  const { x, y, w, h: hh } = c, cx = x + w / 2, cy = y + hh / 2, small = Math.min(w, hh);
+  const title = `<title>${esc(`${c.ref} · ${c.name}: ${c.detail}`)}</title>`;
+  const tag = (text: string, max: number, cls = "cv-ic-txt", dy = 0) => { const size = Math.min(max, (w * 0.9) / Math.max(1, text.length * 0.6)); return size < 0.2 ? "" : label(cx, cy + dy + size * 0.35, text, size, cls); };
+  let body = "";
+  switch (c.kind) {
+    case "ic": case "module": {
+      const pins = c.kind === "ic" && small >= 1.2 ? Math.max(2, Math.floor(Math.min(w, hh) / 0.45)) : 0;
+      if (pins) for (let i = 0; i < pins; i++) {
+        const tx = x + ((i + 0.5) * w) / pins, ty = y + ((i + 0.5) * hh) / pins;
+        body += `<rect x="${tx - 0.07}" y="${y - 0.18}" width="0.14" height="0.18" class="cv-lead-pad"/><rect x="${tx - 0.07}" y="${y + hh}" width="0.14" height="0.18" class="cv-lead-pad"/><rect x="${x - 0.18}" y="${ty - 0.07}" width="0.18" height="0.14" class="cv-lead-pad"/><rect x="${x + w}" y="${ty - 0.07}" width="0.18" height="0.14" class="cv-lead-pad"/>`;
+      }
+      body += `<rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="0.12" class="${c.kind === "module" ? "cv-metal" : "cv-ic"}"/>`;
+      if (c.kind === "ic") body += `<circle cx="${x + 0.3}" cy="${y + 0.3}" r="0.1" class="cv-ic-dot"/>`;
+      body += tag(c.name, 0.55, c.kind === "module" ? "cv-ic-txt cv-dark" : "cv-ic-txt", -0.25) + tag(c.ref, 0.4, c.kind === "module" ? "cv-ic-txt cv-dark" : "cv-ic-txt", 0.45);
+      break;
+    }
+    case "crystal": case "oscillator":
+      body += `<rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="${c.kind === "crystal" ? small / 2 : 0.1}" class="cv-metal"/>` + tag(c.name, 0.4, "cv-ic-txt cv-dark");
+      break;
+    case "button":
+      body += `<rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="0.1" class="cv-btn-sq"/><circle cx="${cx}" cy="${cy}" r="${small * 0.3}" class="cv-btn-cap"/>` + label(cx, y + hh + 0.45, c.ref, 0.36, "cv-silk");
+      break;
+    case "led":
+      body += `<rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="0.05" class="cv-smd-led"${c.pin ? ` data-led="${esc(c.pin)}"` : ""}/>` + label(cx, y + hh + 0.42, c.ref, 0.34, "cv-silk");
+      break;
+    case "usb": case "jack": case "connector":
+      body += `<rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="0.15" class="${c.kind === "usb" ? "cv-metal" : "cv-jack"}"/>` + tag(c.ref, 0.4, c.kind === "usb" ? "cv-ic-txt cv-dark" : "cv-ic-txt");
+      break;
+    case "regulator":
+      body += `<rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="0.08" class="cv-ic"/><rect x="${x + w * 0.2}" y="${y - 0.15}" width="${w * 0.6}" height="0.15" class="cv-lead-pad"/>` + tag(c.name, 0.34, "cv-ic-txt", -0.15) + tag(c.ref, 0.3, "cv-ic-txt", 0.35);
+      break;
+    case "jumper":
+      body += `<rect x="${x}" y="${y}" width="${w}" height="${hh}" class="cv-header"/>` + tag(c.ref, 0.34, "cv-silk");
+      break;
+    default:
+      body += `<rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="0.08" class="${c.kind === "inductor" ? "cv-ic" : "cv-res"}"/>` + (small >= 0.8 ? tag(c.ref, 0.34, "cv-ic-txt") : "");
+  }
+  return `<g class="cv-onboard" data-ref="${esc(c.ref)}">${title}${body}</g>`;
+}
+
 /** Generic development board: outline, headers, processor, USB and pin labels from the board definition. */
 export function drawBoard(def: PartDef): string {
   const st = def.style!;
@@ -65,6 +108,7 @@ export function drawBoard(def: PartDef): string {
   for (const [x, y, w, hh] of st.headers) s += `<rect x="${x}" y="${y}" width="${w}" height="${hh}" class="cv-header"/>`;
   if (st.chip) { const [x, y, w, hh, name] = st.chip; s += `<rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="0.15" class="cv-ic"/>` + label(x + w / 2, y + hh / 2 + 0.2, name, fitSize(name, 0.55) * Math.min(1.6, w / 2.2), "cv-ic-txt"); }
   if (st.led) s += `<circle cx="${st.led[0]}" cy="${st.led[1]}" r="0.3" class="cv-smd-led" data-led="L"/>` + label(st.led[0] + 0.7, st.led[1] + 0.2, "L", 0.42, "cv-silk");
+  for (const c of st.components ?? []) s += drawComponent(c);
   s += `<path d="${holes(def.pins, 0.18)}" class="cv-hole"/>`;
   const at = new Set(def.pins.map((q) => `${q.x},${q.y}`));
   for (const q of def.pins) {
@@ -390,7 +434,7 @@ export class CircuitView {
     this.world.querySelectorAll<SVGGElement>(".cv-r-seg7").forEach((g) => { const seg = st.segments.get(g.dataset.part!); g.querySelectorAll<SVGElement>("[data-seg]").forEach((e) => e.classList.toggle("cv-on", !!seg?.[e.dataset.seg!])); });
     for (const p of this.doc.parts) {
       const d13 = this.def(p)?.role === "avr" ? this.avrPin(p, "D13") : undefined;
-      if (d13) this.world.querySelector(`[data-part="${CSS.escape(p.id)}"] [data-led=L]`)?.classList.toggle("cv-on", st.level(pinKey(p.id, d13)) === 1);
+      if (d13) this.world.querySelectorAll(`[data-part="${CSS.escape(p.id)}"] [data-led=L], [data-part="${CSS.escape(p.id)}"] [data-led=D13]`).forEach((e) => e.classList.toggle("cv-on", st.level(pinKey(p.id, d13)) === 1));
     }
     this.status(st);
   }

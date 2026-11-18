@@ -563,3 +563,7 @@ body.sb-capturing .sb-pane { border-radius: 0; }
 .cv-model summary { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 8px; font-size: var(--sb-text-s); color: var(--sb-text-2); border: 1px solid var(--sb-border); border-radius: var(--sb-radius-s); cursor: pointer; list-style: none; }
 .cv-model summary::-webkit-details-marker { display: none; }
 .cv-model p { position: absolute; z-index: 20; top: 36px; left: 0; width: min(380px, 80vw); margin: 0; padding: 10px 12px; font-size: var(--sb-text-s); line-height: 1.45; color: var(--sb-text); background: var(--sb-surface); border: 1px solid var(--sb-border); border-radius: var(--sb-radius-m); box-shadow: var(--sb-shadow-3); }
+.cv-lead-pad { fill: #c9ced6; }
+.cv-ic-dot { fill: #555; }
+.cv-ic-txt.cv-dark { fill: #333; }
+.cv-onboard { cursor: help; }
