@@ -26,6 +26,9 @@ Simulator of synthesised FPGA designs on virtual development boards, run cycle b
   </picture>
 </p>
 <p align="center">
+  <img src="docs/readme-assets/screenshots/analyser.png" width="800" alt="Logic analyser with the counter example: the VCD files, trigger, navigation and cursor groups above the waveforms of sw, key, ledr, ledg and hex0 to hex3, and the port table with values at cursors A and B and the reference comparison.">
+</p>
+<p align="center">
   <img src="docs/readme-assets/screenshots/3d-analyser.png" width="396" alt="3D view of the board under its acrylic cover with the USB and power cables plugged in, next to the logic analyser.">
   <img src="docs/readme-assets/screenshots/library.png" width="396" alt="Library tab with board cards showing each board, its processor, licence and links to the schematic and design files.">
 </p>
