@@ -1,3 +1,4 @@
+import { assertCircuitLimits } from "../circuit/model.ts";
 import { validateDocs, type DocPage } from "./docs.ts";
 import { validateTests, type TestSuite } from "./tests.ts";
 
@@ -38,6 +39,7 @@ export function normalizeProject(raw: unknown): ProjectPackage {
     if (p.details !== undefined && !(Array.isArray(p.details) && p.details.every((d) => Array.isArray(d) && typeof d[0] === "string" && typeof d[1] === "string"))) throw new Error("Project details must be [label, value] pairs");
     if (p.roles !== undefined && !(p.roles && typeof p.roles === "object" && !Array.isArray(p.roles) && Object.values(p.roles).every((v) => typeof v === "string"))) throw new Error("Project roles must map component ids to text");
     if (p.roleLabel !== undefined && typeof p.roleLabel !== "string") throw new Error("Project roleLabel must be a string");
+    assertCircuitLimits(p.circuit);
     return { ...p, clockHz: rate(p.clockHz), ...(p.docs !== undefined ? { docs: validateDocs(p.docs) } : {}), ...(p.tests !== undefined ? { tests: validateTests(p.tests) } : {}) };
   }
   if (r.format !== undefined) throw new Error(`Unknown project format ${String(r.format)}`);

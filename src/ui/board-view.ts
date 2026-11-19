@@ -19,6 +19,8 @@ const SAFE_TAGS = new Set(["svg", "g", "defs", "title", "desc", "linearGradient"
 const DYNAMIC_ATTRS = new Set(["fill", "fill-opacity", "stroke", "stroke-width", "stroke-dasharray", "stroke-opacity", "opacity", "filter", "display", "x", "y", "x1", "y1", "x2", "y2", "cx", "cy", "r", "rx", "ry", "width", "height", "points", "d", "transform"]);
 const safeValue = (v: string) => !/javascript:|data:|url\(\s*['"]?(?!#)/i.test(v) && !/[<>]/.test(v);
 
+let artSequence = 0;
+
 export function sanitizeSvg(text: string): SVGSVGElement {
   const doc = new DOMParser().parseFromString(text, "image/svg+xml");
   const root = doc.documentElement;
@@ -33,6 +35,14 @@ export function sanitizeSvg(text: string): SVGSVGElement {
     }
   };
   walk(root);
+  const prefix = `sb-art-${++artSequence}-`, ids = new Map<string, string>();
+  for (const el of [root, ...root.querySelectorAll("[id]")]) if (el.id) { ids.set(el.id, prefix + el.id); el.setAttribute("data-sb-original-id", el.id); el.id = prefix + el.id; }
+  for (const el of [root, ...root.querySelectorAll("*")]) for (const attr of [...el.attributes]) {
+    let value = attr.value.replace(/url\(\s*(['"]?)#([^)'"\s]+)\1\s*\)/g, (_, quote, id) => `url(${quote}#${ids.get(id) ?? prefix + id}${quote})`);
+    if ((attr.localName === "href") && value.startsWith("#")) value = "#" + (ids.get(value.slice(1)) ?? prefix + value.slice(1));
+    if (attr.name === "data-on" || attr.name === "data-off") value = value.replace(/url\(#([^)]*)\)/g, (_, id) => `url(#${ids.get(id) ?? id})`);
+    if (value !== attr.value) el.setAttribute(attr.name, value);
+  }
   return document.importNode(root, true) as unknown as SVGSVGElement;
 }
 
@@ -67,7 +77,7 @@ export class BoardView {
     const vb = (this.svg.getAttribute("viewBox") ?? "0 0 1000 1000").split(/\s+/).map(Number);
     this.width = vb[2];
     this.height = vb[3];
-    this.root = (this.svg.querySelector(`#art-${side}`) ?? this.svg) as SVGGElement;
+    this.root = (this.svg.querySelector(`[data-sb-original-id="art-${side}"]`) ?? this.svg) as SVGGElement;
     for (const el of this.svg.querySelectorAll("[data-io]")) {
       const key = el.getAttribute("data-io")!;
       const d: Dynamic = { el, on: cleanState(el.getAttribute("data-on")), off: cleanState(el.getAttribute("data-off")) };

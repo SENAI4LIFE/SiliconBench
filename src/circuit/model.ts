@@ -1,3 +1,4 @@
+import { legacyPcbPins } from "./boards.ts";
 import { partDef, type PartDef, type PinDef } from "./catalog.ts";
 
 export type Rot = 0 | 90 | 180 | 270;
@@ -5,7 +6,7 @@ export interface PartInst { id: string; type: string; x: number; y: number; rot?
 export interface WireInst { id: string; a: string; b: string; color?: string }
 export type JointQuality = "good" | "cold" | "bridge";
 export interface Joint { at: string; quality: JointQuality; bridge?: string; peak?: number }
-export interface CircuitDoc { format: "siliconbench-circuit"; version: 2; parts: PartInst[]; wires: WireInst[]; joints: Joint[]; firmware?: Record<string, string> }
+export interface CircuitDoc { format: "siliconbench-circuit"; version: 2; parts: PartInst[]; wires: WireInst[]; joints: Joint[]; firmware?: Record<string, string>; legacySeating?: Record<string, string | null> }
 
 export const emptyCircuit = (): CircuitDoc => ({ format: "siliconbench-circuit", version: 2, parts: [], wires: [], joints: [] });
 
@@ -14,7 +15,8 @@ const V1_FOOTPRINTS: Record<string, { x: number; y: number; w: number; h: number
   "arduino-nano": { x: 1, y: 1, w: 17, h: 8 },
   "arduino-uno-r3": { x: 8, y: 1, w: 27, h: 21 },
   "arduino-mega-2560": { x: 8, y: 1, w: 40, h: 21 },
-  "icebreaker": { x: 2, y: 12, w: 28, h: 15 }
+  "icebreaker": { x: 2, y: 12, w: 28, h: 15 },
+  "esp32-devkitc-v4": { x: 1, y: 1, w: 21, h: 11 }
 };
 
 export const pinKey = (part: string, pin: string) => `${part}:${pin}`;
@@ -55,14 +57,21 @@ export function validEndpoint(doc: CircuitDoc, key: string, extra: PartDef[] = [
 const ID = /^[A-Za-z][\w-]{0,40}$/;
 const num = (v: unknown, lo: number, hi: number) => typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi;
 
+export function assertCircuitLimits(raw: unknown) {
+  if (!raw || typeof raw !== "object") return;
+  const r = raw as Partial<CircuitDoc>;
+  for (const name of ["parts", "wires", "joints"] as const) {
+    if (Array.isArray(r[name]) && r[name]!.length > CIRCUIT_LIMITS[name]) throw new Error("Circuit exceeds document limits");
+  }
+}
+
 /** Validates untrusted circuit JSON, dropping anything malformed. */
 export function readCircuit(raw: unknown, extra: PartDef[] = []): CircuitDoc {
   const doc = emptyCircuit();
   if (!raw || typeof raw !== "object") return doc;
   const r = raw as Partial<Omit<CircuitDoc, "version">> & { version?: number };
-  for (const name of ["parts", "wires", "joints"] as const) {
-    if (Array.isArray(r[name]) && r[name]!.length > CIRCUIT_LIMITS[name]) throw new Error("Circuit exceeds document limits");
-  }
+  assertCircuitLimits(r);
+  const original = new Map<string, { inst: PartInst; def: PartDef }>();
   const ids = new Set<string>();
   for (const p of Array.isArray(r.parts) ? r.parts.slice(0, 2000) : []) {
     if (!p || typeof p.id !== "string" || !ID.test(p.id) || ids.has(p.id) || typeof p.type !== "string" || !partDef(p.type, extra)) continue;
@@ -75,6 +84,8 @@ export function readCircuit(raw: unknown, extra: PartDef[] = []): CircuitDoc {
     const old = r.version === 1 ? V1_FOOTPRINTS[p.type] : undefined;
     if (old) {
       const def = partDef(p.type, extra)!;
+      const pins = legacyPcbPins.get(def.pins) ?? def.pins.map(pin => ({ ...pin, x: 20 - pin.x }));
+      original.set(p.id, { inst: { ...p, rot }, def: { ...def, ...old, pins } });
       const [ox, oy] = rotate(old, old, rot), [nx, ny] = rotate(def, def.pins[0], rot);
       x += ox - nx; y += oy - ny;
     }
@@ -111,6 +122,27 @@ export function readCircuit(raw: unknown, extra: PartDef[] = []): CircuitDoc {
     const bridge = j.quality === "bridge" && padKey(j.bridge) && splitKey(j.bridge)[0] === splitKey(j.at)[0] && adjacent(j.at, j.bridge) ? j.bridge : undefined;
     doc.joints.push({ at: j.at, quality: j.quality === "bridge" && !bridge ? "good" : j.quality, ...(bridge ? { bridge } : {}), ...(typeof j.peak === "number" && j.peak >= 0 && j.peak <= 600 ? { peak: Math.round(j.peak) } : {}) });
   }
+  if (r.version === 1 && original.size) {
+    const holes = new Map<string, string>();
+    for (const host of doc.parts) {
+      const def = partDef(host.type, extra)!;
+      if (def.role !== "breadboard" && def.role !== "perfboard") continue;
+      for (const pin of def.pins) { const [x, y] = pinWorld(def, host, pin); holes.set(`${x.toFixed(5)},${y.toFixed(5)}`, pinKey(host.id, pin.id)); }
+    }
+    doc.legacySeating = {};
+    for (const [id, { inst, def }] of original) for (const pin of def.pins) {
+      const [x, y] = pinWorld(def, inst, pin);
+      doc.legacySeating[pinKey(id, pin.id)] = holes.get(`${x.toFixed(5)},${y.toFixed(5)}`) ?? null;
+    }
+  } else if (r.legacySeating && typeof r.legacySeating === "object") {
+    const seating: Record<string, string | null> = {};
+    for (const [key, hole] of Object.entries(r.legacySeating)) {
+      const host = typeof hole === "string" && doc.parts.find(p => p.id === splitKey(hole)[0]);
+      const role = host && partDef(host.type, extra)?.role;
+      if (validKey(key) && (hole === null || (validKey(hole) && (role === "breadboard" || role === "perfboard")))) seating[key] = hole;
+    }
+    if (Object.keys(seating).length) doc.legacySeating = seating;
+  }
   if (r.firmware && typeof r.firmware === "object") {
     for (const [id, hex] of Object.entries(r.firmware)) if (ids.has(id) && typeof hex === "string" && hex.length < 400_000 && /^[:0-9A-Fa-f\s]*$/.test(hex)) (doc.firmware ??= {})[id] = hex;
   }
@@ -120,4 +152,12 @@ export function readCircuit(raw: unknown, extra: PartDef[] = []): CircuitDoc {
 export function nextId(doc: CircuitDoc, prefix: string): string {
   const used = new Set([...doc.parts.map((p) => p.id), ...doc.wires.map((w) => w.id)]);
   for (let i = 1; ; i++) if (!used.has(`${prefix}${i}`)) return `${prefix}${i}`;
+}
+
+/** Moving a migrated board reconnects it using its current physical footprint. */
+export function releaseLegacySeating(doc: CircuitDoc, id: string) {
+  const affected = new Set([id]);
+  for (const key in doc.legacySeating) { const hole = doc.legacySeating[key]; if (hole && splitKey(hole)[0] === id) affected.add(splitKey(key)[0]); }
+  for (const key in doc.legacySeating) if (affected.has(splitKey(key)[0])) delete doc.legacySeating[key];
+  if (doc.legacySeating && !Object.keys(doc.legacySeating).length) delete doc.legacySeating;
 }

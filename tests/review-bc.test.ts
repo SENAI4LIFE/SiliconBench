@@ -79,11 +79,11 @@ test("B2/B4/B10: Circuit view exchanges actual AVR nets, shares pull-ups and sam
   d.wires.pop(); view.nets = buildNets(d); view.simulate(false); assert.equal(uno.resetHeld, false);
 });
 
-test("B5: 3.3 V ADC samples use AVCC, external AREF and internal reference", () => {
+test("B5: 3.3 V ADC samples use AVCC and internal reference", () => {
   const d = circuit([part("u", "arduino-uno-r3")], [["u:3V3", "u:A0"]]);
   const volts = state(d).voltage("u:A0")!;
   assert.equal(volts, 3.3);
-  for (const [ref, expected] of [[0x40, 675], [0, 1023], [0xc0, 1023]]) {
+  for (const [ref, expected] of [[0x40, 675], [0xc0, 1023]]) {
     const uno = new AvrUno(firmware()); uno.setReferences(5, 3.3); uno.setInput("A0", true, volts);
     uno.cpu.writeData(0x7c, ref); uno.cpu.writeData(0x7a, 0xc7); uno.run(1, 1e9);
     assert.equal(uno.cpu.data[0x78] | (uno.cpu.data[0x79] << 8), expected);

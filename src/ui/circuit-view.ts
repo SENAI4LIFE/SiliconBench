@@ -1,10 +1,15 @@
+import type { CircuitPacket, McuSnapshot } from "../circuit/runtime.ts";
+import type { createCircuitHost } from "./circuit-host.ts";
+import { createEvaluator } from "../circuit/incremental.ts";
+import { loadBoardGeometry } from "../circuit/pcb-load.ts";
+import { pushHistory } from "./history.ts";
 import { resistanceBands } from "../circuit/resistance.ts";
 import { projectIdentity, readCache } from "./identity.ts";
 import { CATALOG, fpgaTemplate, partDef, type PartDef, type PinDef } from "../circuit/catalog.ts";
 import type { BoardComponent } from "../circuit/boards.ts";
-import { CIRCUIT_LIMITS, snapOrigin, validEndpoint, emptyCircuit, nextId, pinKey, pinWorld, readCircuit, sizeOf, splitKey, type CircuitDoc, type JointQuality, type PartInst, type Rot } from "../circuit/model.ts";
+import { CIRCUIT_LIMITS, releaseLegacySeating, snapOrigin, validEndpoint, emptyCircuit, nextId, pinKey, pinWorld, readCircuit, sizeOf, splitKey, type CircuitDoc, type JointQuality, type PartInst, type Rot } from "../circuit/model.ts";
 import { buildNets, type Nets } from "../circuit/nets.ts";
-import { evaluate, SEGMENTS, type CircuitState } from "../circuit/sim.ts";
+import { SEGMENTS, type CircuitState, type SimInput } from "../circuit/sim.ts";
 import { ALLOYS, AMBIENT, heatColor, MAX_MOLTEN, solderAt, TAU, WETTING_MARGIN, type Alloy } from "../circuit/solder.ts";
 import { AvrUno, UNO_PINS } from "../mcu/avr.ts";
 import { Esp32Link } from "../mcu/esp32-link.ts";
@@ -14,6 +19,10 @@ import { icon } from "./icons.ts";
 import type { Workbench } from "./workbench.ts";
 
 addTranslations("pt", {
+  "Circuit worker unavailable; MCU execution stopped.": "Worker do circuito indisponível; execução do MCU interrompida.",
+  "AVR SLEEP": "SLEEP do AVR", "external AREF": "AREF externo",
+  "{part}: {feature} not emulated; execution stopped.": "{part}: {feature} não emulado; execução interrompida.",
+  "The bridge preserves startup serial output and stops QEMU if UART attachment fails.": "A ponte preserva a saída serial inicial e para o QEMU se a conexão UART falhar.",
   "Circuit": "Circuito", "Select and move": "Selecionar e mover", "Wire": "Fio", "Solder": "Solda", "Delete": "Apagar", "Rotate": "Girar", "Undo": "Desfazer", "Fit to view": "Enquadrar",
   "Boards": "Placas", "Prototyping": "Prototipagem", "Parts": "Componentes", "Wire colour": "Cor do fio", "Clear circuit": "Limpar circuito",
   "Nothing selected. Pick a part from the library, then click the canvas to place it.": "Nada selecionado. Escolha um componente na biblioteca e clique na área de montagem para colocá-lo.",
@@ -36,6 +45,12 @@ addTranslations("pt", {
   "Processor": "Processador", "Simulation": "Simulação", "Licence": "Licença",
   "Colour": "Cor", "Label": "Rótulo", "Common": "Comum", "anode": "ânodo", "cathode": "cátodo"
 });
+
+/** Small schematic previews avoid rendering copper in hidden pickers. */
+export function drawThumbnail(def: PartDef): string {
+  if (def.category !== "boards") return drawPart(def, { id: "preview", type: def.type, x: 0, y: 0 });
+  return `<rect x="-0.5" y="-0.5" width="${def.w}" height="${def.h}" rx="0.3" fill="${def.style?.color ?? "#287953"}"/><rect x="${def.w * 0.4}" y="${def.h * 0.3}" width="${def.w * 0.25}" height="${def.h * 0.4}" fill="#252932"/>${def.pins.map(p => `<circle cx="${p.x}" cy="${p.y}" r="0.2" fill="#ddc78e"/>`).join("")}`;
+}
 
 const G = 10;
 const COLORS = ["#d93636", "#1f2937", "#2563eb", "#16a34a", "#e8a400", "#ffffff", "#9333ea"];
@@ -256,9 +271,10 @@ export class CircuitView {
   doc: CircuitDoc;
   private readonly fpga: PartDef;
   private readonly extra: PartDef[];
-  private readonly svgEl: SVGSVGElement;
-  private readonly world: SVGGElement;
-  private readonly overlay: SVGGElement;
+  private svgEl!: SVGSVGElement;
+  private world!: SVGGElement;
+  private overlay!: SVGGElement;
+  private mounted = false;
   private tool: Tool = "select";
   private placing: string | null = null;
   private selected: string | null = null;
@@ -268,6 +284,19 @@ export class CircuitView {
   private nets: Nets | null = null;
   private state: CircuitState | null = null;
   private pins: PinHit[] = [];
+  private disposed = false;
+  private workerRequired = false;
+  private runtimeError = "";
+  private remote: ReturnType<typeof createCircuitHost> | null = null;
+  private remotePending = false;
+  private remoteMcus = new Map<string, McuSnapshot>();
+  private lastRemoteInput = "";
+  private localEvaluator: ReturnType<typeof createEvaluator> | null = null;
+  private evaluatedNets: Nets | null = null;
+  private readonly geometryRequested = new Set<string>();
+  private readonly partMarkup = new Map<string, { key: string; html: string }>();
+  private movementFrame = 0;
+  private moving: string | null = null;
   private undo: string[] = [];
   private sent: Record<string, number | null> = {};
   private readonly storeKey: string;
@@ -301,15 +330,33 @@ export class CircuitView {
     }, doc => JSON.stringify({ source: this.source, doc }));
     const initial = saved ?? bench.project.circuit;
     this.doc = initial ? readCircuit(initial, this.extra) : this.starter();
+    this.workerRequired = true;
+    if (typeof Worker !== "undefined") {
+      this.remotePending = true;
+      void import("./circuit-host.ts").then(({ createCircuitHost }) => {
+        if (this.disposed) return;
+        this.remote = createCircuitHost(packet => this.receiveCircuit(packet), error => this.workerFailed(error));
+        this.remotePending = false;
+        this.mcus.clear(); clearTimeout(this.raf); this.raf = 0;
+        this.remote.configure(this.doc, this.extra); this.simulate();
+      }).catch(() => this.workerFailed(t("Circuit worker unavailable; MCU execution stopped.")));
+    } else this.runtimeError = t("Circuit worker unavailable; MCU execution stopped.");
+    this.rebuild();
+    const pins = this.fpga.pins.map((q) => q.fpga).filter((q): q is string => !!q);
+    bench.host.send({ type: "watch", pins });
+    bench.externalTicks.push(() => this.tick());
+  }
+
+  private mountEditor() {
+    if (this.mounted) return;
+    this.mounted = true;
+    const root = this.root;
     root.innerHTML = this.template();
     this.svgEl = $(root, ".cv-canvas svg") as unknown as SVGSVGElement;
     this.world = $(root, ".cv-world") as unknown as SVGGElement;
     this.overlay = $(root, ".cv-overlay") as unknown as SVGGElement;
     this.wire();
     this.rebuild();
-    const pins = this.fpga.pins.map((q) => q.fpga).filter((q): q is string => !!q);
-    bench.host.send({ type: "watch", pins });
-    bench.externalTicks.push(() => this.tick());
   }
 
   private starter(): CircuitDoc {
@@ -321,7 +368,7 @@ export class CircuitView {
   private template(): string {
     const lib = (["boards", "prototyping", "components"] as const).map((cat) => {
       const items = [...(cat === "boards" ? [this.fpga] : []), ...CATALOG.filter((d) => d.category === cat)];
-      return `<div class="cv-cat"><h4>${t(cat === "boards" ? "Boards" : cat === "prototyping" ? "Prototyping" : "Parts")}</h4>${items.map((d) => `<button class="cv-item" data-place="${esc(d.type)}" draggable="true" title="${esc(t(d.name))}"><svg viewBox="${-0.7} ${-0.9} ${d.w + 0.4} ${d.h + 0.6}" aria-hidden="true">${drawPart(d, { id: "x", type: d.type, x: 0, y: 0 })}</svg><span>${esc(t(d.name))}</span></button>`).join("")}</div>`;
+      return `<div class="cv-cat"><h4>${t(cat === "boards" ? "Boards" : cat === "prototyping" ? "Prototyping" : "Parts")}</h4>${items.map((d) => `<button class="cv-item" data-place="${esc(d.type)}" draggable="true" title="${esc(t(d.name))}"><svg viewBox="${-0.7} ${-0.9} ${d.w + 0.4} ${d.h + 0.6}" aria-hidden="true">${drawThumbnail(d)}</svg><span>${esc(t(d.name))}</span></button>`).join("")}</div>`;
     }).join("");
     const tool = (id: Tool, ic: string, name: string, key: string) => `<button class="sb-btn sb-icon-only" data-tool="${id}" aria-pressed="${id === this.tool}" title="${t(name)} (${key})" aria-label="${t(name)}">${icon(ic)}</button>`;
     return `<div class="cv">
@@ -360,13 +407,15 @@ export class CircuitView {
     return best;
   }
 
-  private snapshot() { this.cancelGesture(); this.wireFrom = null; this.overlay.innerHTML = ""; this.undo.push(JSON.stringify(this.doc)); if (this.undo.length > 60) this.undo.shift(); }
+  private snapshot() { this.cancelGesture(); this.wireFrom = null; if (this.overlay) this.overlay.innerHTML = ""; pushHistory(this.undo, JSON.stringify(this.doc)); }
 
   private persist() { storage.set(this.storeKey, JSON.stringify({ source: this.source, doc: this.doc })); }
 
   private changed() { this.persist(); this.rebuild(); }
 
   private rebuild() {
+    const ids = new Set(this.doc.parts.map(p => p.id));
+    for (const id of this.partMarkup.keys()) if (!ids.has(id)) this.partMarkup.delete(id);
     this.nets = buildNets(this.doc, this.extra);
     this.pins = [];
     for (const p of this.doc.parts) {
@@ -375,6 +424,10 @@ export class CircuitView {
       const host = d.role === "breadboard" || d.role === "perfboard";
       for (const pin of d.pins) { const [x, y] = pinWorld(d, p, pin); this.pins.push({ key: pinKey(p.id, pin.id), x, y, host, label: `${p.id} · ${pin.label ?? pin.id}` }); }
     }
+    for (const p of this.mounted ? this.doc.parts : []) if (!this.geometryRequested.has(p.type)) {
+      this.geometryRequested.add(p.type);
+      void loadBoardGeometry(p.type).then(loaded => { if (loaded && !this.disposed) { this.partMarkup.clear(); this.render(); this.simulate(); } }).catch(() => { if (!this.disposed) this.bench.toast(t("PCB geometry could not be loaded")); });
+    }
     this.syncMcus();
     for (const [id, link] of this.esp) if (!this.doc.parts.some((p) => p.id === id && p.type === "esp32-devkitc-v4")) { link.stop(); this.esp.delete(id); }
     this.render();
@@ -382,6 +435,8 @@ export class CircuitView {
   }
 
   private syncMcus() {
+    if (this.remote) { this.remote.configure(this.doc, this.extra); return; }
+    if (this.remotePending || this.workerRequired) return;
     const fw = this.doc.firmware ?? {};
     for (const id of [...this.mcus.keys()]) if (fw[id] !== this.mcus.get(id)!.hex || !this.doc.parts.some((p) => p.id === id)) this.mcus.delete(id);
     for (const [id, hex] of Object.entries(fw)) {
@@ -409,13 +464,53 @@ export class CircuitView {
     this.raf = window.setTimeout(() => this.runMcus(), 16);
   }
 
+  private markup(d: PartDef, p: PartInst): string {
+    const key = JSON.stringify([p.type, p.props, p.pressed, p.pos]);
+    let cached = this.partMarkup.get(p.id);
+    if (!cached || cached.key !== key) { cached = { key, html: drawPart(d, p) }; this.partMarkup.set(p.id, cached); }
+    return cached.html;
+  }
+
+  private queueMovement(id: string) {
+    this.moving = id;
+    if (!this.movementFrame) this.movementFrame = requestAnimationFrame(() => { this.movementFrame = 0; this.updateMovement(); });
+  }
+
+  private updateMovement() {
+    if (!this.moving) return;
+    const id = this.moving; this.moving = null;
+    const p = this.doc.parts.find(p => p.id === id), def = p && this.def(p);
+    if (!p || !def) return;
+    this.nets = buildNets(this.doc, this.extra);
+    this.remote?.configure(this.doc, this.extra);
+    for (const pin of this.pins) if (splitKey(pin.key)[0] === id) {
+      const q = def.pins.find(q => q.id === splitKey(pin.key)[1]);
+      if (q) [pin.x, pin.y] = pinWorld(def, p, q);
+    }
+    this.world.querySelector(`[data-part="${CSS.escape(id)}"]`)?.setAttribute("transform", `translate(${p.x * G} ${p.y * G}) scale(${G})`);
+    for (const w of this.doc.wires) if (splitKey(w.a)[0] === id || splitKey(w.b)[0] === id) {
+      const a = this.pins.find(p => p.key === w.a), b = this.pins.find(p => p.key === w.b), node = this.world.querySelector(`[data-wire="${CSS.escape(w.id)}"]`);
+      if (!a || !b || !node) continue;
+      const [x1,y1,x2,y2] = [a.x*G,a.y*G,b.x*G,b.y*G], sag = Math.min(40, Math.hypot(x2-x1,y2-y1)*0.15);
+      node.querySelectorAll("path").forEach(path => path.setAttribute("d", `M${x1} ${y1}Q${(x1+x2)/2} ${(y1+y2)/2+sag} ${x2} ${y2}`));
+      node.querySelectorAll("circle").forEach((circle, i) => { circle.setAttribute("cx", String(i ? x2 : x1)); circle.setAttribute("cy", String(i ? y2 : y1)); });
+    }
+    this.world.querySelectorAll(".cv-todo").forEach(node => node.remove());
+    for (const hole of this.nets.unsoldered) {
+      const pin = this.pins.find(pin => pin.key === hole);
+      if (pin) svg("circle", { cx: pin.x * G, cy: pin.y * G, r: 4, class: "cv-todo" }, this.world);
+    }
+    this.simulate();
+  }
+
   private render() {
+    if (this.mounted === false) return;
     const order = (p: PartInst) => { const r = this.def(p)?.role; return r === "breadboard" || r === "perfboard" ? 0 : r === "fpga" || r === "avr" || r === "board" || r === "esp32-devkitc" ? 1 : 2; };
     let s = "";
     for (const p of [...this.doc.parts].sort((a, b) => order(a) - order(b))) {
       const d = this.def(p);
       if (!d) continue;
-      s += `<g class="cv-part cv-r-${d.role}${p.id === this.selected ? " cv-sel" : ""}" data-part="${esc(p.id)}" transform="translate(${p.x * G} ${p.y * G}) scale(${G})"><g transform="${matrix(d, p.rot)}">${drawPart(d, p)}</g>`;
+      s += `<g class="cv-part cv-r-${d.role}${p.id === this.selected ? " cv-sel" : ""}" data-part="${esc(p.id)}" transform="translate(${p.x * G} ${p.y * G}) scale(${G})"><g transform="${matrix(d, p.rot)}">${this.markup(d, p)}</g>`;
       if (d.role !== "breadboard" && d.role !== "perfboard") s += d.pins.map((pin) => { const [x, y] = pinWorld(d, { ...p, x: 0, y: 0 }, pin); return `<circle cx="${x}" cy="${y}" r="0.17" class="cv-pin"/>`; }).join("");
       s += "</g>";
     }
@@ -433,7 +528,18 @@ export class CircuitView {
       const d = `M${x1} ${y1}Q${(x1 + x2) / 2} ${(y1 + y2) / 2 + sag} ${x2} ${y2}`;
       s += `<g class="cv-wire${w.id === this.selected ? " cv-sel" : ""}" data-wire="${esc(w.id)}"><path d="${d}" class="cv-wire-hit"/><path d="${d}" class="cv-wire-line" stroke="${esc(w.color ?? COLORS[0])}"/><circle cx="${x1}" cy="${y1}" r="1.8" fill="${esc(w.color ?? COLORS[0])}"/><circle cx="${x2}" cy="${y2}" r="1.8" fill="${esc(w.color ?? COLORS[0])}"/></g>`;
     }
-    this.world.innerHTML = s;
+    // Reconcile direct children so existing board nodes and geometry survive movement.
+    const fragment = document.createElementNS("http://www.w3.org/2000/svg", "g");
+    fragment.innerHTML = s;
+    const retained = new Map([...this.world.children].filter(e => e.hasAttribute("data-part")).map(e => [e.getAttribute("data-part"), e]));
+    const children = [...fragment.children].map(next => {
+      const id = next.getAttribute("data-part"), current = id && retained.get(id);
+      if (!current || current.innerHTML !== next.innerHTML) return next;
+      current.setAttribute("class", next.getAttribute("class")!);
+      current.setAttribute("transform", next.getAttribute("transform")!);
+      return current;
+    });
+    this.world.replaceChildren(...children);
     this.applyView();
     this.renderProps();
   }
@@ -441,6 +547,7 @@ export class CircuitView {
   private applyView() { this.world.setAttribute("transform", `translate(${this.view.x} ${this.view.y}) scale(${this.view.k})`); this.overlay.setAttribute("transform", this.world.getAttribute("transform")!); }
 
   fit() {
+    if (!this.svgEl) return;
     const box = this.svgEl.getBoundingClientRect();
     if (!box.width || !this.doc.parts.length) return;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -469,9 +576,52 @@ export class CircuitView {
     return this.def(p)?.pins.find((q) => (q.label ?? q.id) === name)?.id;
   }
 
-  private tick() { if (this.root.offsetParent || Object.keys(this.sent).length) this.simulate(); }
+  private tick() { this.simulate(!!this.root.offsetParent); }
+
+  private workerFailed(error: string) {
+    if (this.disposed) return;
+    this.runtimeError = error; this.remote?.close(); this.remote = null;
+    this.remotePending = false; this.remoteMcus.clear(); this.lastRemoteInput = "";
+    this.simulate();
+  }
+
+  private receiveCircuit(packet: CircuitPacket) {
+    if (!this.nets || this.disposed) return;
+    const levels = new Map(packet.levels), voltages = new Map(packet.voltages);
+    this.state = { level: key => levels.get(this.nets!.net(key)) ?? null, voltage: key => voltages.get(this.nets!.net(key)) ?? null, leds: new Map(packet.leds), segments: new Map(packet.segments), warnings: packet.warnings };
+    this.remoteMcus = new Map(packet.mcus);
+    this.sendExternal(); this.paintState(this.state);
+    const selected = this.selected && this.remoteMcus.get(this.selected);
+    const out = selected && this.root.querySelector<HTMLElement>("[data-serial]");
+    if (out && out.textContent !== selected.serial) { out.textContent = selected.serial; out.scrollTop = out.scrollHeight; }
+  }
+
+  private sendExternal() {
+    if (!this.state || this.bench.testExecution) return;
+    const ext: Record<string, number | null> = {};
+    for (const p of this.doc.parts) if (p.type === "fpga-board") for (const pin of this.fpga.pins) if (pin.fpga && this.bench.info?.pins[pin.fpga]) {
+      const out = this.bench.frame?.pins?.[pin.fpga];
+      if (out !== 0 && out !== 1) ext[pin.fpga] = this.state.level(pinKey(p.id, pin.id));
+    }
+    for (const key in this.sent) if (!(key in ext)) ext[key] = null;
+    const diff = Object.fromEntries(Object.entries(ext).filter(([k,v]) => this.sent[k] !== v));
+    if (Object.keys(diff).length) { this.bench.host.send({ type: "external", levels: diff }); for (const [key, value] of Object.entries(diff)) { if (value === null) delete this.sent[key]; else this.sent[key] = value; } }
+  }
+
+  private evaluateLocal(input: SimInput) {
+    if (!this.localEvaluator || this.evaluatedNets !== this.nets) { this.localEvaluator = createEvaluator(this.doc, this.nets!); this.evaluatedNets = this.nets; }
+    return this.localEvaluator.update(input).state;
+  }
 
   simulate(paint = true) {
+    if (this.remote || this.remotePending) {
+      const frame = this.bench.frame;
+      const input = { powered: frame?.powered !== false, running: frame?.running !== false, testing: this.bench.testExecution, pins: frame?.pins ?? {} };
+      const key = JSON.stringify(input);
+      if (this.remote && key !== this.lastRemoteInput) { this.lastRemoteInput = key; this.remote.update(input); }
+      if (paint && this.state) this.paintState(this.state);
+      return;
+    }
     if (!this.nets || this.resolving || this.bench.testExecution) return;
     this.resolving = true;
     try {
@@ -487,7 +637,7 @@ export class CircuitView {
         }
         if (uno) for (const name in UNO_PINS) { const pin = this.avrPin(p, name); if (pin && uno.pin(name) === "pullup") weak.set(pinKey(p.id, pin), 1); }
       }
-      let st = evaluate(this.doc, this.nets, { drive: this.drive(), weak, voltages, unpowered });
+      let st = this.evaluateLocal({ drive: this.drive(), weak, voltages, unpowered });
       let resetChanged = false;
       for (const [id, m] of this.mcus) {
         const p = this.doc.parts.find(p => p.id === id), reset = p && this.def(p)?.pins.find(q => (q.label ?? q.id) === "RESET");
@@ -498,7 +648,7 @@ export class CircuitView {
           const p = this.doc.parts.find(p => p.id === id);
           for (const name in UNO_PINS) { const pin = p && this.avrPin(p, name); if (pin) { weak.delete(pinKey(id, pin)); if (m.uno?.pin(name) === "pullup") weak.set(pinKey(id, pin), 1); } }
         }
-        st = evaluate(this.doc, this.nets, { drive: this.drive(), weak, voltages, unpowered });
+        st = this.evaluateLocal({ drive: this.drive(), weak, voltages, unpowered });
       }
       this.state = st;
       for (const [id, m] of this.mcus) {
@@ -511,7 +661,7 @@ export class CircuitView {
           m.uno.setInput(name, v === 1, st.voltage(pinKey(id, pin)) ?? 0);
         }
         const aref = part && this.def(part)?.pins.find(q => (q.label ?? q.id) === "AREF");
-        m.uno.setReferences(5, aref ? st.voltage(pinKey(id, aref.id)) ?? 5 : 5);
+        m.uno.setReferences(5, aref ? st.voltage(pinKey(id, aref.id)) : null);
         for (const ch of [0, 1, 2, 3, 4, 5, 6, 7]) { const pin = part && this.avrPin(part, `A${ch}`); if (pin) m.uno.setAnalog(ch, st.voltage(pinKey(id, pin)) ?? 0); }
       }
       const ext: Record<string, number | null> = {}, info = this.bench.info;
@@ -530,6 +680,12 @@ export class CircuitView {
       for (const k in ext) if (this.sent[k] !== ext[k]) diff[k] = ext[k];
       if (Object.keys(diff).length) { this.bench.host.send({ type: "external", levels: diff }); for (const k in diff) { if (diff[k] === null) delete this.sent[k]; else this.sent[k] = diff[k]; } }
       if (!paint) return;
+      this.paintState(st);
+    } finally { this.resolving = false; }
+  }
+
+  private paintState(st: CircuitState) {
+    if (this.mounted === false) return;
       this.world.querySelectorAll<SVGGElement>(".cv-r-led").forEach((g) => g.classList.toggle("cv-lit", !!st.leds.get(g.dataset.part!)));
       this.world.querySelectorAll<SVGGElement>(".cv-r-seg7").forEach((g) => { const seg = st.segments.get(g.dataset.part!); g.querySelectorAll<SVGElement>("[data-seg]").forEach((e) => e.classList.toggle("cv-on", !!seg?.[e.dataset.seg!])); });
       for (const p of this.doc.parts) {
@@ -537,14 +693,16 @@ export class CircuitView {
         if (d13) this.world.querySelectorAll(`[data-part="${CSS.escape(p.id)}"] [data-led=L], [data-part="${CSS.escape(p.id)}"] [data-led=D13]`).forEach((e) => e.classList.toggle("cv-on", st.level(pinKey(p.id, d13)) === 1));
       }
       this.status(st);
-    } finally { this.resolving = false; }
   }
 
   private status(st: CircuitState) {
-    const msgs: string[] = [];
+    if (this.mounted === false) return;
+    const msgs: string[] = this.runtimeError ? [this.runtimeError] : [];
+    for (const [id, m] of this.mcuDisplay()) if (m.error) msgs.push(`${id}: ${t(m.error)}`);
+    for (const [id, m] of this.mcuDisplay()) if (m.diagnostic) msgs.push(t("{part}: {feature} not emulated; execution stopped.", { part: id, feature: t(m.diagnostic) }));
     if (st.warnings.some(w => w.startsWith("supply-conflict:"))) msgs.push(t("Incompatible supply rails are joined (3.3 V / 5 V)."));
     if (st.warnings.some(w => w.startsWith("not-modelled:"))) msgs.push(t("Not modelled: divider, diode network or unknown analog voltage. Do not rely on displayed states."));
-    if ([...this.mcus.values()].some(m => m.uno && m.uno.pendingCycles > 160000)) msgs.push(t("MCU slowdown: {percent}% of 16 MHz; outstanding simulation time is retained.", { percent: Math.round(Math.min(...[...this.mcus.values()].map(m => m.uno?.speedRatio ?? 1)) * 100) }));
+    if ([...this.mcuDisplay().values()].some(m => m.pendingCycles > 160000)) msgs.push(t("MCU slowdown: {percent}% of 16 MHz; outstanding simulation time is retained.", { percent: Math.round(Math.min(...[...this.mcuDisplay().values()].map(m => m.speedRatio)) * 100) }));
     if (this.doc.parts.some(p => this.def(p)?.role === "resistor" && !resistanceBands(p.props?.value ?? "330 \u03a9"))) msgs.push(t("Unsupported resistance value; colour bands are unavailable."));
     if (st.warnings.some((w) => w.startsWith("short:"))) msgs.push(t("Short circuit: supply and ground are joined."));
     for (const w of st.warnings) if (w.startsWith("no-resistor:")) msgs.push(t("{part} has no current-limiting resistor.", { part: w.slice(12) }));
@@ -560,6 +718,10 @@ export class CircuitView {
     hint.textContent = this.placing ? "" : t(this.tool === "wire" ? "Click a pin, then another pin, to run a wire. Esc cancels." : this.tool === "solder" ? "Hold the iron on a hole and watch the joint temperature. Release once the solder has wetted (past the green mark); releasing earlier leaves a cold joint, and staying molten too long can bridge to a neighbouring joint." : this.tool === "delete" ? "Click a part, wire or joint to delete it." : "Drag parts to move them. R rotates, Delete removes. Click buttons and switches to use them.");
   }
 
+  private mcuDisplay(): Map<string, McuSnapshot> {
+    return this.remote ? this.remoteMcus : new Map([...this.mcus].map(([id, m]) => [id, { serial: m.uno?.serial ?? "", diagnostic: m.uno?.diagnostic ?? null, pendingCycles: m.uno?.pendingCycles ?? 0, speedRatio: m.uno?.speedRatio ?? 1, error: m.error }]));
+  }
+
   private renderProps() {
     const el = $(this.root, "[data-props]");
     const p = this.doc.parts.find((q) => q.id === this.selected);
@@ -573,9 +735,9 @@ export class CircuitView {
       ${d.mcu || d.licence || d.docs?.length ? `<dl class="cv-facts">${d.mcu ? `<dt>${t("Processor")}</dt><dd>${esc(d.mcu)}</dd>` : ""}${d.run ? `<dt>${t("Simulation")}</dt><dd>${esc(t(d.run))}</dd>` : ""}${d.licence ? `<dt>${t("Licence")}</dt><dd>${esc(t(d.licence))}</dd>` : ""}</dl>${(d.docs ?? []).map((x) => `<a class="sb-btn sb-ghost cv-doc" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${icon("doc")}<span>${esc(t(x.label))}</span></a>`).join("")}` : ""}
       ${d.role === "avr" ? `<div class="cv-mcu"><label class="sb-btn">${icon("upload")}<span>${t("Load sketch (.hex)")}</span><input type="file" accept=".hex,.ihex" class="sb-visually-hidden" data-hex></label>
         ${this.doc.firmware?.[p.id] ? `<button class="sb-btn" data-mcu="reset">${icon("restart")}<span>${t("Reset")}</span></button><button class="sb-btn sb-ghost" data-mcu="remove">${icon("trash")}<span>${t("Remove sketch")}</span></button>` : ""}
-        ${this.mcus.get(p.id)?.error ? `<p class="sb-error">${esc(t(this.mcus.get(p.id)!.error!))}</p>` : ""}
+        ${this.mcuDisplay().get(p.id)?.error ? `<p class="sb-error">${esc(t(this.mcuDisplay().get(p.id)!.error!))}</p>` : ""}
         <p class="sb-note">${t("In the Arduino IDE use Sketch > Export Compiled Binary, or run arduino-cli compile -e, then load the .hex file.")}</p>
-        <h4>${t("Serial monitor")}</h4><pre class="cv-serial" data-serial>${esc(this.mcus.get(p.id)?.uno?.serial ?? "")}</pre></div>` : ""}
+        <h4>${t("Serial monitor")}</h4><pre class="cv-serial" data-serial>${esc(this.mcuDisplay().get(p.id)?.serial ?? "")}</pre></div>` : ""}
       ${d.role === "esp32-devkitc" ? this.espPanel(p.id) : ""}`;
     if (d.role === "esp32-devkitc") this.wireEsp(el, p.id);
     el.querySelector<HTMLInputElement>("[data-hex]")?.addEventListener("change", async (e) => {
@@ -586,7 +748,7 @@ export class CircuitView {
     });
     el.querySelectorAll<HTMLElement>("[data-mcu]").forEach((b) => { b.onclick = () => {
       if (b.dataset.mcu === "remove") { this.snapshot(); delete this.doc.firmware?.[p.id]; this.changed(); return; }
-      this.mcus.get(p.id)?.uno?.reset(); this.rebuild();
+      if (this.remote) this.remote.reset(p.id); else this.mcus.get(p.id)?.uno?.reset(); this.rebuild();
     }; });
     el.querySelectorAll<HTMLInputElement | HTMLSelectElement>("[data-prop]").forEach((inp) => {
       inp.onchange = () => { this.snapshot(); (p.props ??= {})[inp.dataset.prop!] = inp.value.slice(0, 24); this.changed(); };
@@ -599,7 +761,7 @@ export class CircuitView {
       <label class="sb-btn">${icon("upload")}<span>${t("Run firmware (merged flash .bin)")}</span><input type="file" accept=".bin" class="sb-visually-hidden" data-esp="bin"></label>
       ${link && (link.state === "running" || link.state === "connecting") ? `<button class="sb-btn" data-esp="stop">${icon("close")}<span>${t("Stop")}</span></button>` : ""}
       <p class="sb-note" data-esp="state">${esc(link ? `${t(link.state)}${link.message ? ` · ${link.message}` : ""}` : "")}</p>
-      <p class="sb-note">${t("The bridge may lose startup serial output and leave QEMU running after UART attachment fails.")}</p><p class="sb-note">${t("ESP32 firmware runs in Espressif QEMU on this computer through the local bridge: node tools/esp32-bridge.mjs. QEMU emulates the UART but not GPIO, so the serial output shows here and the pins stay idle.")}</p>
+      <p class="sb-note">${t("The bridge preserves startup serial output and stops QEMU if UART attachment fails.")}</p><p class="sb-note">${t("ESP32 firmware runs in Espressif QEMU on this computer through the local bridge: node tools/esp32-bridge.mjs. QEMU emulates the UART but not GPIO, so the serial output shows here and the pins stay idle.")}</p>
       <h4>${t("Serial monitor")}</h4><pre class="cv-serial" data-serial>${esc(link?.serial ?? "")}</pre>
       <input class="sb-input" data-esp="input" placeholder="${t("Send to serial (Enter)")}"></div>`;
   }
@@ -673,7 +835,7 @@ export class CircuitView {
     const p = this.doc.parts.find((q) => q.id === this.selected);
     if (!p) return;
     this.snapshot();
-    p.rot = (((p.rot ?? 0) + 90) % 360) as Rot;
+    releaseLegacySeating(this.doc, p.id); p.rot = (((p.rot ?? 0) + 90) % 360) as Rot;
     [p.x, p.y] = snapOrigin(this.def(p)!, p.x, p.y, p.rot);
     this.changed();
   }
@@ -828,7 +990,7 @@ export class CircuitView {
         const p = this.doc.parts.find((q) => q.id === drag!.id);
         if (!p) { cancel(); return; }
         const [nx, ny] = snapOrigin(this.def(p)!, gx - drag.dx, gy - drag.dy, p.rot);
-        if (nx !== p.x || ny !== p.y) { if (this.def(p)?.role === "button" && p.pressed) p.pressed = false; p.x = nx; p.y = ny; drag.moved = true; this.rebuild(); }
+        if (nx !== p.x || ny !== p.y) { if (this.def(p)?.role === "button" && p.pressed) p.pressed = false; releaseLegacySeating(this.doc, p.id); p.x = nx; p.y = ny; drag.moved = true; this.queueMovement(p.id); }
         return;
       }
       if (pan) { this.userView = true; this.view.x = pan.vx + e.clientX - pan.x; this.view.y = pan.vy + e.clientY - pan.y; this.applyView(); return; }
@@ -846,7 +1008,7 @@ export class CircuitView {
       if (drag) {
         const p = this.doc.parts.find((q) => q.id === drag!.id);
         if (p?.pressed) p.pressed = false;
-        if (drag.moved) { this.undo.push(drag.snap); this.persist(); }
+        if (drag.moved) { pushHistory(this.undo, drag.snap); this.persist(); }
         drag = null;
         this.rebuild();
       }
@@ -870,7 +1032,7 @@ export class CircuitView {
           else p.pressed = false;
         }
         if (p && role === "switch" && !drag.moved) { p.pos = p.pos === 1 ? 0 : 1; }
-        if (drag.moved || role === "switch") { this.undo.push(drag.snap); this.persist(); }
+        if (drag.moved || role === "switch") { pushHistory(this.undo, drag.snap); this.persist(); }
         drag = null;
         this.rebuild();
       }
@@ -922,11 +1084,14 @@ export class CircuitView {
   /** Replaces the circuit (for example from an opened project file). */
   load(raw: unknown) { this.snapshot(); this.doc = readCircuit(raw, this.extra); this.selected = null; this.changed(); this.fit(); }
 
+  frameChanged() { this.simulate(false); }
+
   resumeAfterTest() { this.sent = {}; this.lastRun = performance.now(); this.simulate(); }
 
-  shown() { if (!this.fitted) { this.fitted = true; requestAnimationFrame(() => this.fit()); } this.simulate(); }
+  shown() { this.mountEditor(); if (!this.fitted) { this.fitted = true; requestAnimationFrame(() => this.fit()); } this.simulate(); }
 
   dispose() {
+    this.disposed = true; if (this.movementFrame) cancelAnimationFrame(this.movementFrame); this.remote?.close();
     this.touchReleases.forEach(clearTimeout); this.touchReleases.clear();
     clearTimeout(this.raf); this.raf = 0; this.mcus.clear(); this.esp.forEach((l) => l.stop()); this.esp.clear(); if (Object.keys(this.sent).length) this.bench.host.send({ type: "external", levels: Object.fromEntries(Object.keys(this.sent).map((k) => [k, null])) }); }
 }

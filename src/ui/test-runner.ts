@@ -60,7 +60,7 @@ export class TestRunner {
 
   private finish() { busy = false; this.bench.testExecution = false; this.bench.circuit?.resumeAfterTest(); this.bench.redraw(); }
 
-  private async runCycles(cycles: number, realTime: boolean) {
+  private async runCycles(cycles: number, realTime: boolean, durationMs?: number) {
     let left = cycles;
     while (left > 0) {
       this.guard();
@@ -69,7 +69,7 @@ export class TestRunner {
       const start = performance.now();
       this.bench.host.send({ type: "run", cycles: n });
       await this.bench.settled(); this.guard();
-      if (realTime) { await this.wait(Math.max(0, n / hz / speed * 1000 - (performance.now() - start))); this.guard(); }
+      if (realTime) { await this.wait(Math.max(0, (durationMs === undefined ? n / hz * 1000 : n / cycles * durationMs) / speed - (performance.now() - start))); this.guard(); }
       else { await this.pause(); this.guard(); }
       left -= n;
     }
@@ -99,11 +99,14 @@ export class TestRunner {
       const checks = [...(sc.checks ?? [])].map((c, i) => ({ c, i })).sort((a, z) => a.c.at - z.c.at);
       const from = sc.from!, to = sc.to!;
       const times = [...new Set([from, to, ...events.map(([t]) => t), ...checks.map(({ c }) => c.at)])].sort((a, b) => a - b);
-      let e = 0, k = 0, cycles = 0;
+      let e = 0, k = 0, cycles = 0, previousTime = from;
       for (const time of times) {
         this.guard();
         const target = Math.floor((time - from) * perMs);
-        await this.runCycles(target - cycles, realTime); this.guard(); cycles = target;
+        const started = performance.now(), speed = b.speed();
+        await this.runCycles(target - cycles, realTime, time - previousTime); this.guard(); cycles = target;
+        if (realTime) { await this.wait(Math.max(0, (time - previousTime) / speed - (performance.now() - started))); this.guard(); }
+        previousTime = time;
         await b.settled(); this.guard();
         // Checks sample the boundary before stimulus at the same timestamp.
         while (k < checks.length && checks[k].c.at === time) {

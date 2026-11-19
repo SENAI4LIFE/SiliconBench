@@ -28,6 +28,7 @@ export const MAX_SIGNALS = 1_000_000;
 export const MAX_EXPANDED_INSTANCES = 16384;
 export const MAX_EXPANDED_STATEMENTS = 100000;
 export const MAX_LITERAL_DIGITS = 20000;
+export const MAX_GENERATED_CHARS = 8 * 1024 * 1024;
 const dict = <T>(): Record<string, T> => Object.create(null) as Record<string, T>;
 const bounded = (w: number, what: string) => { if (!Number.isInteger(w) || w < 1 || w > MAX_WIDTH) throw new NetlistError(`${what} must be between 1 and ${MAX_WIDTH} bits`); return w; };
 
@@ -422,10 +423,16 @@ export function compile(text: string, options: CompileOptions = {}): Simulation 
     return node.t === "mux" && signed(node.a) && signed(node.b);
   }
   const signedLimit = () => { throw new NetlistError("Model limit: Signed extension, comparison and arithmetic right shift are not supported; use unsigned operands"); };
+  let generated = 0;
+  const reserve = (n: number) => { if ((generated += n) > MAX_GENERATED_CHARS) throw new NetlistError("Generated code exceeds budget"); };
   function gen(node: Node, ctx = 0, unsigned = false): string {
+    reserve(512 + Math.ceil(Math.max(ctx, width(node)) / 3));
+    return genInner(node, ctx, unsigned);
+  }
+  function genInner(node: Node, ctx = 0, unsigned = false): string {
     if (!unsigned && signed(node) && ctx > width(node)) signedLimit();
     switch (node.t) {
-      case "num": return lit(node.v);
+      case "num": reserve(String(node.v).length); return lit(node.v);
       case "id": return ref(node.n);
       case "sel": {
         const [lo, w] = slice(node);
@@ -479,8 +486,8 @@ export function compile(text: string, options: CompileOptions = {}): Simulation 
           case "<": case "<=": case ">": case ">=": return `(${a}${node.op}${b}?${one()}:${zero()})`;
           case "&&": return `((${bool(a)})&&(${bool(b)})?${one()}:${zero()})`;
           case "||": return `((${bool(a)})||(${bool(b)})?${one()}:${zero()})`;
-          case "<<": case "<<<": return big ? `(${b}>=${sh(w)}?0n:${mask(`${a}<<${b}`, w)})` : `(${b}>=${w}?0:${mask(`${a}<<${b}`, w)})`;
-          case ">>": case ">>>": return big ? `(${a}>>${b})` : `(${b}>=32?0:(${a}>>>${b}))`;
+          case "<<": case "<<<": return `((_a,_b)=>_b>=${sh(w)}?${zero()}:${mask("_a<<_b", w)})(${a},${b})`;
+          case ">>": case ">>>": return `((_a,_b)=>_b>=${sh(w)}?${zero()}:(_a${big ? ">>" : ">>>"}_b))(${a},${b})`;
         }
         throw new NetlistError(`Unsupported operator: ${node.op}`);
       }
@@ -522,8 +529,9 @@ export function compile(text: string, options: CompileOptions = {}): Simulation 
       case "if": return `if(${bool(gen(c.c))}){${statementJs(c.a, dest, sequential)}}${c.b ? `else{${statementJs(c.b, dest, sequential)}}` : ""}`;
       case "case": {
         const wc = Math.max(width(c.sel), ...c.items.flatMap((it: { labels: Node[] }) => it.labels.map(width)));
-        let code = `{const _s=${gen(c.sel, wc)};`;
-        c.items.forEach((it: { labels: Node[]; c: Node }, i: number) => { code += `${i ? "else " : ""}if(${it.labels.map((r) => `_s===${gen(r, wc)}`).join("||")}){${statementJs(it.c, dest, sequential)}}`; });
+        const u = !signed(c.sel) || c.items.some((it: { labels: Node[] }) => it.labels.some(r => !signed(r)));
+        let code = `{const _s=${gen(c.sel, wc, u)};`;
+        c.items.forEach((it: { labels: Node[]; c: Node }, i: number) => { code += `${i ? "else " : ""}if(${it.labels.map((r) => `_s===${gen(r, wc, u)}`).join("||")}){${statementJs(it.c, dest, sequential)}}`; });
         if (c.dflt) code += c.items.length ? `else{${statementJs(c.dflt, dest, sequential)}}` : statementJs(c.dflt, dest, sequential);
         return code + "}";
       }

@@ -46,13 +46,13 @@ export class Notebook {
     return b;
   }
 
-  constructor(root: HTMLElement, projectName: string, pages: DocPage[] | undefined, bench: () => Workbench | null, compact = false) {
+  constructor(root: HTMLElement, projectName: string, pages: DocPage[] | undefined, bench: () => Workbench | null, compact = false, legacyName = projectName) {
     this.root = root;
     this.bench = bench;
     this.original = structuredClone(pages ?? []);
     this.key = "docs:" + projectName + ":" + fingerprint(this.original);
     this.bench()?.onInteract(() => this.runner?.cancel());
-    const saved = readCache(this.key, "docs:" + projectName, value => validateDocs(value));
+    const saved = readCache(this.key, "docs:" + legacyName, value => validateDocs(value));
     this.pages = saved ?? structuredClone(this.original);
     root.classList.add("sb-notebook");
     if (compact) root.classList.add("sb-notebook-compact");

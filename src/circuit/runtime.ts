@@ -1,0 +1,92 @@
+import { AvrUno, UNO_PINS } from "../mcu/avr.ts";
+import { buildNets } from "./nets.ts";
+import { pinKey, type CircuitDoc } from "./model.ts";
+import { createEvaluator } from "./incremental.ts";
+import type { PartDef } from "./catalog.ts";
+
+export interface CircuitInputs { powered: boolean; running: boolean; testing: boolean; pins: Record<string, number | null> }
+export interface McuSnapshot { serial: string; pendingCycles: number; speedRatio: number; diagnostic: string | null; error?: string }
+export interface CircuitPacket {
+  levels: [string, 0 | 1 | null][]; voltages: [string, number | null][];
+  leds: [string, boolean | null][]; segments: [string, Record<string, boolean | null>][]; warnings: string[];
+  mcus: [string, McuSnapshot][];
+}
+
+/** AVR instructions and their dependent electrical inputs execute on one thread. */
+export class CircuitRuntime {
+  readonly mcus = new Map<string, { hex: string; uno: AvrUno | null; error?: string }>();
+  private nets!: ReturnType<typeof buildNets>;
+  private evaluator!: ReturnType<typeof createEvaluator>;
+  private inputs: CircuitInputs = { powered: true, running: false, testing: false, pins: {} };
+  private resolving = false;
+  private turn = 0;
+  private mappings: { id: string; role: string; pins: { id: string; name: string; fpga?: string }[] }[] = [];
+  configure(doc: CircuitDoc, extra: PartDef[] = []) {
+    this.nets = buildNets(doc, extra); this.evaluator = createEvaluator(doc, this.nets);
+    this.mappings = doc.parts.map(p => ({ id: p.id, role: this.nets.defs.get(p.id)?.role ?? "", pins: (this.nets.defs.get(p.id)?.pins ?? []).map(q => ({ id: q.id, name: q.label ?? q.id, fpga: q.fpga })) }));
+    for (const [id, m] of this.mcus) if (doc.firmware?.[id] !== m.hex || !doc.parts.some(p => p.id === id)) this.mcus.delete(id);
+    for (const p of this.mappings) if (p.role === "avr" && doc.firmware?.[p.id] && !this.mcus.has(p.id)) {
+      const hex = doc.firmware[p.id];
+      try { const uno = new AvrUno(hex); uno.onGPIOChange = () => this.resolve(); this.mcus.set(p.id, { hex, uno }); }
+      catch (error) { this.mcus.set(p.id, { hex, uno: null, error: String(error) }); }
+    }
+    this.resolve();
+  }
+  update(input: CircuitInputs) { this.inputs = input; if (!input.testing) this.resolve(); }
+  reset(id: string) { this.mcus.get(id)?.uno?.reset(); this.resolve(); }
+  advance(ms: number, budget = 12) {
+    if (!this.inputs.running || this.inputs.testing) return;
+    const stop = performance.now() + budget, list = [...this.mcus.values()], first = this.turn++ % Math.max(1, list.length);
+    for (let i = 0; i < list.length; i++) list[(first + i) % list.length].uno?.run(ms, Math.max(0, stop - performance.now()) / (list.length - i));
+    this.resolve();
+  }
+  resolve() {
+    if (!this.evaluator || this.resolving || this.inputs.testing) return;
+    this.resolving = true;
+    try {
+      const drive = new Map<string, 0 | 1>(), weak = new Map<string, 0 | 1>(), voltages = new Map<string, number>(), unpowered = new Set<string>();
+      for (const p of this.mappings) {
+        if (p.role === "fpga") {
+          if (!this.inputs.powered) { unpowered.add(p.id); continue; }
+          for (const pin of p.pins) { const v = this.inputs.pins[pin.fpga ?? ""]; if (v === 0 || v === 1) { drive.set(pinKey(p.id, pin.id), v); voltages.set(pinKey(p.id, pin.id), v ? 3.3 : 0); } }
+        }
+        if (p.role !== "avr") continue;
+        const uno = this.mcus.get(p.id)?.uno;
+        for (const pin of p.pins) {
+          const key = pinKey(p.id, pin.id);
+          if (pin.name === "RESET") weak.set(key, 1);
+          if (!uno || !Object.hasOwn(UNO_PINS, pin.name)) continue;
+          const state = uno.pin(pin.name);
+          if (state === "high" || state === "low") drive.set(key, state === "high" ? 1 : 0);
+          if (state === "pullup") weak.set(key, 1);
+        }
+      }
+      let st = this.evaluator.update({ drive, weak, voltages, unpowered }).state;
+      let resetChanged = false;
+      for (const p of this.mappings) {
+        const uno = this.mcus.get(p.id)?.uno, reset = p.pins.find(q => q.name === "RESET");
+        if (uno && reset) { const held = st.level(pinKey(p.id, reset.id)) === 0; resetChanged ||= held !== uno.resetHeld; uno.setReset(held); }
+      }
+      if (resetChanged) {
+        for (const p of this.mappings) { const uno = this.mcus.get(p.id)?.uno; if (!uno) continue; for (const pin of p.pins) if (Object.hasOwn(UNO_PINS, pin.name)) { const key = pinKey(p.id, pin.id); drive.delete(key); weak.delete(key); const value = uno.pin(pin.name); if (value === "pullup") weak.set(key, 1); if (value === "high" || value === "low") drive.set(key, value === "high" ? 1 : 0); } }
+        st = this.evaluator.update({ drive, weak, voltages, unpowered }).state;
+      }
+      for (const p of this.mappings) {
+        const uno = this.mcus.get(p.id)?.uno; if (!uno) continue;
+        const aref = p.pins.find(q => q.name === "AREF");
+        uno.setReferences(5, aref ? st.voltage(pinKey(p.id, aref.id)) : null);
+        for (const pin of p.pins) {
+          const key = pinKey(p.id, pin.id), value = uno.pin(pin.name);
+          if (value === "input" || value === "pullup") uno.setInput(pin.name, st.level(key) === 1, st.voltage(key) ?? 0);
+          if (/^A[0-7]$/.test(pin.name)) uno.setAnalog(Number(pin.name.slice(1)), st.voltage(key) ?? 0);
+        }
+      }
+    } finally { this.resolving = false; }
+  }
+  packet(): CircuitPacket {
+    const state = this.evaluator.state, levels = new Map<string, 0 | 1 | null>(), voltages = new Map<string, number | null>();
+    for (const p of this.mappings) for (const pin of p.pins) { const key = pinKey(p.id, pin.id), net = this.nets.net(key); if (!levels.has(net)) { levels.set(net, state.level(key)); voltages.set(net, state.voltage(key)); } }
+    return { levels: [...levels], voltages: [...voltages], leds: [...state.leds], segments: [...state.segments], warnings: state.warnings,
+      mcus: [...this.mcus].map(([id, m]) => [id, { serial: m.uno?.serial ?? "", pendingCycles: m.uno?.pendingCycles ?? 0, speedRatio: m.uno?.speedRatio ?? 1, diagnostic: m.uno?.diagnostic ?? null, error: m.error }]) };
+  }
+}

@@ -1,3 +1,4 @@
+import { Ring } from "../core/ring.ts";
 import { bitOffset, compile, type Port, type Simulation } from "../core/netlist.ts";
 import { parseConstraints, type PinAssignment } from "../core/constraints.ts";
 import { inputCount, type BoardDef } from "../core/board.ts";
@@ -49,7 +50,7 @@ export class Engine {
   private readonly state: Record<string, number[]> = Object.create(null) as Record<string, number[]>;
   private readonly pressedAt: Record<string, number> = Object.create(null) as Record<string, number>;
   private readonly minHold: number;
-  private trace: Record<string, [number, string][]> = Object.create(null) as Record<string, [number, string][]>;
+  private trace: Record<string, Ring<[number, string]>> = Object.create(null) as Record<string, Ring<[number, string]>>;
   private sent: Record<string, number> = Object.create(null) as Record<string, number>;
   private lastLit: Record<string, boolean> = {};
   private external: Record<string, number> = Object.create(null) as Record<string, number>;
@@ -218,18 +219,17 @@ export class Engine {
   }
 
   resetTrace() {
-    this.trace = Object.create(null) as Record<string, [number, string][]>;
+    this.trace = Object.create(null) as Record<string, Ring<[number, string]>>;
     this.sent = Object.create(null) as Record<string, number>;
     if (!this.tracing) return;
-    for (const p of this.tracedPorts()) { this.trace[p.name] = [[this.cycles, String(this.sim.read(p.name))]]; this.sent[p.name] = 0; }
+    for (const p of this.tracedPorts()) { this.trace[p.name] = new Ring(MAX_TRACE_SAMPLES); this.trace[p.name].push([this.cycles, String(this.sim.read(p.name))]); this.sent[p.name] = 0; }
   }
 
   private sample() {
     if (!this.tracing) return;
     for (const p of this.tracedPorts()) {
-      const v = String(this.sim.read(p.name)), h = this.trace[p.name] ??= [[this.cycles, v]];
-      if (h[h.length - 1][1] !== v) h.push([this.cycles, v]);
-      if (h.length > MAX_TRACE_SAMPLES) { const removed = h.length - MAX_TRACE_SAMPLES; h.splice(0, removed); this.sent[p.name] = Math.max(0, (this.sent[p.name] ?? 0) - removed); }
+      const v = String(this.sim.read(p.name)), h = this.trace[p.name] ??= new Ring(MAX_TRACE_SAMPLES);
+      if (h.last?.[1] !== v) { if (h.length === MAX_TRACE_SAMPLES) this.sent[p.name] = Math.max(0, (this.sent[p.name] ?? 0) - 1); h.push([this.cycles, v]); }
     }
   }
 
@@ -246,8 +246,8 @@ export class Engine {
       const t = Object.create(null) as Record<string, [number, string][]>;
       for (const n in this.trace) {
         const h = this.trace[n];
-        t[n] = h.slice(this.sent[n]);
-        h.splice(0, h.length - 1);
+        t[n] = h.ordered().slice(this.sent[n]);
+        h.keepLast();
         this.sent[n] = 1;
       }
       f.trace = t;

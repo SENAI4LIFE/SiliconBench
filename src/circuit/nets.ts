@@ -49,9 +49,9 @@ export function buildNets(doc: CircuitDoc, extra: PartDef[] = []): Nets {
     if (!d || d.role === "breadboard" || d.role === "perfboard") continue;
     for (const pin of d.pins) {
       const [x, y] = pinWorld(d, p, pin);
-      const hole = holes.get(`${x.toFixed(5)},${y.toFixed(5)}`);
-      if (!hole) continue;
       const key = pinKey(p.id, pin.id);
+      const hole = Object.hasOwn(doc.legacySeating ?? {}, key) ? doc.legacySeating![key] : holes.get(`${x.toFixed(5)},${y.toFixed(5)}`);
+      if (!hole) continue;
       seated.set(key, hole);
       const host = defs.get(splitKey(hole)[0]);
       if (!host?.solder) { uf.join(key, hole); continue; }

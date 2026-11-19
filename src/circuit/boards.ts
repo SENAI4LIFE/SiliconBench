@@ -1,8 +1,9 @@
+import { PCB_METADATA } from "./pcb-metadata.ts";
 import type { PartDef, PinDef } from "./catalog.ts";
 import type { BoardPcb } from "./pcb/types.ts";
-import { pcb as nanoPcb } from "./pcb/arduino-nano.ts";
-import { pcb as megaPcb } from "./pcb/arduino-mega-2560.ts";
-import { pcb as icePcb } from "./pcb/icebreaker.ts";
+const nanoPcb = PCB_METADATA["arduino-nano"];
+const megaPcb = PCB_METADATA["arduino-mega-2560"];
+const icePcb = PCB_METADATA["icebreaker"];
 
 /** An on-board component drawn on a board, in the board's grid units (0.1 in). */
 export interface BoardComponent {
@@ -38,12 +39,15 @@ export interface BoardStyle {
   finish?: "glossy" | "matte";
   color: string; chip?: [number, number, number, number, string]; usb?: [number, number, number, number]; led?: [number, number]; headers: [number, number, number, number][]; components?: BoardComponent[] }
 
+export const legacyPcbPins = new WeakMap<PinDef[], PinDef[]>();
 export function pcbPins(pins: PinDef[], pcb: BoardPcb): PinDef[] {
-  return pins.map(p => {
+  const result = pins.map(p => {
     const pad = pcb.pads[pcb.pinPads[p.id]];
     if (!pad) throw new Error(`Missing PCB header pad for ${p.id}`);
     return { ...p, x: pad[0], y: pad[1] };
   });
+  legacyPcbPins.set(result, pins);
+  return result;
 }
 
 export function pcbSize(pcb: BoardPcb): { w: number; h: number } {
@@ -177,7 +181,7 @@ export const arduinoMega: PartDef & { style: BoardStyle } = {
 // Raspberry Pi Pico: pins 1-20 down one side, 21-40 up the other (pin 40 opposite pin 1).
 const PICO_A = ["GP0", "GP1", "GND", "GP2", "GP3", "GP4", "GP5", "GND", "GP6", "GP7", "GP8", "GP9", "GND", "GP10", "GP11", "GP12", "GP13", "GND", "GP14", "GP15"];
 const PICO_B = ["GP16", "GP17", "GND", "GP18", "GP19", "GP20", "GP21", "GND", "GP22", "RUN", "GP26", "GP27", "AGND", "GP28", "ADC_VREF", "3V3(OUT)", "3V3_EN", "GND", "VSYS", "VBUS"];
-const picoPins = [...row(PICO_A, 1.37 / 2.54 - 0.5, 1.61 / 2.54 - 0.5, (n, i) => `P${i + 1}`), ...row([...PICO_B].reverse(), 1.37 / 2.54 - 0.5, 19.39 / 2.54 - 0.5, (n, i) => `P${40 - i}`)];
+const picoPins = [...row(PICO_A, 1.37 / 2.54 - 0.5, 19.39 / 2.54 - 0.5, (n, i) => `P${i + 1}`), ...row([...PICO_B].reverse(), 1.37 / 2.54 - 0.5, 1.61 / 2.54 - 0.5, (n, i) => `P${40 - i}`)];
 export const raspberryPico: PartDef & { style: BoardStyle } = {
   type: "raspberry-pi-pico", name: "Raspberry Pi Pico", category: "boards", role: "board", w: 51 / 2.54, h: 21 / 2.54, pins: picoPins,
   groups: [gnds(picoPins)],
@@ -213,7 +217,7 @@ export const raspberryPico: PartDef & { style: BoardStyle } = {
       { kind: "connector", x: 17.4, y: 2.5, w: 0.8, h: 2.2, ref: "J2", name: "SWD pads (3-pin)", detail: "Exposes SWCLK, ground and SWDIO on unpopulated debug pads." }
     ]
   },
-  mcu: "RP2040, dual Cortex-M0+, 133 MHz", run: "Pinout and wiring only. The RP2040 is not emulated yet.", licence: "Design files published by Raspberry Pi Ltd (see the datasheet for terms)",
+  mcu: "RP2040, dual Cortex-M0+, 133 MHz", run: "Pinout and wiring only. The RP2040 is not emulated yet.", licence: "Unrestricted use, copying, modification and distribution for any purpose, with or without fee (LICENSE.txt in the official design archive)",
   source: { label: "Raspberry Pi Pico datasheet", url: "https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf" },
   docs: [{ label: "Datasheet with schematic (PDF)", url: "https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf" }, { label: "Pinout (PDF)", url: "https://datasheets.raspberrypi.com/pico/Pico-R3-A4-Pinout.pdf" }, { label: "Design files (ZIP)", url: "https://datasheets.raspberrypi.com/pico/RPi-Pico-R3-PUBLIC-20200119.zip" }],
   note: "Pin numbers follow the Raspberry Pi Pico datasheet. The on-board LED is on GP25 (not on a header). Drawing positions are approximate."

@@ -118,8 +118,14 @@ export function inputCount(i: InputDef): number {
 }
 
 export function safeFilter(filter: unknown): filter is string {
-  if (typeof filter !== "string" || filter.length > 80 || /\)\s*[*+{]|\\[1-9]/.test(filter) || (filter.match(/[*+]|\{\d/g) ?? []).length > 2) return false;
-  try { new RegExp(filter); return true; } catch { return false; }
+  // Fixed-width atoms and alternatives only: no quantifiers, backreferences or
+  // nested groups. A single leading negative lookahead supports board exclusions.
+  if (typeof filter !== "string" || filter.length > 80) return false;
+  const atom = String.raw`(?:[A-Za-z0-9_ .,:/-]|\\[.\[\]$^|/-]|\[[A-Za-z0-9_ -]+\])`;
+  const body = `(?:${atom}+)(?:\\|${atom}+)*`;
+  const grammar = new RegExp(`^\\^?(?:${body}|\\(\\?!${body}\\))\\$?$`);
+  return grammar.test(filter);
+
 }
 
 const isRect = (r: unknown): r is Rect => Array.isArray(r) && r.length === 4 && r.every(Number.isFinite);

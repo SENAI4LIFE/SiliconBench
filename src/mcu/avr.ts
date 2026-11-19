@@ -5,7 +5,7 @@ const FLASH = 0x8000;
 
 /** Parses Intel HEX into a flash image. Throws on malformed records or a bad checksum. */
 export function parseHex(text: string, size = FLASH): Uint8Array {
-  const out = new Uint8Array(size);
+  const out = new Uint8Array(size).fill(0xff);
   let base = 0, records = 0, ended = false;
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
@@ -60,14 +60,32 @@ export class AvrUno {
 
   constructor(hex: string) { this.flash = parseHex(hex); this.reset(); }
 
-  reset() {
+  diagnostic: string | null = null;
+
+  reset(external = false) {
+    const retained = external ? this.cpu?.data.slice(0x100) : undefined;
+    const cause = external ? (this.cpu?.data[0x54] ?? 0) | 2 : 1;
+    this.diagnostic = null;
     this.cpu = new CPU(new Uint16Array(this.flash.buffer), 2048);
+    if (retained) this.cpu.data.set(retained, 0x100);
+    this.cpu.data[0x54] = cause;
     this.targetCycles = 0;
     new AVREEPROM(this.cpu, this.eeprom);
     new AVRTimer(this.cpu, timer0Config);
     new AVRTimer(this.cpu, timer1Config);
     new AVRTimer(this.cpu, timer2Config);
     this.adc = new AVRADC(this.cpu, adcConfig);
+    for (const [address, feature] of [[0x4c, "SPI"], [0x4d, "SPI"], [0x4e, "SPI"], [0xb8, "TWI"], [0xb9, "TWI"], [0xba, "TWI"], [0xbb, "TWI"], [0xbc, "TWI"], [0xbd, "TWI"]] as const) {
+      this.cpu.readHooks[address] = () => { this.unsupported(feature); return 0; };
+      this.cpu.writeHooks[address] = () => { this.unsupported(feature); return true; };
+    }
+    const adcWrite = this.cpu.writeHooks[0x7a];
+    this.cpu.writeHooks[0x7a] = (value, old, address, mask) => {
+      if ((value & 0xc0) === 0xc0 && !(this.cpu.data[0x7c] & 0xc0)) { this.unsupported("external AREF"); return true; }
+      return adcWrite?.(value, old, address, mask) ?? false;
+    };
+    const adcRead = this.adc.onADCRead;
+    this.adc.onADCRead = input => { if (!(this.cpu.data[0x7c] & 0xc0)) this.unsupported("external AREF"); else adcRead(input); };
     this.ports = { B: new AVRIOPort(this.cpu, portBConfig), C: new AVRIOPort(this.cpu, portCConfig), D: new AVRIOPort(this.cpu, portDConfig) };
     for (const port of Object.values(this.ports)) port.addListener(() => this.onGPIOChange?.());
     const usart = new AVRUSART(this.cpu, usart0Config, UNO_HZ);
@@ -75,7 +93,7 @@ export class AvrUno {
   }
 
   setReset(held: boolean) {
-    if (held && !this.resetHeld) { this.resetHeld = true; this.reset(); }
+    if (held && !this.resetHeld) { this.resetHeld = true; this.reset(true); }
     this.resetHeld = held;
   }
 
@@ -83,11 +101,15 @@ export class AvrUno {
   run(ms: number, budgetMs = 12): number {
     if (this.resetHeld) return this.cpu.cycles;
     this.targetCycles += UNO_HZ * Math.max(0, ms) / 1000;
+    if (!(budgetMs > 0) || this.diagnostic) return this.cpu.cycles;
     const target = Math.floor(this.targetCycles);
     const stop = performance.now() + budgetMs;
-    while (!this.resetHeld && this.cpu.cycles < target) {
-      for (let i = 0; i < 500 && !this.resetHeld && this.cpu.cycles < target; i++) { avrInstruction(this.cpu); this.cpu.tick(); }
-      if (performance.now() > stop) break;
+    // The clock is read once per batch: reading it per instruction costs more than the instruction itself.
+    while (!this.resetHeld && !this.diagnostic && this.cpu.cycles < target && performance.now() < stop) {
+      for (let i = 0; i < 2000 && !this.resetHeld && !this.diagnostic && this.cpu.cycles < target; i++) {
+        if (this.cpu.progMem[this.cpu.pc] === 0x9588 && (this.cpu.data[0x53] & 1)) { this.unsupported("AVR SLEEP"); break; }
+        avrInstruction(this.cpu); this.cpu.tick();
+      }
     }
     return this.cpu.cycles;
   }
@@ -103,7 +125,9 @@ export class AvrUno {
   /** Drives an ADC-only input (A6 and A7 on the Nano) to the given voltage. */
   setAnalog(channel: number, volts: number) { if (channel >= 0 && channel < 8) this.adc.channelValues[channel] = volts; }
 
-  setReferences(avcc: number, aref: number) { this.adc.avcc = avcc; this.adc.aref = aref; }
+  private unsupported(feature: string) { this.diagnostic ??= feature; }
+
+  setReferences(avcc: number, aref: number | null) { this.adc.avcc = avcc; this.adc.aref = aref ?? NaN; }
 
   setInput(name: string, high: boolean, volts = high ? 5 : 0) {
     const p = UNO_PINS[name];

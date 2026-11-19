@@ -10,7 +10,7 @@ export interface Runner {
 
 export function createRunner(post: (r: Reply) => void, interval = 16): Runner {
   let engine: Engine | null = null;
-  let last = 0;
+  let last = 0, nextFrame = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let workTimer: ReturnType<typeof setTimeout> | null = null;
   let generation = 0;
@@ -25,11 +25,11 @@ export function createRunner(post: (r: Reply) => void, interval = 16): Runner {
     try { while (!working && engine && queue.length) send(queue.shift()!); }
     finally { draining = false; }
   };
-  const schedule = () => { if (timer) clearTimeout(timer); timer = setTimeout(tick, interval); };
+  const schedule = () => { if (timer) clearTimeout(timer); const now = performance.now(); if (nextFrame <= now) nextFrame += (Math.floor((now - nextFrame) / interval) + 1) * interval; timer = setTimeout(tick, Math.max(0, nextFrame - now)); };
   const catchUp = () => {
     const now = performance.now();
     engine!.advance(now - last);
-    last = performance.now();
+    last = now;
   };
   const tick = () => {
     timer = null;
@@ -43,7 +43,7 @@ export function createRunner(post: (r: Reply) => void, interval = 16): Runner {
       if (cmd.type === "init") {
         clearSession();
         engine = new Engine(cmd.board, cmd.project);
-        last = performance.now();
+        last = performance.now(); nextFrame = last + interval;
         post({ type: "ready", info: engine.info, frame: engine.frame(true) });
         schedule();
         return;

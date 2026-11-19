@@ -343,7 +343,7 @@ SiliconBench/
 
 ## Circuit and timing limits
 
-Circuit evaluation is a digital connectivity model. Nominal 3.3 V and 5 V supply domains are tracked and incompatible joined rails warn; this is not an electrical safety check. Resistance values, currents, power dissipation, loading, component ratings and diode drops are ignored. Dividers, series LEDs and unknown analog supply levels are reported as **not modelled**; displayed states in those circuits are not definitive. MCU pull-ups are weak sources. ADC channels receive known net voltages, using the firmware-selected AVR reference.
+Circuit evaluation is a digital connectivity model. Nominal 3.3 V and 5 V supply domains are tracked and incompatible joined rails warn; this is not an electrical safety check. Resistance values, currents, power dissipation, loading, component ratings and diode drops are ignored. Dividers, series LEDs and unknown analog supply levels are reported as **not modelled**; displayed states in those circuits are not definitive. MCU pull-ups are weak sources. ADC channels receive known net voltages, using AVCC or the internal AVR reference. External AREF conversions stop with a not-emulated diagnostic.
 
 ATmega328P boards use 2 KiB SRAM and 1 KiB EEPROM. EEPROM persists across MCU resets during the session. RESET is active low with a pull-up and holds GPIOs as inputs. MCU execution retains timing debt and displays slowdown when it falls behind 16 MHz. Local AVR connections resolve on GPIO changes before dependent instructions execute. FPGA and MCU clocks still run independently: cross-device pulses, feedback timing and ordering between multiple MCUs are not modelled. The speed control scales FPGA execution only. These connections are unsuitable for timing assertions.
 
@@ -361,3 +361,27 @@ The PCB geometry in `src/circuit/pcb/` was converted from upstream CAD layouts t
 - **Arduino UNO TH Rev3e** — Arduino LLC. Copyright (c) 2016-2017 Arduino LLC.  All right reserved. Source: `UNO-TH_Rev3e.brd` in the [official UNO CAD archive](https://docs.arduino.cc/static/6bb7a3ca51ebee82a252f60c0b418787/A000066-cad-files.zip).
 - **Arduino Mega 2560 Rev3e** — Arduino LLC. Copyright (c) 2016-2017 Arduino LLC.  All right reserved. Source: `MEGA2560_Rev3e.brd` in the [official Mega CAD archive](https://docs.arduino.cc/static/00ab83283ad8f7aae17832d0fe1b1d51/A000067-cad-files.zip).
 - **iCEBreaker v1.0e release (PCB title block V1.0d)** — Piotr Esden-Tempski; 1BitSquared. (C) 2019 Piotr Esden-Tempski <piotr@1bitsquared.com>; (C) 2019 1BitSquared <info@1bitsquared.com>. Source: [upstream iCEBreaker PCB](https://github.com/icebreaker-fpga/icebreaker/blob/master/hardware/v1.0e/icebreaker.kicad_pcb).
+
+
+AVR execution supports the ATmega328P GPIO, timers, ADC with AVCC or internal
+reference, EEPROM and UART subset. Enabled AVR SLEEP, SPI/TWI register accesses
+and ADC conversions selecting external AREF are **not emulated**: execution
+stops with a translated diagnostic. An undriven AREF remains unknown. External
+RESET retains SRAM and records EXTRF; a power cycle initializes SRAM and PORF.
+
+AVR instructions and electrical input resolution run together in a circuit
+worker. GPIO changes resolve dependent electrical partitions before the next
+instruction. If a browser cannot start that worker, MCU execution stays stopped
+and the UI reports the failure. FPGA and MCU clocks remain independent.
+
+Version 1 footprint migration retains each previous seated contact, including
+unsoldered perfboard contacts, in `legacySeating`. Moving or rotating that board
+releases these retained contacts and seats its current footprint physically.
+PCB copper geometry loads on demand; library previews use simplified drawings.
+
+HTML viewer export embeds documentation image and PDF resources as data URLs.
+If a resource cannot be fetched or validated, export reports its URL and stops.
+Local schematic previews require PDF content and use a sandboxed PDF frame.
+Imported glTF previews have decoded geometry and texture allocation limits;
+compressed geometry and textures outside the supported PNG/JPEG subset are
+rejected before loading.

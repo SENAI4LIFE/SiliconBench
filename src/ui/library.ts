@@ -2,7 +2,7 @@ import { CATALOG, type PartDef } from "../circuit/catalog.ts";
 import { esc, h } from "./dom.ts";
 import { addTranslations, t } from "./i18n.ts";
 import { icon } from "./icons.ts";
-import { drawPart } from "./circuit-view.ts";
+import { drawThumbnail } from "./circuit-view.ts";
 import type { BoardPcb } from "../circuit/pcb/types.ts";
 
 export function pcbAttribution(source: BoardPcb["source"]): string {
@@ -34,7 +34,7 @@ const TEMPLATES: Template[] = [
 const kind = (p: PartDef["pins"][number]) => (p.power === 1 ? "power" : p.power === 0 ? "ground" : "signal");
 
 function pinout(d: PartDef): string {
-  return `<div class="lib-pinout"><div class="lib-left"><svg viewBox="-1.2 -1.2 ${d.w + 1.4} ${d.h + 1.4}" class="lib-big" role="img" aria-label="${esc(t(d.name))}">${drawPart(d, { id: "x", type: d.type, x: 0, y: 0 })}</svg>
+  return `<div class="lib-pinout"><div class="lib-left"><svg viewBox="-1.2 -1.2 ${d.w + 1.4} ${d.h + 1.4}" class="lib-big" role="img" aria-label="${esc(t(d.name))}">${drawThumbnail(d)}</svg>
     ${d.style?.components?.length ? `<div class="lib-table" tabindex="0" role="region" aria-label="${esc(t(d.name))} ${t("On-board components")}"><table class="sb-table"><thead><tr><th>${t("Ref.")}</th><th>${t("Part")}</th><th>${t("Function")}</th></tr></thead><tbody>${d.style.components.map((c) => `<tr><td><code>${esc(c.ref)}</code></td><td>${esc(t(c.name))}</td><td>${esc(t(c.detail))}</td></tr>`).join("")}</tbody></table></div>` : ""}
     <div class="lib-table" tabindex="0" role="region" aria-label="${esc(t(d.name))} ${t("Pinout")}"><table class="sb-table"><thead><tr><th>${t("Pin")}</th><th>${t("Name")}</th><th>${t("Type")}</th></tr></thead><tbody>${d.pins.map((p) => `<tr><td><code>${esc(p.id)}</code></td><td>${esc(p.label ?? p.id)}</td><td class="lib-${kind(p)}">${t(kind(p))}</td></tr>`).join("")}</tbody></table></div></div>`;
 }
@@ -45,7 +45,7 @@ export function buildLibrary(root: HTMLElement, base: string) {
     <header class="lib-head"><h1>${t("Boards and templates")}</h1><p>${t("Development boards with published schematics and pinouts. Add them in the Circuit view.")}</p></header>
     <h2>${icon("board")}${t("Boards")}</h2>
     <div class="lib-grid">${boards.map((d) => `<article class="lib-card">
-      <div class="lib-thumb"><svg viewBox="-1.2 -1.2 ${d.w + 1.4} ${d.h + 1.4}" aria-hidden="true">${drawPart(d, { id: "x", type: d.type, x: 0, y: 0 })}</svg></div>
+      <div class="lib-thumb"><svg viewBox="-1.2 -1.2 ${d.w + 1.4} ${d.h + 1.4}" aria-hidden="true">${drawThumbnail(d)}</svg></div>
       <h3>${esc(t(d.name))}</h3>
       <dl>${d.mcu ? `<dt>${t("Processor")}</dt><dd>${esc(d.mcu)}</dd>` : ""}${d.run ? `<dt>${t("Simulation")}</dt><dd>${esc(t(d.run))}</dd>` : ""}${d.licence ? `<dt>${t("Licence")}</dt><dd>${esc(t(d.licence))}</dd>` : ""}</dl>
       ${d.style?.pcb ? pcbAttribution(d.style.pcb.source) : ""}

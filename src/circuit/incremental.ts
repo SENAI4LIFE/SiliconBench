@@ -1,0 +1,61 @@
+import { evaluate, SEGMENTS, type CircuitState, type SimInput } from "./sim.ts";
+import { pinKey, type CircuitDoc } from "./model.ts";
+import type { Nets } from "./nets.ts";
+import type { PartDef } from "./catalog.ts";
+
+/** Partition independent electrical networks once per topology change. */
+export function createEvaluator(doc: CircuitDoc, nets: Nets) {
+  const parent = new Map<string, string>();
+  const root = (n: string): string => { let r = n; while (parent.has(r)) r = parent.get(r)!; return r; };
+  const join = (a: string, b: string) => { a = root(a); b = root(b); if (a !== b) parent.set(a, b); };
+  for (const p of doc.parts) {
+    const d = nets.defs.get(p.id);
+    if (d?.role === "resistor") join(nets.net(pinKey(p.id, "1")), nets.net(pinKey(p.id, "2")));
+    if (d?.role === "led") join(nets.net(pinKey(p.id, "A")), nets.net(pinKey(p.id, "K")));
+    if (d?.role === "seg7") for (const s of SEGMENTS) join(nets.net(pinKey(p.id, "COM")), nets.net(pinKey(p.id, s)));
+  }
+  type Group = { doc: CircuitDoc; nets: Nets; state?: CircuitState; parts: Set<string> };
+  const groups = new Map<string, Group>(), byPin = new Map<string, Group>();
+  for (const p of doc.parts) {
+    const def = nets.defs.get(p.id); if (!def) continue;
+    const split = new Map<string, PartDef["pins"]>();
+    for (const pin of def.pins) { const n = root(nets.net(pinKey(p.id, pin.id))); if (!split.has(n)) split.set(n, []); split.get(n)!.push(pin); }
+    for (const [id, pins] of split) {
+      let group = groups.get(id);
+      if (!group) { group = { doc: { ...doc, parts: [], wires: [], joints: [] }, nets: { ...nets, defs: new Map() }, parts: new Set() }; groups.set(id, group); }
+      group.doc.parts.push(p); group.parts.add(p.id); group.nets.defs.set(p.id, { ...def, pins });
+      for (const pin of pins) byPin.set(pinKey(p.id, pin.id), group);
+    }
+  }
+  let previous: SimInput | undefined;
+  const leds = new Map<string, boolean | null>(), segments = new Map<string, Record<string, boolean | null>>();
+  const state: CircuitState = {
+    level: key => byPin.get(key)?.state?.level(key) ?? null,
+    voltage: key => byPin.get(key)?.state?.voltage(key) ?? null,
+    leds, segments,
+    get warnings() { return [...groups.values()].flatMap(g => g.state?.warnings ?? []); }
+  };
+  return {
+    state,
+    update(input: SimInput = {}) {
+      const dirty = new Set<Group>();
+      if (!previous) for (const g of groups.values()) dirty.add(g);
+      else {
+        for (const field of ["drive", "weak", "voltages"] as const) {
+          const a = previous[field], b = input[field];
+          for (const key of new Set([...(a?.keys() ?? []), ...(b?.keys() ?? [])])) if (a?.get(key) !== b?.get(key)) { const g = byPin.get(key); if (g) dirty.add(g); }
+        }
+        for (const id of new Set([...(previous.unpowered ?? []), ...(input.unpowered ?? [])])) if (previous.unpowered?.has(id) !== input.unpowered?.has(id)) for (const g of groups.values()) if (g.parts.has(id)) dirty.add(g);
+      }
+      for (const g of dirty) {
+        // Each partition consumes only its drivers, never all board pins.
+        const select = <T>(map?: Map<string, T>) => new Map([...(map ?? [])].filter(([k]) => byPin.get(k) === g));
+        g.state = evaluate(g.doc, g.nets, { ...input, drive: select(input.drive), weak: select(input.weak), voltages: select(input.voltages) });
+        for (const [id, value] of g.state.leds) leds.set(id, value);
+        for (const [id, value] of g.state.segments) segments.set(id, value);
+      }
+      previous = { drive: new Map(input.drive), weak: new Map(input.weak), voltages: new Map(input.voltages), unpowered: new Set(input.unpowered) };
+      return { state, evaluated: dirty.size };
+    }
+  };
+}

@@ -226,9 +226,10 @@ a:hover { text-decoration: underline; }
 
 /* analyzer */
 .sb-analyzer { display: flex; flex-direction: column; }
-.sb-analyzer-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--sb-border); }
+.sb-analyzer-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--sb-border); }
 .sb-waves { display: block; width: 100%; flex: none; }
-.sb-analyzer .sb-scroll { flex: 1; padding: 0; }
+.sb-analyzer-content { flex: 1; min-height: 0; overflow: auto; }
+.sb-analyzer .sb-scroll { overflow: visible; padding: 0; }
 
 /* diagrams */
 .sb-diagram { width: 100%; height: auto; font-family: var(--sb-font); }
@@ -585,4 +586,9 @@ body.sb-capturing .sb-pane { border-radius: 0; }
   .cv-body { grid-template-rows: auto minmax(260px, 1fr) auto; overflow: auto; flex-shrink: 0; }
   .cv-lib { max-height: 86px; }
   .cv-props { max-height: 160px; overflow: auto; }
+}
+
+@media (pointer: coarse) {
+  .cv-colors { flex-wrap: wrap; }
+  .cv-colors button { width: 44px; height: 44px; flex: 0 0 44px; }
 }

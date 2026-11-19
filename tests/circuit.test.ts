@@ -1,3 +1,4 @@
+import { loadBoardGeometry } from "../src/circuit/pcb-load.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CATALOG, fpgaTemplate, GPIO_HEADER } from "../src/circuit/catalog.ts";
@@ -23,6 +24,8 @@ const bodiesOverlap = (a: Body, b: Body): boolean => {
 };
 
 const doc = (parts: CircuitDoc["parts"], wires: CircuitDoc["wires"] = [], joints: CircuitDoc["joints"] = []): CircuitDoc => ({ ...emptyCircuit(), parts, wires, joints });
+
+await Promise.all(["arduino-nano", "arduino-uno-r3", "arduino-mega-2560", "icebreaker"].map(loadBoardGeometry));
 
 test("catalog parts have unique pin ids and pins inside their outline", () => {
   for (const d of CATALOG) {

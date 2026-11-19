@@ -1,4 +1,5 @@
-import { pcb as unoPcb } from "./pcb/arduino-uno-r3.ts";
+import { PCB_METADATA } from "./pcb-metadata.ts";
+const unoPcb = PCB_METADATA["arduino-uno-r3"];
 import { EXTRA_BOARDS, pcbPins, pcbSize, pcbStyle, type BoardStyle } from "./boards.ts";
 
 export type Role = "breadboard" | "perfboard" | "avr" | "board" | "esp32-devkitc" | "fpga" | "led" | "resistor" | "button" | "switch" | "seg7";

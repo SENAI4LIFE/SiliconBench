@@ -1,3 +1,5 @@
+import { validateGltfAllocations } from "./importers/gltf-limits.ts";
+import "./ui/viewer-export.ts";
 import "./ui/styles.css";
 import { validateBoard, type BoardIndexEntry, type BoardPackage } from "./core/board.ts";
 import { fetchBoard, fetchBoardIndex, readEmbedded, type Embedded } from "./core/loader.ts";
@@ -61,7 +63,9 @@ function shell(embedded: Embedded | null): HTMLElement {
   const logo = $<HTMLImageElement>(app, "[data-logo]");
   const favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"][type="image/svg+xml"]')?.href ?? "";
   logo.src = favicon.startsWith("data:") ? favicon : ICON_URL;
+  let libraryMounted = false;
   const show = (tab: string) => {
+    if (tab === "library" && !libraryMounted) { buildLibrary($(app, "[data-library]"), import.meta.env.BASE_URL); libraryMounted = true; }
     app.querySelectorAll<HTMLElement>("[data-tab]").forEach((b) => { const on = b.dataset.tab === tab; b.setAttribute("aria-selected", String(on)); b.classList.toggle("ativo", on); });
     app.querySelectorAll<HTMLElement>("[data-page]").forEach((p) => { const on = p.dataset.page === tab; p.classList.toggle("sb-visible", on); p.classList.toggle("visivel", on); });
     scrollTo(0, 0);
@@ -182,7 +186,6 @@ ${e instanceof Error ? e.message : String(e)}`); }
   $(app, "[data-top=capture]").onclick = () => bench && void bench.capture(true);
   buildImport($(app, "[data-import]"), (b) => { boards.set(b.def.id, b); const sel = welcome.querySelector<HTMLSelectElement>("[data-board]"); if (sel && ![...sel.options].some((o) => o.value === b.def.id)) sel.insertAdjacentHTML("afterbegin", `<option value="${esc(b.def.id)}">${esc(b.def.name)}</option>`); });
   buildHelp($(app, "[data-help]"));
-  buildLibrary($(app, "[data-library]"), import.meta.env.BASE_URL);
   if (embedded?.project) await open(normalizeProject(embedded.project));
 }
 
@@ -230,6 +233,7 @@ function buildImport(el: HTMLElement, addBoard: (b: BoardPackage) => void) {
       } else if (r.kind === "model3d") {
         const m = r.model, size = m.bbox ? m.bbox.max.map((v, i) => (v - m.bbox!.min[i]).toFixed(2)).join(" × ") : "—";
         out.innerHTML = `<div class="sb-panel"><h3>${icon("cube")}${t("Model loaded")} · ${esc(f.name)}</h3><p>${Number(m.meshes) || 0} ${t("meshes")} · ${Number(m.nodes) || 0} ${t("nodes")} · ${t("size")} ${esc(size)}</p><div class="sb-mini3d" style="height:320px"></div></div>`;
+        validateGltfAllocations(m.data);
         const box = $(out, ".sb-mini3d");
         const [THREE, { GLTFLoader }] = await Promise.all([loadThree(), import("three/examples/jsm/loaders/GLTFLoader.js")]);
         const manager = new THREE.LoadingManager();
