@@ -6,6 +6,7 @@ const PT: Record<string, string> = {
   "Export VCD": "Exportar VCD",
   "Import reference VCD": "Importar VCD de referência",
   "Remove reference": "Remover referência",
+  "VCD files": "Arquivos VCD", "Navigation": "Navegação", "Cursors": "Cursores",
   "Trigger": "Disparo",
   "Condition": "Condição",
   "Rising edge": "Borda de subida",

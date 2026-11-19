@@ -256,12 +256,12 @@ test("performance 7/8: trace ingestion is bounded, pixel aggregation preserves p
   const ring = new Ring<number>(3);for(let i=0;i<100;i++)ring.push(i);assert.deepEqual(ring.ordered(),[97,98,99]);ring.keepLast();ring.push(100);assert.deepEqual(ring.ordered(),[99,100]);
 });
 
-test("performance 9/10: catalog imports no PCB geometry and thumbnails stay small", () => {
+test("performance 9/10: catalog defers PCB geometry and thumbnail fallback keeps the full drawing", () => {
   for(const path of ["src/circuit/catalog.ts","src/circuit/boards.ts"]) assert.doesNotMatch(source(path),/import .* from "\.\/pcb\/(?!types)/);
   const metadataText = source("src/circuit/pcb-metadata.ts");
   const metadata = JSON.parse(metadataText.slice(metadataText.indexOf(" = ") + 3).trim().replace(/;$/, ""));
   for (const pcb of Object.values(metadata) as {tracks:{top:unknown[]}}[]) assert.equal(pcb.tracks.top.length,0);
-  const uno = CATALOG.find(d=>d.type==="arduino-uno-r3")!;assert.ok(drawThumbnail(uno).length<5000);assert.doesNotMatch(drawThumbnail(uno),/data-pcb-layer/);
+  const uno = CATALOG.find(d=>d.type==="arduino-uno-r3")!;assert.match(drawThumbnail(uno),/data-pcb-pads/);assert.match(drawThumbnail(uno),/data-ref="ZU4"/);
   assert.match(source("src/main.ts"), /tab === "library" && !libraryMounted/);assert.match(source("src/ui/circuit-view.ts"), /shown\(\) \{ this.mountEditor\(\)/);
 });
 

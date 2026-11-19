@@ -46,3 +46,13 @@ test("analog pins feed the ADC", () => {
   uno.setInput("A0", true);
   assert.equal((uno as unknown as { adc: { channelValues: number[] } }).adc.channelValues[0], 5);
 });
+
+test("serial snapshots expose absolute buffer offsets and leading-line boundaries", () => {
+  const uno = new AvrUno(hex([0xcfff]));
+  const send = (text: string) => { for (const c of text) uno.cpu.writeData(0xc6, c.charCodeAt(0)); };
+  send("x:1\n" + "a".repeat(7996));
+  assert.equal(uno.serialOffset, 0); assert.equal(uno.serialStartsLine, true);
+  send("b"); assert.equal(uno.serialOffset, 1); assert.equal(uno.serialStartsLine, false);
+  send("cde"); assert.equal(uno.serialOffset, 4); assert.equal(uno.serialStartsLine, true);
+  assert.equal(uno.serial.length, 8000);
+});

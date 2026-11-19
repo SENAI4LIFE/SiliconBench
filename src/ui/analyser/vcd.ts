@@ -1,4 +1,5 @@
 import { bits, clip, type Sample, type Signal, type Waveform } from "./model.ts";
+import { fraction, ratio } from "./time.ts";
 
 const UNITS: Record<string, number> = { s: 1, ms: 1e-3, us: 1e-6, ns: 1e-9, ps: 1e-12, fs: 1e-15 };
 const UNIT_FS: Record<string, bigint> = { s: 1_000_000_000_000_000n, ms: 1_000_000_000_000n, us: 1_000_000_000n, ns: 1_000_000n, ps: 1_000n, fs: 1n };
@@ -8,9 +9,10 @@ const MAX_EVENTS = 500_000;
 /** Pick a legal IEEE 1364 scale fine enough to represent a clock cycle. */
 export function vcdTimescale(hz: number): { text: string; seconds: number } {
   if (!(hz > 0) || !Number.isFinite(hz) || hz > 1e15) throw new Error("Invalid clock rate");
+  const [hn, hd] = ratio(hz);
   for (const [unit, seconds] of Object.entries(UNITS)) for (const multiplier of [100, 10, 1]) {
-    const scale = seconds * multiplier, ticks = 1 / hz / scale;
-    if (ticks >= 1 - 1e-12 && Math.abs(ticks - Math.round(ticks)) < 1e-8) return { text: `${multiplier} ${unit}`, seconds: scale };
+    const numerator = hd * UNIT_FS.s, denominator = hn * BigInt(multiplier) * UNIT_FS[unit];
+    if (numerator >= denominator && numerator % denominator === 0n) return { text: `${multiplier} ${unit}`, seconds: seconds * multiplier };
   }
   return { text: "1 fs", seconds: 1e-15 };
 }
@@ -19,12 +21,6 @@ function identifier(index: number): string {
   let result = "";
   do { result += String.fromCharCode(33 + index % 94); index = Math.floor(index / 94) - 1; } while (index >= 0);
   return result;
-}
-
-function ratio(value: number): [bigint, bigint] {
-  const [mantissa, power = "0"] = value.toString().split("e"), [whole, decimal = ""] = mantissa.split(".");
-  const exponent = Number(power) - decimal.length;
-  return [BigInt(whole + decimal) * 10n ** BigInt(Math.max(0, exponent)), 10n ** BigInt(Math.max(0, -exponent))];
 }
 
 export function exportVcd(wave: Waveform, hz: number): string {
@@ -61,14 +57,13 @@ export function importVcd(source: string, hz: number): Waveform {
   const tokens = source.match(/\S+/g) ?? [];
   const signals: Signal[] = [], history: Record<string, Sample[]> = Object.create(null) as Record<string, Sample[]>;
   const ids = new Map<string, Signal[]>(), scopes: string[] = [];
-  let index = 0, time = 0n, scale: bigint | undefined, definitions = false, events = 0, expanded = 0;
+  let index = 0, time = 0n, scale: bigint | undefined, definitions = false, dump = false, events = 0, expanded = 0;
   const [hn, hd] = ratio(hz);
   const cycles = (timestamp: bigint) => {
     const numerator = timestamp * (scale ?? 0n) * hn, denominator = UNIT_FS.s * hd;
     const whole = numerator / denominator;
     if (whole > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error("VCD time is out of range");
-    const cycle = Number(whole) + Number(numerator % denominator) / Number(denominator), integer = Math.round(cycle);
-    return integer !== 0 && Math.abs(cycle - integer) <= Math.abs(cycle) * Number.EPSILON * 4 ? integer : cycle;
+    return fraction(numerator, denominator);
   };
   const directive = (): string[] => {
     const result: string[] = [];
@@ -103,20 +98,26 @@ export function importVcd(source: string, hz: number): Waveform {
     } else if (token === "$upscope") {
       if (directive().length || definitions || !scopes.length) throw new Error("Invalid VCD"); scopes.pop();
     } else if (token === "$var") {
-      const [type, widthText, id, rawName] = directive(), width = Number(widthText);
+      const [type, widthText, id, rawName, ...rangeParts] = directive(), width = Number(widthText);
       if (definitions || !id || !rawName || !Number.isSafeInteger(width) || width < 1 || width > 65536 || signals.length >= 4096) throw new Error("Invalid VCD");
+      const range = rangeParts.join("");
+      if (range && !/^\[-?\d+(?::-?\d+)?\]$/.test(range)) throw new Error("Invalid VCD range");
       if (type === "real" || type === "realtime" || type === "string") { ids.set(id, []); continue; }
-      const name = [...scopes, rawName.replace(/^\\/, "").replace(/\[[-\d]+:[-\d]+\]$/, "")].join(".");
+      const name = [...scopes, (rawName.replace(/^\\/, "") + range).replace(/\[-?\d+:-?\d+\]$/, "")].join(".");
       if (Object.hasOwn(history, name)) throw new Error("Ambiguous VCD signal");
       const p = { name, width }; signals.push(p); history[name] = []; ids.set(id, [...(ids.get(id) ?? []), p]);
     } else if (token === "$enddefinitions") {
       if (directive().length || definitions || scopes.length || !scale) throw new Error("Invalid VCD"); definitions = true;
-    } else if (token === "$dumpvars" || token === "$dumpall" || token === "$dumpon" || token === "$dumpoff" || token === "$end") {
-      if (!definitions) throw new Error("Invalid VCD");
+    } else if (token === "$dumpvars" || token === "$dumpall" || token === "$dumpon" || token === "$dumpoff") {
+      if (!definitions || dump) throw new Error("Invalid VCD");
+      dump = true;
+    } else if (token === "$end") {
+      if (!dump) throw new Error("Invalid VCD");
+      dump = false;
     } else if (token[0] === "$") {
       if (!["$comment", "$date", "$version"].includes(token)) throw new Error("Invalid VCD"); directive();
     } else if (token[0] === "#") {
-      if (!definitions || !/^#\d+$/.test(token) || token.length > 128) throw new Error("Invalid VCD");
+      if (!definitions || dump || !/^#\d+$/.test(token) || token.length > 128) throw new Error("Invalid VCD");
       const next = BigInt(token.slice(1));
       if (next < time) throw new Error("Invalid VCD"); time = next;
     } else if (/^[bB]/.test(token)) {
@@ -127,7 +128,7 @@ export function importVcd(source: string, hz: number): Waveform {
     else throw new Error("Invalid VCD");
   }
   const end = cycles(time);
-  if (!definitions || !signals.length || !Number.isFinite(end) || end > Number.MAX_SAFE_INTEGER) throw new Error("Invalid VCD");
+  if (!definitions || dump || !signals.length || !Number.isFinite(end) || end > Number.MAX_SAFE_INTEGER) throw new Error("Invalid VCD");
   const starts = signals.flatMap((p) => history[p.name][0]?.[0] ?? []);
   if (!starts.length) throw new Error("Invalid VCD");
   return { signals, history, start: Math.min(...starts), end };

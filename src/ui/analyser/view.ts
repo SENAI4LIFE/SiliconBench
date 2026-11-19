@@ -5,34 +5,37 @@ import { t } from "../i18n.ts";
 import { pixelTrace } from "../trace.ts";
 import { Capture, clip, cursorValues, gestureRange, matchSignal, mismatches, panRange, valueAt, wheelAction, zoomRange, type Sample, type TimeRange, type Trigger, type Waveform } from "./model.ts";
 import { exportVcd, importVcd, MAX_VCD_BYTES } from "./vcd.ts";
+import { decimalCycles } from "./time.ts";
 
 export const ANALYSER_HELP = "Wheel to zoom; Shift+wheel or drag to pan; pinch to zoom. Drag vertically to scroll signals. Arrows pan; +/− zoom; Shift+arrows move the selected cursor; Home fits.";
 const field = (label: string, content: string) => `<label class="sb-field">${t(label)}${content}</label>`;
 const button = (action: string, label: string) => `<button class="sb-btn" data-an="${action}">${t(label)}</button>`;
 
 export function analyserControls(): string {
-  return `<div class="sb-analyzer-bar">
+  return `<div class="sb-analyzer-controls"><div class="sb-analyzer-bar">
       ${field("Window", '<select class="sb-select" data-an="window"><option value="1">1 s</option><option value="2">2 s</option><option value="5" selected>5 s</option><option value="10">10 s</option></select>')}
       <button class="sb-btn" data-an="freeze" aria-pressed="false">${t("Freeze")}</button>
-      ${button("clear", "Clear")}${button("export", "Export VCD")}${button("import", "Import reference VCD")}
+      ${button("clear", "Clear")}
+      <details class="sb-analyzer-group"><summary>${t("VCD files")}</summary><div class="sb-analyzer-bar">${button("export", "Export VCD")}${button("import", "Import reference VCD")}
       <input type="file" data-an="file" accept=".vcd,text/plain" hidden>
-      ${button("remove", "Remove reference")}
-      <span class="sb-note" data-an="status" role="status">${t("Sampled every clock cycle while this view is open.")}</span>
+      ${button("remove", "Remove reference")}</div></details>
     </div>
-    <details class="sb-analyzer-trigger"><summary>${t("Trigger")}</summary><div class="sb-analyzer-bar">
+      <span class="sb-note" data-an="status" role="status">${t("Sampled every clock cycle while this view is open.")}</span>
+    <details class="sb-analyzer-trigger sb-analyzer-group"><summary>${t("Trigger")}</summary><div class="sb-analyzer-bar">
       ${field("Port", '<select class="sb-select" data-an="port"></select>')}
       ${field("Condition", `<select class="sb-select" data-an="condition"><option value="rising">${t("Rising edge")}</option><option value="falling">${t("Falling edge")}</option><option value="equals">${t("Equals value")}</option></select>`)}
       ${field("Trigger value", '<input class="sb-input" data-an="value" value="1" inputmode="text" size="8">')}
       ${field("Pre-trigger fraction", '<select class="sb-select" data-an="pre"><option value="0">0%</option><option value="0.25">25%</option><option value="0.5" selected>50%</option><option value="0.75">75%</option><option value="1">100%</option></select>')}
       ${button("arm", "Arm trigger")}${button("disarm", "Disarm trigger")}
     </div></details>
-    <div class="sb-analyzer-bar sb-analyzer-navigation">
-      ${button("in", "Zoom in")}${button("out", "Zoom out")}${button("left", "Pan left")}${button("right", "Pan right")}${button("fit", "Fit traces")}${button("follow", "Follow capture")}
+    <details class="sb-analyzer-group"><summary>${t("Navigation")}</summary><div class="sb-analyzer-bar">
+      ${button("in", "Zoom in")}${button("out", "Zoom out")}${button("left", "Pan left")}${button("right", "Pan right")}${button("fit", "Fit traces")}${button("follow", "Follow capture")}</div></details>
+    <details class="sb-analyzer-group"><summary>${t("Cursors")}</summary><div class="sb-analyzer-bar sb-analyzer-navigation">
       ${field("Selected cursor", '<select class="sb-select" data-an="cursor"><option value="0">A</option><option value="1">B</option></select>')}
       ${field("Cursor A (s)", '<input class="sb-input" data-an="a" type="number" step="any" min="0" value="0">')}
       ${field("Cursor B (s)", '<input class="sb-input" data-an="b" type="number" step="any" min="0" value="0">')}
       <output data-an="delta"></output>
-    </div>`;
+    </div></details></div>`;
 }
 
 export function analyserDetails(): string {
@@ -188,8 +191,10 @@ export class LogicAnalyser {
     $<HTMLSelectElement>(root, "[data-an=cursor]").onchange = () => { this.selected = Number(read("cursor")); };
     (["a", "b"] as const).forEach((key, i) => {
       $<HTMLInputElement>(root, `[data-an=${key}]`).onchange = () => {
-        const value = Number(read(key));
-        if (read(key).trim() && Number.isFinite(value) && value >= 0 && value * this.hz <= Number.MAX_SAFE_INTEGER) this.cursors[i] = value * this.hz;
+        try {
+          const cycle = decimalCycles(read(key), this.hz);
+          if (Number.isFinite(cycle) && cycle >= 0 && cycle <= Number.MAX_SAFE_INTEGER) this.cursors[i] = cycle;
+        } catch { /* Keep the cursor when the input is invalid. */ }
         this.syncCursors(); this.draw(true);
       };
     });

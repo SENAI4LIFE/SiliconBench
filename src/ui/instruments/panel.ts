@@ -10,6 +10,7 @@ import { SerialPlot } from "./serial.ts";
 
 export interface InstrumentSnapshot {
   doc: CircuitDoc; nets: Nets; state: CircuitState | null; input: SimInput; opaquePins: Set<string>; serial: Map<string, string>;
+  serialOffsets?: Map<string, number | undefined>; serialStartsLine?: Map<string, boolean | undefined>;
 }
 
 export class InstrumentPanel {
@@ -42,7 +43,7 @@ export class InstrumentPanel {
     root.querySelector<HTMLButtonElement>("[data-plot-pause]")!.onclick = () => {
       const plot = this.plots.get(this.board.value); if (!plot) return;
       // Consume the monitor at the transition so paused samples are never replayed.
-      plot.update(this.snapshot().serial.get(this.board.value) ?? ""); plot.paused = !plot.paused; this.update();
+      this.consume(plot, this.snapshot(), this.board.value); plot.paused = !plot.paused; this.update();
     };
     this.observer = new ResizeObserver(() => { if (!root.hidden) this.update(); }); this.observer.observe(this.canvas);
   }
@@ -76,13 +77,17 @@ export class InstrumentPanel {
     }
     const id = this.board.value;
     if (!this.plots.has(id)) this.plots.set(id, new SerialPlot());
-    const plot = this.plots.get(id)!; plot.update(s.serial.get(id) ?? "");
+    const plot = this.plots.get(id)!; this.consume(plot, s, id);
     const pause = this.root.querySelector<HTMLButtonElement>("[data-plot-pause]")!;
     pause.disabled = !id; pause.setAttribute("aria-pressed", String(plot.paused)); pause.textContent = t(plot.paused ? "Resume plot" : "Pause plot");
     const latest = plot.rows.at(-1);
     this.root.querySelector("[data-plot-values]")!.textContent = latest ? [...latest].map(([name, value]) => `${name}: ${value}`).join(", ") : t("Waiting for numeric serial lines.");
     this.root.querySelector("[data-plot-legend]")!.innerHTML = plot.names.map((name, i) => `<span><i style="background:var(${SERIES_COLORS[i]})"></i>${i + 1}: ${esc(name)}</span>`).join("");
     drawPlot(this.canvas, plot);
+  }
+
+  private consume(plot: SerialPlot, s: InstrumentSnapshot, id: string) {
+    plot.update(s.serial.get(id) ?? "", s.serialOffsets?.get(id), s.serialStartsLine?.get(id));
   }
 
   dispose() { this.observer.disconnect(); }

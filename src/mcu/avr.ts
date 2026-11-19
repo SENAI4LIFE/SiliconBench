@@ -47,6 +47,8 @@ export class AvrUno {
   cpu!: CPU;
   private ports!: Record<"B" | "C" | "D", AVRIOPort>;
   serial = "";
+  serialOffset = 0;
+  serialStartsLine = true;
   private adc!: AVRADC;
   onSerial: ((s: string) => void) | null = null;
 
@@ -89,7 +91,11 @@ export class AvrUno {
     this.ports = { B: new AVRIOPort(this.cpu, portBConfig), C: new AVRIOPort(this.cpu, portCConfig), D: new AVRIOPort(this.cpu, portDConfig) };
     for (const port of Object.values(this.ports)) port.addListener(() => this.onGPIOChange?.());
     const usart = new AVRUSART(this.cpu, usart0Config, UNO_HZ);
-    usart.onByteTransmit = (b) => { const c = String.fromCharCode(b); this.serial = (this.serial + c).slice(-8000); this.onSerial?.(c); };
+    usart.onByteTransmit = (b) => {
+      const c = String.fromCharCode(b), buffer = this.serial + c, dropped = Math.max(0, buffer.length - 8000);
+      if (dropped) { this.serialStartsLine = /[\r\n]/.test(buffer[dropped - 1]); this.serialOffset += dropped; }
+      this.serial = buffer.slice(dropped); this.onSerial?.(c);
+    };
   }
 
   setReset(held: boolean) {

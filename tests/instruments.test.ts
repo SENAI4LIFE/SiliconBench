@@ -95,6 +95,37 @@ test("paused plot retains its displayed history across a serial monitor reset", 
   p.paused = false; p.update("b:2\nb:3\n"); assert.equal(p.rows.at(-1)!.get("b"), 3);
 });
 
+test("pause clears the interrupted-line flag when the line finishes while paused", () => {
+  const p = new SerialPlot(); p.update("a:1\na:2"); p.paused = true;
+  p.update("a:1\na:2\n"); p.paused = false; p.update("a:1\na:2\na:3\n");
+  assert.deepEqual(p.rows.map(r => r.get("a")), [1, 3]);
+});
+
+test("serial offsets discard unknown leading fragments after non-overlapping truncation", () => {
+  const p = new SerialPlot(); p.update("a:1\na:2", 0, true);
+  p.update("999\nb:3\nb:4", 100, false);
+  p.update("999\nb:3\nb:45\nb:6\n", 100, false);
+  assert.deepEqual(p.names, ["a", "b"]);
+  assert.deepEqual(p.rows.map(r => [...r]), [[["a", 1]], [["b", 3]], [["b", 45]], [["b", 6]]]);
+  p.update("c:7\n", 200, true); assert.equal(p.rows.at(-1)!.get("c"), 7);
+  const first = new SerialPlot(); first.update("12\nx:2\n", 100, false);
+  assert.deepEqual(first.names, ["x"]);
+});
+
+test("serial offsets distinguish repeated snapshots and overlapping retained buffers", () => {
+  const p = new SerialPlot(); p.update("a:1\n", 0, true); p.update("a:1\n", 4, true);
+  assert.equal(p.rows.length, 2);
+  p.update("1\na:2\n", 6, false); assert.deepEqual(p.rows.map(r => r.get("a")), [1, 1, 2]);
+  p.update("b:3\n", 0, true); assert.deepEqual(p.names, ["b"]);
+  p.update("c:4\n", 0, true); assert.deepEqual(p.names, ["c"]);
+});
+
+test("legacy monitor snapshots discard the leading record after a full-buffer gap", () => {
+  const p = new SerialPlot(); p.update("x:1\n");
+  p.update("123\n" + " ".repeat(7992) + "y:2\n");
+  assert.deepEqual(p.names, ["y"]); assert.deepEqual(p.rows.map(r => r.get("y")), [2]);
+});
+
 test("autoscale handles no data, constants, negative values and extreme finite values", () => {
   assert.deepEqual(plotRange([]), [0, 1]); assert.deepEqual(plotRange([new Map([["x", 0]])]), [-1, 1]);
   const [lo, hi] = plotRange([new Map([["a", -10], ["b", 20]])]); assert.ok(lo < -10 && hi > 20);

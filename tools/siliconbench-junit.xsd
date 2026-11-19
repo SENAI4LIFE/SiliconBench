@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:annotation><xs:documentation>SiliconBench JUnit reporter profile for GitHub and GitLab: aggregate suites, counts, wall durations, UTC timestamps and neutral host metadata.</xs:documentation></xs:annotation>
+  <xs:simpleType name="duration"><xs:restriction base="xs:decimal"><xs:minInclusive value="0"/></xs:restriction></xs:simpleType>
+  <xs:attributeGroup name="metadata">
+    <xs:attribute name="tests" type="xs:nonNegativeInteger" use="required"/>
+    <xs:attribute name="failures" type="xs:nonNegativeInteger" use="required"/>
+    <xs:attribute name="errors" type="xs:nonNegativeInteger" use="required"/>
+    <xs:attribute name="skipped" type="xs:nonNegativeInteger" use="required"/>
+    <xs:attribute name="time" type="duration" use="required"/>
+    <xs:attribute name="timestamp" type="xs:dateTime" use="required"/>
+    <xs:attribute name="hostname" type="xs:string" fixed="localhost" use="required"/>
+  </xs:attributeGroup>
+  <xs:complexType name="problem" mixed="true">
+    <xs:attribute name="type" type="xs:string" use="required"/>
+    <xs:attribute name="message" type="xs:string" use="required"/>
+  </xs:complexType>
+  <xs:element name="testsuites">
+    <xs:complexType>
+      <xs:sequence><xs:element name="testsuite" maxOccurs="unbounded">
+        <xs:complexType>
+          <xs:sequence><xs:element name="testcase" minOccurs="0" maxOccurs="unbounded">
+            <xs:complexType>
+              <xs:choice minOccurs="0"><xs:element name="failure" type="problem"/><xs:element name="error" type="problem"/><xs:element name="skipped" type="xs:string"/></xs:choice>
+              <xs:attribute name="classname" type="xs:string" use="required"/>
+              <xs:attribute name="name" type="xs:string" use="required"/>
+              <xs:attribute name="time" type="duration" use="required"/>
+            </xs:complexType>
+          </xs:element></xs:sequence>
+          <xs:attribute name="name" type="xs:string" use="required"/>
+          <xs:attributeGroup ref="metadata"/>
+        </xs:complexType>
+      </xs:element></xs:sequence>
+      <xs:attributeGroup ref="metadata"/>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites tests="2" failures="0" errors="0" skipped="0" time="0.000000" timestamp="2000-01-01T00:00:00.000Z" hostname="localhost"><testsuite name="SiliconBench" tests="2" failures="0" errors="0" skipped="0" time="0.000000" timestamp="2000-01-01T00:00:00.000Z" hostname="localhost">
+<testcase classname="Counter behaviour" name="Step of 1 and reset" time="0.000000"></testcase>
+<testcase classname="Waveform replay" name="Steps of 1 then 4, then reset" time="0.000000"></testcase>
+</testsuite></testsuites>

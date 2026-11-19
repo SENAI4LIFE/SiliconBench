@@ -18,6 +18,7 @@ import { addTranslations, t } from "./i18n.ts";
 import { icon } from "./icons.ts";
 import type { Workbench } from "./workbench.ts";
 import { InstrumentPanel, type InstrumentSnapshot } from "./instruments/panel.ts";
+import { fitThumbnail, svgThumbnail } from "./thumbnail.ts";
 
 addTranslations("pt", {
   "Circuit worker unavailable; MCU execution stopped.": "Worker do circuito indisponível; execução do MCU interrompida.",
@@ -47,10 +48,28 @@ addTranslations("pt", {
   "Colour": "Cor", "Label": "Rótulo", "Common": "Comum", "anode": "ânodo", "cathode": "cátodo"
 });
 
-/** Small schematic previews avoid rendering copper in hidden pickers. */
+// Increment when drawing or artwork styles change; board data forms the other revision key.
+const THUMBNAIL_REVISION = 1;
+const thumbnails = new Map<string, { revision: string; drawing: string; raster?: Promise<string | null> }>();
+function thumbnail(def: PartDef) {
+  const revision = JSON.stringify([THUMBNAIL_REVISION, def]);
+  let entry = thumbnails.get(def.type);
+  if (!entry || entry.revision !== revision) {
+    entry = { revision, drawing: drawPart(def, { id: "preview", type: def.type, x: 0, y: 0 }) };
+    thumbnails.set(def.type, entry);
+  }
+  return entry;
+}
+
 export function drawThumbnail(def: PartDef): string {
   if (def.category !== "boards") return drawPart(def, { id: "preview", type: def.type, x: 0, y: 0 });
-  return `<rect x="-0.5" y="-0.5" width="${def.w}" height="${def.h}" rx="0.3" fill="${def.style?.color ?? "#287953"}"/><rect x="${def.w * 0.4}" y="${def.h * 0.3}" width="${def.w * 0.25}" height="${def.h * 0.4}" fill="#252932"/>${def.pins.map(p => `<circle cx="${p.x}" cy="${p.y}" r="0.2" fill="#ddc78e"/>`).join("")}`;
+  return thumbnail(def).drawing;
+}
+
+export function boardThumbnail(def: PartDef, rasterize = svgThumbnail): Promise<string | null> {
+  const entry = thumbnail(def);
+  entry.raster ??= Promise.resolve().then(() => rasterize(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="-0.7 -0.9 ${def.w + 0.4} ${def.h + 0.6}">${entry.drawing}</svg>`)).catch(() => null);
+  return entry.raster;
 }
 
 const G = 10;
@@ -354,12 +373,29 @@ export class CircuitView {
     this.mounted = true;
     const root = this.root;
     root.innerHTML = this.template();
+    void this.mountThumbnails();
     this.svgEl = $(root, ".cv-canvas svg") as unknown as SVGSVGElement;
     this.world = $(root, ".cv-world") as unknown as SVGGElement;
     this.overlay = $(root, ".cv-overlay") as unknown as SVGGElement;
     this.instruments = new InstrumentPanel($(root, "[data-instruments]"), () => this.instrumentSnapshot(), key => this.highlightNet(key));
     this.wire();
     this.rebuild();
+  }
+
+  private async mountThumbnails() {
+    await Promise.all([this.fpga, ...CATALOG.filter(d => d.category === "boards")].map(async def => {
+      try { await loadBoardGeometry(def.type); } catch { /* Retain the available board drawing. */ }
+      if (this.disposed) return;
+      const button = [...this.root.querySelectorAll<HTMLElement>("[data-place]")].find(b => b.dataset.place === def.type);
+      const svg = button?.querySelector("svg"); if (!svg) return;
+      svg.innerHTML = drawThumbnail(def);
+      try { fitThumbnail(svg); } catch { /* Keep the live SVG if measurement is unavailable. */ }
+      const raster = await boardThumbnail(def);
+      if (raster && !this.disposed) {
+        const image = document.createElement("img"); image.src = raster; image.alt = ""; image.width = 44; image.height = 30;
+        svg.replaceWith(image);
+      }
+    }));
   }
 
   private starter(): CircuitDoc {
@@ -376,8 +412,8 @@ export class CircuitView {
     const tool = (id: Tool, ic: string, name: string, key: string) => `<button class="sb-btn sb-icon-only" data-tool="${id}" aria-pressed="${id === this.tool}" title="${t(name)} (${key})" aria-label="${t(name)}">${icon(ic)}</button>`;
     return `<div class="cv">
       <div class="cv-bar">
-        <button class="sb-btn" data-tool="probe" aria-pressed="false" title="${t("Probe")} (P)">${icon("M4 20 16 8M14 6l4 4M16 4l4 4M3 21l3-1")}${t("Probe")}</button>
-        <div class="sb-seg">${tool("select", "M5 3l13 8-6 1.5L9 19z", "Select and move", "V")}${tool("wire", "M4 18c4 0 4-12 8-12s4 12 8 12M4 18h.01M20 18h.01", "Wire", "W")}${tool("solder", "M14 3l7 7-3 3-7-7zM11 6l-7 7v3h3l7-7M5 21h4", "Solder", "S")}${tool("delete", "trash", "Delete", "X")}</div>
+        <div class="sb-seg">${tool("select", "M5 3l13 8-6 1.5L9 19z", "Select and move", "V")}${tool("wire", "M4 18c4 0 4-12 8-12s4 12 8 12M4 18h.01M20 18h.01", "Wire", "W")}${tool("solder", "M14 3l7 7-3 3-7-7zM11 6l-7 7v3h3l7-7M5 21h4", "Solder", "S")}${tool("delete", "trash", "Delete", "X")}${tool("probe", "M4 20 16 8M14 6l4 4M16 4l4 4M3 21l3-1", "Probe", "P")}</div>
+        <button class="sb-btn" data-act="instruments" aria-expanded="false">${t("Serial plotter")}</button>
         <div class="cv-solder-set" data-solder-set hidden><label class="sb-field">${t("Solder")}<select class="sb-select" data-alloy>${Object.entries(ALLOYS).map(([k, a]) => `<option value="${k}"${k === this.alloy ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label><label class="sb-field">${t("Iron")}<select class="sb-select" data-tip>${[300, 330, 350, 370, 400].map((v) => `<option value="${v}"${v === this.tipTemp ? " selected" : ""}>${v} °C</option>`).join("")}</select></label><details class="cv-model"><summary>${icon("info")}<span>${t("Model")}</span></summary><p>${t("First-order heating of the pad toward the tip temperature (time constant {tau} s, ambient {amb} °C). As a teaching heuristic, the joint counts as wetted at the liquidus plus {wet} °C, and staying molten for more than {max} s bridges to a neighbouring joint when one is there. Liquidus: Sn63/Pb37 183 °C, Sn60/Pb40 190 °C, SAC305 220 °C. Real wetting and bridging depend on flux, solder amount, tip size, pad copper and lead mass.", { tau: TAU, amb: AMBIENT, wet: WETTING_MARGIN, max: MAX_MOLTEN })}</p></details></div>
         <div class="cv-colors" title="${t("Wire colour")}">${COLORS.map((c, i) => `<button data-color="${c}" style="--c:${c}" aria-pressed="${i === 0}" aria-label="${t("Wire colour")} ${i + 1}"></button>`).join("")}</div>
         <button class="sb-btn sb-icon-only" data-act="rotate" title="${t("Rotate")} (R)" aria-label="${t("Rotate")}">${icon("restart")}</button>
@@ -727,7 +763,7 @@ export class CircuitView {
   }
 
   private mcuDisplay(): Map<string, McuSnapshot> {
-    return this.remote ? this.remoteMcus : new Map([...this.mcus].map(([id, m]) => [id, { serial: m.uno?.serial ?? "", diagnostic: m.uno?.diagnostic ?? null, pendingCycles: m.uno?.pendingCycles ?? 0, speedRatio: m.uno?.speedRatio ?? 1, error: m.error }]));
+    return this.remote ? this.remoteMcus : new Map([...this.mcus].map(([id, m]) => [id, { serial: m.uno?.serial ?? "", serialOffset: m.uno?.serialOffset ?? 0, serialStartsLine: m.uno?.serialStartsLine ?? true, diagnostic: m.uno?.diagnostic ?? null, pendingCycles: m.uno?.pendingCycles ?? 0, speedRatio: m.uno?.speedRatio ?? 1, error: m.error }]));
   }
 
   private instrumentSnapshot(): InstrumentSnapshot {
@@ -744,8 +780,11 @@ export class CircuitView {
     }
     const unpowered = new Set(this.bench.frame?.powered === false ? this.doc.parts.filter(p => p.type === "fpga-board").map(p => p.id) : []);
     for (const key of drive.keys()) if (unpowered.has(splitKey(key)[0])) drive.delete(key);
+    const mcus = [...this.mcuDisplay()];
     return { doc: this.doc, nets: this.nets!, state: this.state, input: { drive, weak, unpowered }, opaquePins,
-      serial: new Map([...this.mcuDisplay()].map(([id, m]) => [id, m.serial])) };
+      serial: new Map(mcus.map(([id, m]) => [id, m.serial])),
+      serialOffsets: new Map(mcus.map(([id, m]) => [id, m.serialOffset])),
+      serialStartsLine: new Map(mcus.map(([id, m]) => [id, m.serialStartsLine])) };
   }
 
   private renderProps() {
@@ -815,13 +854,19 @@ export class CircuitView {
     input.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") { this.esp.get(id)?.send(`${input.value}\r\n`); input.value = ""; } };
   }
 
+  private showInstruments(visible: boolean) {
+    $(this.root, "[data-instruments]").hidden = !visible;
+    $(this.root, "[data-act=instruments]").setAttribute("aria-expanded", String(visible));
+    this.instruments?.update();
+  }
+
   private setTool(tool: Tool) {
     this.tool = tool; this.placing = null; this.wireFrom = null; this.overlay.innerHTML = "";
     this.root.querySelectorAll<HTMLElement>("[data-tool]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tool === tool)));
     this.root.querySelectorAll<HTMLElement>("[data-place]").forEach((b) => b.classList.remove("cv-active"));
     $(this.root, ".cv-canvas").dataset.tool = tool;
     $(this.root, "[data-solder-set]").hidden = tool !== "solder";
-    $(this.root, "[data-instruments]").hidden = tool !== "probe";
+    if (tool === "probe") this.showInstruments(true);
     this.instruments?.update();
     $(this.root, ".cv-colors").hidden = tool === "solder";
     if (this.state) this.status(this.state);
@@ -934,6 +979,7 @@ export class CircuitView {
   }
 
   private wire() {
+    $(this.root, "[data-act=instruments]").onclick = () => this.showInstruments(!!$(this.root, "[data-instruments]").hidden);
     const canvas = $(this.root, ".cv-canvas");
     canvas.dataset.tool = this.tool;
     $(this.root, "[data-act=properties]").onclick = (e) => { const b = e.currentTarget as HTMLElement, el = $(this.root, "[data-props]"); el.hidden = !el.hidden; b.setAttribute("aria-expanded", String(!el.hidden)); };

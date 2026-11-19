@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites tests="1" failures="0" errors="1" skipped="0" time="0.000000" timestamp="2000-01-01T00:00:00.000Z" hostname="localhost"><testsuite name="SiliconBench" tests="1" failures="0" errors="1" skipped="0" time="0.000000" timestamp="2000-01-01T00:00:00.000Z" hostname="localhost">
+<testcase classname="SiliconBench" name="Project tests" time="0.000000"><error type="error" message="Cannot read project JSON.">Cannot read project JSON.</error></testcase>
+</testsuite></testsuites>

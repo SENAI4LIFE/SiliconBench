@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync, rmSync, mkdirSync, linkSync, symlinkSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ProjectPackage } from "../src/core/project.ts";
@@ -25,7 +25,7 @@ test("CLI accepts sbproj and json, runs step and replay suites, and writes JUnit
   const result = await run(counter);
   assert.equal(result.status, 0, result.stderr); assert.equal(result.report.status, "passed");
   assert.equal(result.report.scenarios.length, counter.tests!.flatMap(s => s.scenarios).length);
-  assert.match(result.xml, /<testsuites tests="2" failures="0" errors="0">/);
+  assert.match(result.xml, /<testsuites tests="2" failures="0" errors="0" skipped="0" time="[\d.]+" timestamp="[^"]+" hostname="localhost">/);
   assert.equal((await run(quick(), [], "json")).status, 0);
 });
 
@@ -81,4 +81,46 @@ test("CLI validates arguments, supports explicit report paths, default board dir
     assert.equal((await invoke([project, "--junit", xml, "--json", xml])).status, 1);
     assert.equal((await invoke([project, "--junit", dir])).status, 1);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("CLI protects input and report identities across case, hard links and directory aliases", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "siliconbench-cli-identities-"));
+  try {
+    const inputs = join(dir, "inputs"), boards = join(inputs, "boards"), boardDir = join(boards, counter.board);
+    mkdirSync(boardDir, { recursive: true });
+    const project = join(inputs, "project.json"), board = join(boardDir, "board.json");
+    const projectText = JSON.stringify(quick()), boardText = readFileSync(join(root, "public", "boards", counter.board, "board.json"), "utf8");
+    writeFileSync(project, projectText); writeFileSync(board, boardText);
+    const projectLink = join(dir, "project-link.json"), boardLink = join(dir, "board-link.json");
+    linkSync(project, projectLink); linkSync(board, boardLink);
+    const alias = join(dir, "alias"); symlinkSync(inputs, alias, process.platform === "win32" ? "junction" : "dir");
+    const report = join(dir, "report.xml"), reportAlias = join(dir, "report-alias.xml");
+    writeFileSync(report, "sentinel"); linkSync(report, reportAlias);
+    const collisions = [
+      ["--junit", projectLink], ["--json", boardLink],
+      ["--junit", join(alias, "project.json")], ["--json", join(alias, "boards", counter.board, "board.json")],
+      ["--junit", report, "--json", reportAlias],
+      ["--junit", join(inputs, "new", "report.xml"), "--json", join(alias, "new", "report.xml")],
+      ["--junit", boardLink, "--wat"]
+    ];
+    if (process.platform === "win32") collisions.push(["--junit", join(inputs, "PROJECT.JSON")], ["--json", join(boardDir, "BOARD.JSON")]);
+    for (const args of collisions) {
+      assert.equal(await main([project, "--board-dir", boards, ...args], { cwd: dir, log: () => {}, error: () => {} }), 1);
+      assert.equal(readFileSync(project, "utf8"), projectText); assert.equal(readFileSync(board, "utf8"), boardText);
+      assert.equal(readFileSync(report, "utf8"), "sentinel");
+      assert.equal(existsSync(join(dir, "junit.xml")), false);
+      assert.equal(existsSync(join(inputs, "new", "report.xml")), false);
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("complete passing, failed, incomplete and error reports match the JUnit schema fixtures", async () => {
+  const incomplete = quick(); incomplete.tests![0].scenarios[0].steps = [{ label: "setup", run: 1 }];
+  const broken = quick(); broken.tests![0].scenarios[0].steps = [{ label: "bad", set: [["unknown", 0, 1]] }];
+  for (const [name, project] of [["passing", counter], ["failed", quick("1")], ["incomplete", incomplete], ["scenario-error", broken], ["input-error", "{"]] as const) {
+    const report = (await run(project)).xml;
+    const normalized = report.replace(/ time="[^"]*"/g, ' time="0.000000"').replace(/ timestamp="[^"]*"/g, ' timestamp="2000-01-01T00:00:00.000Z"');
+    assert.equal(normalized, readFileSync(join(import.meta.dirname, "junit", `${name}.xml`), "utf8"));
+    for (const duration of report.matchAll(/ time="([^"]*)"/g)) assert.ok(Number(duration[1]) >= 0);
+  }
 });

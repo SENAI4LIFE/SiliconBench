@@ -5,7 +5,7 @@ import { createEvaluator } from "./incremental.ts";
 import type { PartDef } from "./catalog.ts";
 
 export interface CircuitInputs { powered: boolean; running: boolean; testing: boolean; pins: Record<string, number | null> }
-export interface McuSnapshot { serial: string; pendingCycles: number; speedRatio: number; diagnostic: string | null; error?: string }
+export interface McuSnapshot { serial: string; serialOffset?: number; serialStartsLine?: boolean; pendingCycles: number; speedRatio: number; diagnostic: string | null; error?: string }
 export interface CircuitPacket {
   levels: [string, 0 | 1 | null][]; voltages: [string, number | null][];
   leds: [string, boolean | null][]; segments: [string, Record<string, boolean | null>][]; warnings: string[];
@@ -87,6 +87,6 @@ export class CircuitRuntime {
     const state = this.evaluator.state, levels = new Map<string, 0 | 1 | null>(), voltages = new Map<string, number | null>();
     for (const p of this.mappings) for (const pin of p.pins) { const key = pinKey(p.id, pin.id), net = this.nets.net(key); if (!levels.has(net)) { levels.set(net, state.level(key)); voltages.set(net, state.voltage(key)); } }
     return { levels: [...levels], voltages: [...voltages], leds: [...state.leds], segments: [...state.segments], warnings: state.warnings,
-      mcus: [...this.mcus].map(([id, m]) => [id, { serial: m.uno?.serial ?? "", pendingCycles: m.uno?.pendingCycles ?? 0, speedRatio: m.uno?.speedRatio ?? 1, diagnostic: m.uno?.diagnostic ?? null, error: m.error }]) };
+      mcus: [...this.mcus].map(([id, m]) => [id, { serial: m.uno?.serial ?? "", serialOffset: m.uno?.serialOffset ?? 0, serialStartsLine: m.uno?.serialStartsLine ?? true, pendingCycles: m.uno?.pendingCycles ?? 0, speedRatio: m.uno?.speedRatio ?? 1, diagnostic: m.uno?.diagnostic ?? null, error: m.error }]) };
   }
 }

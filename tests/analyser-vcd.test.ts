@@ -96,3 +96,35 @@ test("analyser VCD femtosecond timestamps remain valid beyond the Number integer
   assert.equal(wave.history["SiliconBench.flag"][1][0], 120_000_000);
   assert.ok(Math.abs(wave.history["SiliconBench.flag"][2][0] - 120_000_001) <= 2e-8);
 });
+
+test("VCD preserves separate scalar indices and strips only vector ranges", () => {
+  const wave = importVcd(header('$var wire 1 ! data [0] $end\n$var wire 1 ? data [1] $end\n$var wire 4 @ bus [ 3 : 0 ] $end') + '#0 0! 1? b1010 @', 1e9);
+  assert.deepEqual(wave.signals.map(p => p.name), ["tb.data[0]", "tb.data[1]", "tb.bus"]);
+  assert.deepEqual(wave.history["tb.data[0]"], [[0, "0"]]);
+  assert.deepEqual(wave.history["tb.data[1]"], [[0, "1"]]);
+  assert.throws(() => importVcd(header('$var wire 1 ! data [bad] $end') + '0!', 1e9));
+});
+
+test("VCD retains a femtosecond pulse immediately before two seconds at 1 GHz", () => {
+  const wave = importVcd(header(undefined, "1 fs") + '#0 0! #1999999999999999 1! #2000000000000000 0!', 1e9);
+  const pulse = wave.history["tb.flag"];
+  assert.equal(pulse.length, 3); assert.ok(pulse[1][0] < 2e9); assert.equal(pulse[2][0], 2e9);
+  assert.ok(2e9 - pulse[1][0] > 0.5e-6);
+});
+
+test("VCD coarse timescales require exact rational period divisibility", () => {
+  for (const hz of [9.999999999, 10.000000001, 49_999_999.999, 1.000000000001]) assert.equal(vcdTimescale(hz).text, "1 fs");
+  const hz = 9.999999999, source = exportVcd({ signals: [{ name: "flag", width: 1 }], history: { flag: [[1, "1"]] }, start: 1, end: 1 }, hz);
+  assert.match(source, /#100000000010000\n1!/);
+  const cycle = importVcd(source, hz).history["SiliconBench.flag"].at(-1)![0];
+  assert.ok(Math.abs(cycle - 1) / hz <= 0.5e-15);
+});
+
+test("VCD dump blocks require exactly one matching terminator", () => {
+  for (const directive of ["$dumpvars", "$dumpall", "$dumpon", "$dumpoff"]) {
+    assert.doesNotThrow(() => importVcd(header() + `${directive} 0! $end #1 1!`, 1e9));
+    for (const body of [`${directive} 0!`, `${directive} 0! $dumpall $end $end`, `${directive} 0! #1 1! $end`]) assert.throws(() => importVcd(header() + body, 1e9), body);
+  }
+  assert.throws(() => importVcd(header() + '0! $end', 1e9));
+  assert.throws(() => importVcd(header() + '$dumpvars 0! $end $end', 1e9));
+});

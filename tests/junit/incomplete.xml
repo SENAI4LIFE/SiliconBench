@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites tests="1" failures="1" errors="0" skipped="0" time="0.000000" timestamp="2000-01-01T00:00:00.000Z" hostname="localhost"><testsuite name="SiliconBench" tests="1" failures="1" errors="0" skipped="0" time="0.000000" timestamp="2000-01-01T00:00:00.000Z" hostname="localhost">
+<testcase classname="suite" name="scenario" time="0.000000"><failure type="incomplete" message="Scenario has no complete checks.">Scenario has no complete checks.</failure></testcase>
+</testsuite></testsuites>

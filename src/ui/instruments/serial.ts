@@ -17,6 +17,7 @@ export class SerialPlot {
   private pausedValue = false;
   private skipLine = false;
   private previous = "";
+  private previousOffset: number | undefined;
   private pending = "";
 
   get paused() { return this.pausedValue; }
@@ -25,10 +26,22 @@ export class SerialPlot {
     this.pausedValue = value;
   }
 
-  update(text: string) {
-    if (text === this.previous) return false;
+  update(text: string, offset?: number, startsLine = offset === 0) {
+    if (text === this.previous && offset === this.previousOffset) return false;
     let added: string;
-    if (text.startsWith(this.previous)) added = text.slice(this.previous.length);
+    if (offset !== undefined) {
+      const end = (this.previousOffset ?? 0) + this.previous.length;
+      const overlap = end - offset;
+      if (this.previousOffset !== undefined && offset >= this.previousOffset && overlap >= 0 && overlap <= text.length && this.previous.endsWith(text.slice(0, overlap))) added = text.slice(overlap);
+      else {
+        if (this.previousOffset !== undefined && offset <= this.previousOffset && !this.paused) this.clear();
+        this.pending = ""; this.skipLine = !startsLine;
+        added = text;
+      }
+    } else if (text.startsWith(this.previous)) {
+      if (!this.previous.length && text.length >= 8000) this.skipLine = true;
+      added = text.slice(this.previous.length);
+    }
     else {
       // The monitor retains its last 8000 characters. Recover the overlapping suffix.
       let overlap = Math.min(this.previous.length, text.length);
@@ -37,14 +50,19 @@ export class SerialPlot {
       else {
         if (!this.paused) this.clear();
         else { this.pending = ""; this.skipLine = false; }
+        // Without producer offsets a full retained buffer may begin mid-record.
+        this.skipLine = text.length >= 8000;
         added = text;
       }
     }
     this.previous = text;
+    this.previousOffset = offset;
     const lines = (this.pending + added).split(/\r\n|[\r\n]/);
-    this.pending = lines.pop()!.slice(-8000);
-    if (this.paused) return false;
+    const tail = lines.pop()!;
+    this.pending = tail.slice(-8000);
     if (this.skipLine && lines.length) { lines.shift(); this.skipLine = false; }
+    if (tail.length > 8000) this.skipLine = true;
+    if (this.paused) return false;
     let changed = false;
     for (const line of lines) {
       const row = new Map<string, number>();
@@ -58,7 +76,7 @@ export class SerialPlot {
     return changed;
   }
 
-  clear() { this.names.length = 0; this.rows.length = 0; this.previous = ""; this.pending = ""; this.skipLine = false; }
+  clear() { this.names.length = 0; this.rows.length = 0; this.previous = ""; this.previousOffset = undefined; this.pending = ""; this.skipLine = false; }
 }
 
 export function plotRange(rows: Map<string, number>[]): [number, number] {

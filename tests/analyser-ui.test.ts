@@ -57,12 +57,12 @@ class Element {
 const ports = [{ name: "flag", width: 1, dir: "output", left: 0, right: 0 }, { name: "data", width: 4, dir: "output", left: 3, right: 0 }] as Port[];
 const frame = (cycles: number, flag = "0", data = "3", trace: Frame["trace"] = {}): Frame => ({ cycles, ports: { flag, data }, trace, ratio: 1, running: true, powered: true, lit: {}, inputs: {} });
 
-function fixture() {
+function fixture(hz = 10) {
   const root = new Element(), abort = new AbortController();
   const field = (name: string) => root.querySelector(`[data-an=${name}]`);
   field("port").value = "flag"; field("condition").value = "rising"; field("pre").value = "0.5"; field("value").value = "1";
   field("condition").options = ["rising", "falling", "equals"].map((value) => { const e = new Element(); e.value = value; return e; });
-  const analyser = new LogicAnalyser(root as unknown as HTMLElement, ports, 10, abort.signal);
+  const analyser = new LogicAnalyser(root as unknown as HTMLElement, ports, hz, abort.signal);
   const canvas = root.querySelector("canvas");
   analyser.setActive(true); analyser.apply(frame(0));
   return { root, abort, field, analyser, canvas, emit: (type: string, event: Record<string, unknown>) => canvas.events.get(type)!({ type, preventDefault() {}, stopPropagation() {}, ...event }) };
@@ -77,6 +77,14 @@ test("analyser controller, keyboard, touch and import lifecycle", async (context
   Object.defineProperty(globalThis, "getComputedStyle", { configurable: true, value: () => ({ getPropertyValue: () => "#123456" }) });
   const lang = getLang(); setLang("en");
   try {
+    await context.test("decimal cursor times select the value at the exact transition boundary", () => {
+      const { analyser, field } = fixture(100);
+      analyser.apply(frame(100, "1", "3", { flag: [[58, "1"]] }));
+      field("a").value = "0.58"; field("a").onchange!();
+      assert.equal(field("table").children[0].querySelector("[data-a]").textContent, "1");
+      field("a").value = "0.579999999999"; field("a").onchange!();
+      assert.equal(field("table").children[0].querySelector("[data-a]").textContent, "0");
+    });
     await context.test("renders finite canvas coordinates at widths below 400 px", () => {
       const { analyser, canvas, field } = fixture();
       analyser.apply(frame(12, "1", "5", { flag: [[6, "1"]], data: [[8, "5"]] })); analyser.draw(true);

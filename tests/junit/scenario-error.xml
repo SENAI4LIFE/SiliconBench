@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites tests="1" failures="0" errors="1" skipped="0" time="0.000000" timestamp="2000-01-01T00:00:00.000Z" hostname="localhost"><testsuite name="SiliconBench" tests="1" failures="0" errors="1" skipped="0" time="0.000000" timestamp="2000-01-01T00:00:00.000Z" hostname="localhost">
+<testcase classname="suite" name="scenario" time="0.000000"><error type="error" message="Scenario could not be completed. Suite 1, scenario 1, step 1: unknown input unknown[0]">Scenario could not be completed. Suite 1, scenario 1, step 1: unknown input unknown[0]</error></testcase>
+</testsuite></testsuites>
