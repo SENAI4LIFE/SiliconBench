@@ -137,7 +137,7 @@ export class Capture implements Waveform {
       }
     }
     let hit: number | null = null;
-    if (this.trigger) {
+    if (this.trigger && this.fired === null) {
       const tr = this.trigger, port = this.signals.find((p) => p.name === tr.port)!;
       let previous = valueAt(this.history[tr.port], this.end);
       const target = triggerValue(tr.value, port.width);
@@ -150,14 +150,18 @@ export class Capture implements Waveform {
         previous = v;
       }
     }
-    this.end = hit ?? cycle;
-    for (const p of this.signals) {
-      appendTrace(this.history[p.name], converted[p.name].filter(([c]) => c >= this.start && c <= this.end));
-    }
     if (hit !== null) {
-      this.fired = hit; this.frozen = true;
+      this.fired = hit;
       this.start = Math.max(this.start, hit - this.trigger!.pre * this.span);
-      for (const p of this.signals) this.history[p.name] = clip(this.history[p.name], this.start, hit);
+    }
+    const stop = this.fired === null || !this.trigger ? Infinity : this.fired + (1 - this.trigger.pre) * this.span;
+    this.end = Math.min(cycle, stop);
+    for (const p of this.signals) {
+      appendTrace(this.history[p.name], converted[p.name].filter(([c]) => c <= this.end));
+    }
+    if (this.fired !== null) {
+      this.frozen = cycle >= stop;
+      for (const p of this.signals) this.history[p.name] = clip(this.history[p.name], this.start, this.end);
     }
     // A bounded transition buffer may have lost its oldest value. Never compare or export invented data.
     this.start = Math.max(this.start, ...this.signals.map((p) => this.history[p.name][0]?.[0] ?? this.end));

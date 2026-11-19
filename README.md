@@ -199,7 +199,7 @@ A project can carry test suites in `tests`. They run from the **Tests** view, wh
 - **Replay scenarios** take the suite `stimulus`, a timeline of `[ms, input, bit string]` pin levels such as a testbench drives, and replay it between `from` and `to`. They then compare `checks` at given times. Levels go through the board's active level, so a `0` on an active-low button presses it.
 - **Expectations** compare a `port` or `pin` value (number, `0b…` or `0x…`), a 7-segment `display` as text (`"012A"`, most significant digit first), or `leds` as a bit string for the listed indices.
 
-A check at time *t* reads the outputs after every clock cycle before *t* and before the stimulus at *t* is applied, as a testbench that samples and then drives would. Every scenario starts from power-on with the inputs at their board defaults. Failed or incomplete scenarios make the whole run unsuccessful. Suites can be exported and imported as `tests.json`; `package_project.py --tests` and `build-single.mjs --tests` add them to a package.
+Except for checks at `from`, a check at time *t* reads the outputs after every clock cycle before *t* and before the stimulus at *t* is applied, as a testbench that samples and then drives would. Every scenario starts from power-on with the inputs at their board defaults. Replay first preloads all stimulus through `from` (inclusive), so checks at `from` already see that stimulus. In both the browser Tests view and the CLI, failed or incomplete scenarios make the whole run unsuccessful; success requires complete, non-empty assertions. Suites can be exported and imported as `tests.json`; `package_project.py --tests` and `build-single.mjs --tests` add them to a package.
 
 **In CI**, the same engine runs from the command line and exits non-zero on any failed or incomplete scenario:
 
@@ -314,7 +314,7 @@ A board package is a folder in `public/boards/<id>/` with `board.json` and its S
 | `categories` | Component categories with a label and an SVG icon path |
 | `components`, `componentsBack` | `id`, `name`, `category`, `rect`, `description`, optional `shape` (card 3D model), `heightMm`, `passive` |
 | `docs` | Manual, schematic source and per-component datasheet links; links only, nothing bundled |
-| `model3d` | `blocks` (`rect`, `heightMm`, `finish`), `standoffs`, `cover` (`outline`, `heightMm`, `thicknessMm`, `standoffs`, `holeRadius`), `cables` (`kind`, `at`, `dir`, `heightMm`, `color`) |
+| `model3d` | `blocks` (`rect`, `heightMm`, `finish`), `standoffs`, `cover` (`rect: [x, y, w, h]` required, `outline` optional, `heightMm`, `thicknessMm`, `standoffs`, `holeRadius`), `cables` (`kind`, `at`, `dir`, `heightMm`, `color`) |
 | `wiring` | Pin `tables` per group (`[signal, pin, standard, shared]`), component `groups`, diagram `blocks` and `notes` |
 | `pads` | Pin to pad position, used for nets with live logic levels |
 | `licence` | Where the data and the art come from |
@@ -411,7 +411,7 @@ The tests cover the netlist compiler, the constraint readers, the engine and run
 node tools/equivalence.ts netlist.v simulation.vcd map.json
 ```
 
-GitHub Actions (`.github/workflows/ci.yml`) runs the type check, the tests and both builds on every push and pull request, and deploys `dist/` to GitHub Pages on a push to `main`.
+GitHub Actions (`.github/workflows/ci.yml`) runs the type check, the tests and both builds on pushes to `main` and pull requests, and deploys `dist/` to GitHub Pages on a push to `main`.
 
 ## Licences and attribution
 

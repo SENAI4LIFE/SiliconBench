@@ -97,11 +97,13 @@ test("analyser controller, keyboard, touch and import lifecycle", async (context
     await context.test("trigger freezes displayed values, preserves capture across hidden panes and resumes fresh", () => {
       const { analyser, field, abort } = fixture(); field("arm").click();
       analyser.apply(frame(10, "0", "7", { flag: [[4, "1"], [5, "0"]], data: [[3, "5"], [7, "7"]] }));
-      assert.equal(analyser.capture.frozen, true); assert.equal(analyser.capture.end, 4);
+      assert.equal(analyser.capture.frozen, false); assert.equal(analyser.capture.fired, 4);
+      analyser.apply(frame(35, "0", "9", { data: [[25, "8"], [30, "9"]] }));
+      assert.equal(analyser.capture.frozen, true); assert.equal(analyser.capture.end, 29);
       assert.equal(field("freeze").attributes.get("aria-pressed"), "true");
-      assert.equal(field("table").children[1].querySelector("[data-value]").textContent, "0101");
-      analyser.setActive(false); analyser.apply(frame(20)); analyser.setActive(true); assert.equal(analyser.capture.end, 4);
-      field("freeze").click(); assert.equal(analyser.capture.frozen, false); assert.equal(analyser.capture.start, 20); assert.equal(analyser.capture.trigger, null);
+      assert.equal(field("table").children[1].querySelector("[data-value]").textContent, "1000");
+      analyser.setActive(false); analyser.apply(frame(40)); analyser.setActive(true); assert.equal(analyser.capture.end, 29);
+      field("freeze").click(); assert.equal(analyser.capture.frozen, false); assert.equal(analyser.capture.start, 40); assert.equal(analyser.capture.trigger, null);
       abort.abort(); assert.ok(disconnected > 0);
     });
     await context.test("validates bus equals values before replacing an existing capture", () => {

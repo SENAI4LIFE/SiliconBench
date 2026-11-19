@@ -1,3 +1,4 @@
+import { diagnostic } from "./diagnostics.ts";
 import type { CircuitPacket, McuSnapshot } from "../circuit/runtime.ts";
 import type { createCircuitHost } from "./circuit-host.ts";
 import { createEvaluator } from "../circuit/incremental.ts";
@@ -321,7 +322,8 @@ export class CircuitView {
   private undo: string[] = [];
   private sent: Record<string, number | null> = {};
   private readonly storeKey: string;
-  private hoverNet: string | null = null;
+  private hoverKey: string | null = null;
+  private saveFailed = false;
   private solderHold: { hole: PinHit; start: number; raf: number } | null = null;
   private readonly mcus = new Map<string, { hex: string; uno: AvrUno | null; error?: string }>();
   private raf = 0;
@@ -423,6 +425,7 @@ export class CircuitView {
         <button class="sb-btn" data-act="properties" aria-expanded="true">${t("Properties")}</button>
         <span class="cv-status" data-status aria-live="polite"></span>
       </div>
+      <p class="sb-error" data-save-warning${this.saveFailed ? "" : " hidden"}>${t("Circuit changes could not be saved in this browser. Save a .sbproj before closing.")}</p>
       <p class="cv-limits">${t("Digital connectivity model: resistance values, currents and electrical ratings are ignored. Dividers, series LEDs and analog levels are not modelled.")} ${t("FPGA and MCU clocks are independent; cross-device pulses and feedback timing are not modelled. Speed applies to FPGA only.")} ${t("Keyboard: choose a library part, then Enter on the canvas places it at the centre. Full keyboard wiring is not supported.")}</p>
       <section class="cv-instruments" data-instruments aria-label="${t("Circuit instruments")}" hidden></section>
       <div class="cv-body">
@@ -450,7 +453,11 @@ export class CircuitView {
 
   private snapshot() { this.cancelGesture(); this.wireFrom = null; if (this.overlay) this.overlay.innerHTML = ""; pushHistory(this.undo, JSON.stringify(this.doc)); }
 
-  private persist() { storage.set(this.storeKey, JSON.stringify({ source: this.source, doc: this.doc })); }
+  private persist() {
+    this.saveFailed = !storage.set(this.storeKey, JSON.stringify({ source: this.source, doc: this.doc }));
+    const warning = this.root.querySelector<HTMLElement>("[data-save-warning]");
+    if (warning) warning.hidden = !this.saveFailed;
+  }
 
   private changed() { this.persist(); this.rebuild(); }
 
@@ -729,6 +736,7 @@ export class CircuitView {
   private paintState(st: CircuitState) {
     if (this.mounted === false) return;
     this.instruments?.update();
+    this.highlightNet(this.hoverKey);
       this.world.querySelectorAll<SVGGElement>(".cv-r-led").forEach((g) => g.classList.toggle("cv-lit", !!st.leds.get(g.dataset.part!)));
       this.world.querySelectorAll<SVGGElement>(".cv-r-seg7").forEach((g) => { const seg = st.segments.get(g.dataset.part!); g.querySelectorAll<SVGElement>("[data-seg]").forEach((e) => e.classList.toggle("cv-on", !!seg?.[e.dataset.seg!])); });
       for (const p of this.doc.parts) {
@@ -741,7 +749,7 @@ export class CircuitView {
   private status(st: CircuitState) {
     if (this.mounted === false) return;
     const msgs: string[] = this.runtimeError ? [this.runtimeError] : [];
-    for (const [id, m] of this.mcuDisplay()) if (m.error) msgs.push(`${id}: ${t(m.error)}`);
+    for (const [id, m] of this.mcuDisplay()) if (m.error) msgs.push(`${id}: ${diagnostic(m.error)}`);
     for (const [id, m] of this.mcuDisplay()) if (m.diagnostic) msgs.push(t("{part}: {feature} not emulated; execution stopped.", { part: id, feature: t(m.diagnostic) }));
     if (st.warnings.some(w => w.startsWith("supply-conflict:"))) msgs.push(t("Incompatible supply rails are joined (3.3 V / 5 V)."));
     if (st.warnings.some(w => w.startsWith("not-modelled:"))) msgs.push(t("Not modelled: divider, diode network or unknown analog voltage. Do not rely on displayed states."));
@@ -800,7 +808,7 @@ export class CircuitView {
       ${d.mcu || d.licence || d.docs?.length ? `<dl class="cv-facts">${d.mcu ? `<dt>${t("Processor")}</dt><dd>${esc(d.mcu)}</dd>` : ""}${d.run ? `<dt>${t("Simulation")}</dt><dd>${esc(t(d.run))}</dd>` : ""}${d.licence ? `<dt>${t("Licence")}</dt><dd>${esc(t(d.licence))}</dd>` : ""}</dl>${(d.docs ?? []).map((x) => `<a class="sb-btn sb-ghost cv-doc" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${icon("doc")}<span>${esc(t(x.label))}</span></a>`).join("")}` : ""}
       ${d.role === "avr" ? `<div class="cv-mcu"><label class="sb-btn">${icon("upload")}<span>${t("Load sketch (.hex)")}</span><input type="file" accept=".hex,.ihex" class="sb-visually-hidden" data-hex></label>
         ${this.doc.firmware?.[p.id] ? `<button class="sb-btn" data-mcu="reset">${icon("restart")}<span>${t("Reset")}</span></button><button class="sb-btn sb-ghost" data-mcu="remove">${icon("trash")}<span>${t("Remove sketch")}</span></button>` : ""}
-        ${this.mcuDisplay().get(p.id)?.error ? `<p class="sb-error">${esc(t(this.mcuDisplay().get(p.id)!.error!))}</p>` : ""}
+        ${this.mcuDisplay().get(p.id)?.error ? `<p class="sb-error">${esc(diagnostic(this.mcuDisplay().get(p.id)!.error!))}</p>` : ""}
         <p class="sb-note">${t("In the Arduino IDE use Sketch > Export Compiled Binary, or run arduino-cli compile -e, then load the .hex file.")}</p>
         <h4>${t("Serial monitor")}</h4><pre class="cv-serial" data-serial>${esc(this.mcuDisplay().get(p.id)?.serial ?? "")}</pre></div>` : ""}
       ${d.role === "esp32-devkitc" ? this.espPanel(p.id) : ""}`;
@@ -825,7 +833,7 @@ export class CircuitView {
     return `<div class="cv-mcu"><label class="cv-prop">${t("Bridge address")}<input class="sb-input" data-esp="url" placeholder="ws://127.0.0.1:8765/?token=…" value="${esc(url)}"></label>
       <label class="sb-btn">${icon("upload")}<span>${t("Run firmware (merged flash .bin)")}</span><input type="file" accept=".bin" class="sb-visually-hidden" data-esp="bin"></label>
       ${link && (link.state === "running" || link.state === "connecting") ? `<button class="sb-btn" data-esp="stop">${icon("close")}<span>${t("Stop")}</span></button>` : ""}
-      <p class="sb-note" data-esp="state">${esc(link ? `${t(link.state)}${link.message ? ` · ${link.message}` : ""}` : "")}</p>
+      <p class="sb-note" data-esp="state">${esc(link ? `${t(link.state)}${link.message ? ` · ${diagnostic(link.message)}` : ""}` : "")}</p>
       <p class="sb-note">${t("The bridge preserves startup serial output and stops QEMU if UART attachment fails.")}</p><p class="sb-note">${t("ESP32 firmware runs in Espressif QEMU on this computer through the local bridge: node tools/esp32-bridge.mjs. QEMU emulates the UART but not GPIO, so the serial output shows here and the pins stay idle.")}</p>
       <h4>${t("Serial monitor")}</h4><pre class="cv-serial" data-serial>${esc(link?.serial ?? "")}</pre>
       <input class="sb-input" data-esp="input" placeholder="${t("Send to serial (Enter)")}"></div>`;
@@ -843,7 +851,7 @@ export class CircuitView {
         if (this.selected !== id) return;
         const out = this.root.querySelector<HTMLElement>("[data-serial]"), st = this.root.querySelector<HTMLElement>("[data-esp=state]");
         if (out && out.textContent !== link!.serial) { out.textContent = link!.serial; out.scrollTop = out.scrollHeight; }
-        if (st) st.textContent = `${t(link!.state)}${link!.message ? ` · ${link!.message}` : ""}`;
+        if (st) st.textContent = `${t(link!.state)}${link!.message ? ` · ${diagnostic(link!.message)}` : ""}`;
       };
       link.start(url.value.trim(), await file.arrayBuffer());
       this.renderProps();
@@ -969,8 +977,7 @@ export class CircuitView {
 
   private highlightNet(key: string | null) {
     const net = key && this.nets ? this.nets.net(key) : null;
-    if (net === this.hoverNet) return;
-    this.hoverNet = net;
+    this.hoverKey = key;
     if (!net || !this.nets) { this.overlay.querySelectorAll(".cv-netdot").forEach((e) => e.remove()); return; }
     const same = this.pins.filter((q) => this.nets!.net(q.key) === net);
     this.overlay.querySelectorAll(".cv-netdot").forEach((e) => e.remove());

@@ -5,6 +5,9 @@ const UNITS: Record<string, number> = { s: 1, ms: 1e-3, us: 1e-6, ns: 1e-9, ps: 
 const UNIT_FS: Record<string, bigint> = { s: 1_000_000_000_000_000n, ms: 1_000_000_000_000n, us: 1_000_000_000n, ns: 1_000_000n, ps: 1_000n, fs: 1n };
 export const MAX_VCD_BYTES = 20 * 1024 * 1024;
 const MAX_EVENTS = 500_000;
+const MAX_SCOPE_DEPTH = 64;
+const MAX_NAME_LENGTH = 1024;
+const MAX_METADATA = 1024 * 1024;
 
 /** Pick a legal IEEE 1364 scale fine enough to represent a clock cycle. */
 export function vcdTimescale(hz: number): { text: string; seconds: number } {
@@ -57,7 +60,7 @@ export function importVcd(source: string, hz: number): Waveform {
   const tokens = source.match(/\S+/g) ?? [];
   const signals: Signal[] = [], history: Record<string, Sample[]> = Object.create(null) as Record<string, Sample[]>;
   const ids = new Map<string, Signal[]>(), scopes: string[] = [];
-  let index = 0, time = 0n, scale: bigint | undefined, definitions = false, dump = false, events = 0, expanded = 0;
+  let index = 0, time = 0n, scale: bigint | undefined, definitions = false, dump = false, events = 0, expanded = 0, scopeLength = 0, metadata = 0;
   const [hn, hd] = ratio(hz);
   const cycles = (timestamp: bigint) => {
     const numerator = timestamp * (scale ?? 0n) * hn, denominator = UNIT_FS.s * hd;
@@ -94,12 +97,18 @@ export function importVcd(source: string, hz: number): Waveform {
       if (!match) throw new Error("Invalid VCD timescale");
       scale = BigInt(match[1]) * UNIT_FS[match[2]];
     } else if (token === "$scope") {
-      const parts = directive(); if (definitions || parts.length !== 2) throw new Error("Invalid VCD"); scopes.push(parts[1]);
+      const parts = directive(); if (definitions || parts.length !== 2) throw new Error("Invalid VCD");
+      if (scopes.length >= MAX_SCOPE_DEPTH || parts[1].length > MAX_NAME_LENGTH || scopeLength + parts[1].length + 1 > MAX_NAME_LENGTH) throw new Error("VCD file is too large");
+      metadata += parts[1].length;
+      if (metadata > MAX_METADATA) throw new Error("VCD file is too large");
+      scopes.push(parts[1]); scopeLength += parts[1].length + 1;
     } else if (token === "$upscope") {
-      if (directive().length || definitions || !scopes.length) throw new Error("Invalid VCD"); scopes.pop();
+      if (directive().length || definitions || !scopes.length) throw new Error("Invalid VCD"); scopeLength -= scopes.pop()!.length + 1;
     } else if (token === "$var") {
       const [type, widthText, id, rawName, ...rangeParts] = directive(), width = Number(widthText);
       if (definitions || !id || !rawName || !Number.isSafeInteger(width) || width < 1 || width > 65536 || signals.length >= 4096) throw new Error("Invalid VCD");
+      const qualifiedLength = scopeLength + rawName.length + rangeParts.reduce((n, p) => n + p.length, 0);
+      if (id.length > MAX_NAME_LENGTH || qualifiedLength > MAX_NAME_LENGTH || (metadata += qualifiedLength + id.length) > MAX_METADATA) throw new Error("VCD file is too large");
       const range = rangeParts.join("");
       if (range && !/^\[-?\d+(?::-?\d+)?\]$/.test(range)) throw new Error("Invalid VCD range");
       if (type === "real" || type === "realtime" || type === "string") { ids.set(id, []); continue; }

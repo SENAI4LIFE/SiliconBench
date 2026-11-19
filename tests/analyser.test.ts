@@ -31,21 +31,24 @@ test("analyser cursor lookup is right-continuous and clipping preserves the init
   assert.deepEqual(cursorValues(wave, 0), { flag: undefined });
 });
 
-test("analyser records decimal engine values as padded binary and freezes every port at the trigger", () => {
+test("analyser records decimal engine values as padded binary and freezes every port at the end of the trigger window", () => {
   const c = capture(); c.arm(trigger(), 10);
   c.ingest(12, { flag: [[4, "0"], [6, "1"], [7, "0"]], data: [[2, "5"], [6, "9"], [8, "11"]] }, { flag: "0", data: "11" });
-  assert.equal(c.frozen, true); assert.equal(c.fired, 6); assert.equal(c.end, 6); assert.equal(c.start, 1);
-  assert.deepEqual(c.history.flag, [[1, "0"], [6, "1"]]);
-  assert.deepEqual(c.history.data, [[1, "00000011"], [2, "00000101"], [6, "00001001"]]);
+  assert.equal(c.frozen, true); assert.equal(c.fired, 6); assert.equal(c.end, 11); assert.equal(c.start, 1);
+  assert.deepEqual(c.history.flag, [[1, "0"], [6, "1"], [7, "0"]]);
+  assert.deepEqual(c.history.data, [[1, "00000011"], [2, "00000101"], [6, "00001001"], [8, "00001011"]]);
   c.ingest(99, { flag: [[20, "0"]] }, { flag: "0" });
-  assert.equal(c.end, 6); assert.equal(valueAt(c.history.flag, 99), "1");
+  assert.equal(c.end, 11); assert.equal(valueAt(c.history.flag, 99), "0");
 });
 
 test("analyser detects an edge crossing a frame boundary and the earliest edge in a batch", () => {
   const c = capture(); c.arm(trigger({ condition: "falling" }), 20);
   c.ingest(4, { flag: [[3, "1"]] }, { flag: "1" }); assert.equal(c.frozen, false);
   c.ingest(12, { flag: [[5, "0"], [7, "1"], [9, "0"]] }, { flag: "0" });
-  assert.equal(c.fired, 5); assert.equal(c.end, 5);
+  assert.equal(c.fired, 5); assert.equal(c.end, 12); assert.equal(c.frozen, false);
+  c.ingest(18, { flag: [[14, "1"], [16, "0"]] }, {});
+  assert.equal(c.end, 15); assert.equal(c.frozen, true); assert.equal(c.fired, 5);
+  assert.equal(valueAt(c.history.flag, 15), "1");
 });
 
 test("analyser equals triggers support a bus transition and an already stable matching value", () => {
@@ -68,7 +71,7 @@ test("analyser pre-trigger fractions retain only available history, including ze
   for (const pre of [0, 0.25, 0.5, 1]) {
     const c = capture(); c.arm(trigger({ pre }), 8);
     c.ingest(20, { flag: [[10, "1"]], data: [[2, "4"], [9, "5"], [11, "6"]] }, {});
-    assert.equal(c.start, 10 - pre * 8); assert.equal(c.end, 10);
+    assert.equal(c.start, 10 - pre * 8); assert.equal(c.end, 10 + (1 - pre) * 8);
     assert.equal(c.history.data[0][0], c.start); assert.equal(valueAt(c.history.data, 10), "00000101");
   }
   const c = capture(); c.arm(trigger(), 100); c.ingest(4, { flag: [[2, "1"]] }, {}); assert.equal(c.start, 0);
@@ -95,7 +98,8 @@ test("analyser saturated engine frames discard uncertain gaps and do not invent 
   const incoming: [number, string][] = Array.from({ length: 4096 }, (_, i) => [10000 + i, String((i + 1) % 2)]);
   c.ingest(14095, { flag: incoming, data: [[9000, "5"]] }, { flag: "0", data: "5" });
   assert.equal(c.overrun, true); assert.equal(c.start, 10000); assert.equal(c.fired, 10002);
-  assert.deepEqual(c.history.flag, [[10000, "1"], [10001, "0"], [10002, "1"]]);
+  assert.deepEqual(c.history.flag, incoming.slice(0, 53));
+  assert.equal(c.end, 10052); assert.equal(c.frozen, true);
   assert.equal(cursorValues(c, 9999).flag, undefined);
   assert.equal(cursorValues(c, 10000).data, "00000101");
 });

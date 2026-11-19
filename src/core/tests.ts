@@ -153,3 +153,11 @@ export function inputStates(board: BoardDef, input: string, levels: string): num
   const n = def.pins?.length ?? def.count ?? 0, active = def.active ?? 1;
   return Array.from({ length: n }, (_, i) => { const bit = levels[levels.length - 1 - i]; return bit === undefined ? 0 : Number(bit) === active ? 1 : 0; });
 }
+
+/** A successful run must execute every expected check and contain real assertions. */
+export function scenarioComplete(scenario: TestScenario, results: CheckResult[][]): boolean {
+  const items = scenario.checks ?? scenario.steps ?? [];
+  const expected = scenario.checks ? items.length : items.filter(c => c.expect?.length).length;
+  return expected > 0 && results.length === expected && results.every(r => r.length > 0) &&
+    !items.some(c => c.expect?.some(x => "leds" in x && !(x as { indices: number[] }).indices.length));
+}

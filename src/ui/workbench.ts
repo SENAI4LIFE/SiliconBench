@@ -1,3 +1,4 @@
+import { diagnostic } from "./diagnostics.ts";
 import { assertCircuitLimits } from "../circuit/model.ts";
 import { pdfBlob } from "./resources.ts";
 import { analyserControls, analyserDetails, ANALYSER_HELP, LogicAnalyser } from "./analyser/view.ts";
@@ -94,7 +95,7 @@ export class Workbench {
     this.ready = new Promise((ok, fail) => { this.resolveReady = ok; this.rejectReady = fail; });
     this.host = createHost(!opt.mainThread);
     this.host.onReply((r) => {
-      if (r.type === "error") { this.rejectReady(new Error(r.message)); this.cancels.forEach((c) => c(r.message)); opt.onError?.(r.message); this.toast(r.message); return; }
+      if (r.type === "error") { this.rejectReady(new Error(r.message)); this.cancels.forEach((c) => c(r.message)); opt.onError?.(diagnostic(r.message)); this.toast(diagnostic(r.message)); return; }
       if (r.type === "ready") { try { this.info = r.info; this.setup(); this.apply(r.frame); this.resolveReady(); } catch (error) { this.rejectReady(error); } return; }
       this.apply(r.frame);
       if (r.ack !== undefined) this.acks.forEach((f) => f(r));
@@ -190,7 +191,7 @@ export class Workbench {
       [t("Constraint pins"), String(Object.keys(info.pins).length)], [t("Engine"), this.host.mode === "worker" ? t("Web Worker") : t("main thread")]
     ];
     $(this.root, "[data-field=project]").innerHTML = rows.concat(p.details ?? []).map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join("");
-    if (info.warnings.length) { $(this.root, "[data-field=warnings-card]").hidden = false; $(this.root, "[data-field=warnings]").innerHTML = info.warnings.map((w) => `<li>${esc(w)}</li>`).join(""); }
+    if (info.warnings.length) { $(this.root, "[data-field=warnings-card]").hidden = false; $(this.root, "[data-field=warnings]").innerHTML = info.warnings.map((w) => `<li>${esc(diagnostic(w))}</li>`).join(""); }
     $(this.root, "[data-field=ports]").innerHTML = this.ports().map((x) => `<div class="sb-port"><span class="sb-dir ${x.dir === "input" ? "in" : "out"}">${x.dir === "input" ? "IN" : "OUT"}</span><code>${esc(x.name)}${x.width > 1 ? `[${x.left}:${x.right}]` : ""}</code><code class="sb-value" data-port="${esc(x.name)}"></code></div>`).join("");
     this.analyser = new LogicAnalyser($(this.root, '[data-v="analyser"]'), this.ports(), this.project.clockHz, this.disposer.signal);
     this.notebook = new Notebook($(this.root, "[data-notes]"), projectIdentity(this.project), this.project.docs, () => this, true, this.project.name);
@@ -294,7 +295,7 @@ export class Workbench {
     for (const n of this.nets) {
       n.el.addEventListener("pointermove", (e) => {
         const lv = n.el.dataset.level, u = info.pins[n.pin];
-        tip.innerHTML = `<b>${esc(n.signal)}</b> · ${esc(n.pin)}<br>${lv === "1" ? "1 (high)" : lv === "0" ? "0 (low)" : "—"}${u ? `<br>${t("Project port")}: <code>${esc(u.port)}${u.bit === null ? "" : `[${u.bit}]`}</code>` : ""}`;
+        tip.innerHTML = `<b>${esc(n.signal)}</b> · ${esc(n.pin)}<br>${lv === "1" ? t("High (1)") : lv === "0" ? t("Low (0)") : "—"}${u ? `<br>${t("Project port")}: <code>${esc(u.port)}${u.bit === null ? "" : `[${u.bit}]`}</code>` : ""}`;
         tip.hidden = false; tip.style.left = `${e.clientX + 14}px`; tip.style.top = `${e.clientY + 14}px`;
       });
       n.el.addEventListener("pointerleave", () => { tip.hidden = true; });
@@ -810,7 +811,7 @@ export class Workbench {
       const title = document.querySelector("[data-title]")?.textContent?.trim(), subtitle = document.querySelector("[data-subtitle]")?.textContent?.trim();
       const html = await buildViewer(template, this.board, project, { title: title && title !== "SiliconBench" ? title : `${project.name || "SiliconBench"} · SiliconBench`, subtitle: subtitle || `${project.name} · ${this.board.def.name}` });
       download(`${(project.name || "project").replace(/[^\w.-]+/g, "_").slice(0, 60)}.html`, html, "text/html");
-    } catch (e) { this.toast(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { this.toast(diagnostic(e)); }
   }
 
   /** The project with the current docs, tests and circuit, ready to save as a .sbproj file. */

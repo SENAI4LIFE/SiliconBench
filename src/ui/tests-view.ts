@@ -1,4 +1,5 @@
-import { validateTests, type TestScenario, type TestSuite } from "../core/tests.ts";
+import { diagnostic } from "./diagnostics.ts";
+import { scenarioComplete, validateTests, type TestScenario, type TestSuite } from "../core/tests.ts";
 import { $, download, esc } from "./dom.ts";
 import { t } from "./i18n.ts";
 import { icon } from "./icons.ts";
@@ -51,7 +52,7 @@ export class TestsView {
       if (!f) return;
       if (this.runner) { this.runner.cancel(); return; }
       try { this.suites = validateTests(JSON.parse(await f.text()), this.bench.board.def); this.render(); }
-      catch (err) { const el = $(r, "[data-err]"); el.hidden = false; el.textContent = err instanceof Error ? err.message : String(err); }
+      catch (err) { const el = $(r, "[data-err]"); el.hidden = false; el.textContent = diagnostic(err); }
     };
   }
 
@@ -74,10 +75,12 @@ export class TestsView {
         const res = $(box, "[data-res]");
         res.textContent = t("Running");
         let ok = 0, n = 0;
+        const checks: { pass: boolean; text: string }[][] = [];
         const mark = (k: number, results: { pass: boolean; text: string }[] | null) => {
           const li = box.querySelector<HTMLElement>(`[data-item="${k}"]`);
           if (!li || !results) return;
-          const pass = results.every((x) => x.pass);
+          checks.push(results);
+          const pass = results.length > 0 && results.every((x) => x.pass);
           n++; if (pass) ok++;
           li.querySelector("[data-got]")!.textContent = results.map((x) => x.text).join("  ");
           li.querySelector("[data-mark]")!.textContent = pass ? "✓" : "✗";
@@ -90,12 +93,13 @@ export class TestsView {
         try {
           if (sc.checks) await this.runner.runReplay(suite, sc, this.realTime, mark);
           else await this.runner.runSteps(sc.steps ?? [], mark, true, this.realTime);
-          res.textContent = t("{ok} of {n} checks passed", { ok, n });
-          res.className = `sb-scn-res ${ok === n ? "sb-pass" : "sb-fail"}`;
-          passed += ok; total += n; completed++; if (ok !== n) unsuccessful++;
+          const complete = scenarioComplete(sc, checks);
+          res.textContent = complete ? t("{ok} of {n} checks passed", { ok, n }) : t("Scenario has no complete checks.");
+          res.className = `sb-scn-res ${complete && ok === n ? "sb-pass" : "sb-fail"}`;
+          passed += ok; total += n; completed++; if (!complete || ok !== n) unsuccessful++;
         } catch (e) {
           unsuccessful++;
-          res.textContent = e instanceof Cancelled ? t("Stopped") : e instanceof Error ? e.message : String(e);
+          res.textContent = e instanceof Cancelled ? t("Stopped") : diagnostic(e);
           res.className = "sb-scn-res sb-fail";
           if (e instanceof Cancelled) break;
         }

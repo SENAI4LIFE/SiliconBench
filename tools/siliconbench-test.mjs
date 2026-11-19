@@ -1,6 +1,7 @@
 import { readFile, mkdir, writeFile, realpath, stat, readlink } from "node:fs/promises";
 import { basename, dirname, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
+import { scenarioComplete } from "../src/core/tests.ts";
 import { normalizeProject } from "../src/core/project.ts";
 import { validateBoard } from "../src/core/board.ts";
 import { runTests } from "../src/engine/headless.ts";
@@ -32,6 +33,12 @@ async function distinctReports(outputs, inputs) {
   const same = (a, b) => a.name === b.name || (a.file !== null && a.file === b.file);
   return reports.every((report, i) => ![...reports.slice(0, i), ...protectedFiles].some(input => same(report, input)));
 }
+function boardFile(root, id) {
+  if (typeof id !== "string" || !/^[a-z0-9][a-z0-9_-]*$/i.test(id)) throw new Error(t("Board must be inside the board directory."));
+  const path = resolve(root, id, "board.json");
+  if (!path.startsWith(resolve(root) + sep)) throw new Error(t("Board must be inside the board directory."));
+  return path;
+}
 const elapsed = start => ((performance.now() - start) / 1000).toFixed(6);
 
 export async function main(args, { cwd = process.cwd(), log = console.log, error = console.error, lang = process.env.LANG } = {}) {
@@ -62,9 +69,8 @@ async function execute(args, cwd, log, logError) {
     const outputPaths = [options.junit, options.json].filter(Boolean).map(p => resolve(p));
     if (!await distinctReports(outputPaths, inputs)) { reportsAllowed = false; throw new Error(t("Report paths must be distinct from each other and the input files.")); }
     const project = normalizeProject(await load(options.project, "Cannot read project JSON."));
-    const root = resolve(options.boardDir), boardPath = resolve(root, project.board, "board.json");
+    const boardPath = boardFile(options.boardDir, project.board);
     inputs.add(boardPath);
-    if (!boardPath.startsWith(root + sep)) throw new Error(t("Board must be inside the board directory."));
     if (!await distinctReports(outputPaths, inputs)) { reportsAllowed = false; throw new Error(t("Report paths must be distinct from each other and the input files.")); }
     const board = await load(boardPath, "Cannot read board JSON.");
     if (board.id !== project.board || validateBoard(board).length) throw new Error(t("Invalid board definition."));
@@ -73,9 +79,7 @@ async function execute(args, cwd, log, logError) {
       const scenarioStart = performance.now();
       try {
         const [result] = runTests(board, project, [{ ...suite, scenarios: [scenario] }]);
-        const expected = scenario.checks ? scenario.checks.length : scenario.steps.filter(s => s.expect?.length).length;
-        const complete = expected > 0 && result.total === expected && result.checks.every(c => c.results.length > 0) &&
-          !(scenario.checks ?? scenario.steps).some(c => c.expect?.some(x => "leds" in x && !x.indices.length));
+        const complete = scenarioComplete(scenario, result.checks.map(c => c.results));
         const status = !complete ? "incomplete" : result.passed === result.total ? "passed" : "failed";
         report.scenarios.push({ ...result, status, time: elapsed(scenarioStart) });
       } catch (error) {
@@ -99,7 +103,7 @@ async function execute(args, cwd, log, logError) {
     if (options.project) {
       try {
         const project = JSON.parse(await readFile(options.project, "utf8"));
-        if (typeof project.board === "string") inputs.add(resolve(options.boardDir, project.board, "board.json"));
+        if (typeof project.board === "string") inputs.add(boardFile(options.boardDir, project.board));
       } catch { /* Malformed input still has its own protected identity. */ }
     }
     reportsAllowed &&= await distinctReports(outputs, inputs);

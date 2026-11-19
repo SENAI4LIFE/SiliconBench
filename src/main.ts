@@ -1,3 +1,4 @@
+import { diagnostic } from "./ui/diagnostics.ts";
 import { validateGltfAllocations } from "./importers/gltf-limits.ts";
 import "./ui/viewer-export.ts";
 import "./ui/styles.css";
@@ -115,7 +116,7 @@ async function start() {
     boards.set(id, b);
     return b;
   };
-  const error = (m: string) => { m = t(m); const el = welcome.querySelector<HTMLElement>("[data-error]"); if (el) { el.hidden = false; el.textContent = m; } else alert(m); };
+  const error = (m: string) => { m = diagnostic(m); const el = welcome.querySelector<HTMLElement>("[data-error]"); if (el) { el.hidden = false; el.textContent = m; } else alert(m); };
   const open = async (project: ProjectPackage) => {
     welcome.querySelector<HTMLElement>("[data-error]")?.setAttribute("hidden", "");
     const status = welcome.querySelector<HTMLElement>("[data-loading]");
@@ -137,7 +138,7 @@ async function start() {
     } catch (e) {
       boot.hidden = true;
       welcome.hidden = false;
-      error(`${t("Could not load the project:")}\n${e instanceof Error ? e.message : String(e)}`);
+      error(`${t("Could not load the project:")}\n${diagnostic(e)}`);
     } finally { if (status) status.hidden = true; }
   };
 
@@ -168,13 +169,13 @@ async function start() {
       const v = list.find((f) => /\.v$/i.test(f.name)), c = list.find((f) => /\.(qsf|xdc|pcf)$/i.test(f.name));
       if (!v || !c) { error(t("Choose the netlist and its constraints file together.")); return; }
       await open({ format: PROJECT_FORMAT, formatVersion: PROJECT_FORMAT_VERSION, name: v.name.replace(/\.v$/i, ""), board: $<HTMLSelectElement>(welcome, "[data-board]").value, clockHz: Number($<HTMLInputElement>(welcome, "[data-hz]").value) || 1000, top: $<HTMLInputElement>(welcome, "[data-top-entity]").value.trim() || undefined, netlist: await readText(v), constraints: { name: c.name, text: await readText(c) } });
-    } catch (e) { error(`${t("Could not load the project:")}\n${e instanceof Error ? e.message : String(e)}`); }
+    } catch (e) { error(`${t("Could not load the project:")}\n${diagnostic(e)}`); }
   };
   const example = welcome.querySelector<HTMLElement>("[data-example]");
   if (example) example.onclick = async () => {
     try { const r = await fetch(`${import.meta.env.BASE_URL}examples/counter/counter.json`); if (!r.ok) throw new Error(String(r.status)); await open(normalizeProject(await r.json())); }
     catch (e) { error(`${t("Could not load the project:")}
-${e instanceof Error ? e.message : String(e)}`); }
+${diagnostic(e)}`); }
   };
   const drop = $(welcome, "[data-drop]");
   $<HTMLInputElement>(welcome, "[data-file]").onchange = (e) => void files([...((e.target as HTMLInputElement).files ?? [])]);
@@ -211,7 +212,7 @@ function buildImport(el: HTMLElement, addBoard: (b: BoardPackage) => void) {
   el.innerHTML = `<div class="sb-doc"><h2>${t("Import")}</h2>
     <label class="sb-drop" tabindex="0">${icon("import")}<b>${t("Choose a file to import")}</b><span>${importers.filter((i) => i.status === "ready").flatMap((i) => i.extensions).join(" · ")}</span><input type="file" class="sb-visually-hidden" data-import-file></label>
     <div data-import-result></div>
-    <h3>${t("Importers")}</h3><table class="sb-table sb-importers"><thead><tr><th>${t("Format")}</th><th>${t("Type")}</th><th>${t("Status")}</th></tr></thead><tbody>${importers.map((i) => `<tr><td>${esc(i.label)}<br><span class="sb-note">${esc(i.notes ?? "")}</span></td><td><code>${esc(i.extensions.join(" "))}</code></td><td><span class="sb-tag${i.status === "ready" ? " sb-used" : ""}">${t(i.status)}</span></td></tr>`).join("")}</tbody></table></div>`;
+    <h3>${t("Importers")}</h3><table class="sb-table sb-importers"><thead><tr><th>${t("Format")}</th><th>${t("Type")}</th><th>${t("Status")}</th></tr></thead><tbody>${importers.map((i) => `<tr><td>${esc(t(i.label))}<br><span class="sb-note">${esc(t(i.notes ?? ""))}</span></td><td><code>${esc(i.extensions.join(" "))}</code></td><td><span class="sb-tag${i.status === "ready" ? " sb-used" : ""}">${t(i.status)}</span></td></tr>`).join("")}</tbody></table></div>`;
   const out = $(el, "[data-import-result]");
   $<HTMLInputElement>(el, "[data-import-file]").onchange = async (e) => {
     const f = (e.target as HTMLInputElement).files?.[0];
@@ -257,7 +258,7 @@ function buildImport(el: HTMLElement, addBoard: (b: BoardPackage) => void) {
       } else if (r.kind === "netlist") {
         out.innerHTML = `<div class="sb-panel"><h3>${icon("chip")}${esc(f.name)}</h3><p>${r.text.split("\n").length} lines. ${t("Choose the netlist and its constraints file together.")}</p></div>`;
       }
-    } catch (err) { out.innerHTML = `<div class="sb-error">${esc(err instanceof Error ? err.message : String(err))}</div>`; }
+    } catch (err) { out.innerHTML = `<div class="sb-error">${esc(diagnostic(err))}</div>`; }
   };
 }
 
@@ -268,7 +269,7 @@ function buildHelp(el: HTMLElement) {
     <p>${t("The tool reads the VHDL files, language version and top entity from the .qsf, synthesises with GHDL and writes a project package. With <code>--html</code> it also writes a single page that opens with the project loaded.")}</p>
     <h3>${t("2. Clock")}</h3><p>${t("A browser runs a few million cycles per second, well below a 50 MHz board clock. Synthesise with reduced timing generics and pass the same value to <code>--clock-hz</code>, so times on screen match the real board.")}</p>
     <h3>${t("Keyboard")}</h3><ul><li><kbd>Space</kbd> ${t("Run or pause")}</li><li>${t("Board definitions bind keys to inputs (C5G: <kbd>0</kbd>–<kbd>9</kbd> switches, <kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd> <kbd>R</kbd> buttons).")}</li></ul>
-    <h3>${t("Limits")}</h3><ul><li>${t("Synchronous logic with one rising-edge clock.")}</li><li>${t("Simulated peripherals: switches, buttons, LEDs and 7-segment displays. Video, audio, memories and expansion headers are drawn but not simulated.")}</li><li>${t("X and Z values from synthesis remain undefined.")}</li></ul></div>`;
+    <h3>${t("Limits")}</h3><ul><li>${t("Synchronous logic with one rising-edge clock.")}</li><li>${t("Simulated peripherals: switches, buttons, LEDs and 7-segment displays. Video, audio, memories and expansion headers are drawn but not simulated.")}</li><li>${t("Sized X literals are converted to zero; Z literals are rejected.")}</li></ul></div>`;
 }
 
 void start();

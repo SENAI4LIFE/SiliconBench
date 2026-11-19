@@ -93,7 +93,7 @@ export class LogicAnalyser {
     if (this.capture.frozen || !this.active) return;
     if (reset || first) { this.capture.reset(frame.cycles, frame.ports); this.range = null; }
     this.capture.ingest(frame.cycles, frame.trace ?? {}, frame.ports);
-    if (this.capture.fired !== null) {
+    if (this.capture.fired !== null && this.capture.trigger) {
       this.range = this.triggerRange();
       this.status("Trigger fired"); this.freezeButton();
     } else if (this.capture.overrun) this.status("Trace buffer filled; uncertain earlier samples were discarded.");
@@ -181,7 +181,7 @@ export class LogicAnalyser {
         this.capture.arm(trigger, this.windowS * this.hz); this.clear(); this.freezeButton();
       } catch { this.status("Enter a decimal, 0x hexadecimal or 0b binary value that fits the port width."); }
     });
-    click("disarm", () => { this.capture.trigger = null; this.status("Trigger disarmed"); });
+    click("disarm", () => { this.capture.trigger = null; this.capture.fired = null; this.range = null; this.status("Trigger disarmed"); });
     click("in", () => this.zoom(0.5)); click("out", () => this.zoom(2));
     click("left", () => this.pan(-0.25)); click("right", () => this.pan(0.25));
     click("fit", () => {

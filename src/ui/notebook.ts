@@ -1,3 +1,4 @@
+import { diagnostic } from "./diagnostics.ts";
 import { bindMomentary } from "./interaction.ts";
 import { fingerprint, readCache } from "./identity.ts";
 import { renderMarkdown, validateDocs, type DocBlock, type DocPage, type ScenarioStep } from "../core/docs.ts";
@@ -7,15 +8,15 @@ import { icon } from "./icons.ts";
 import type { Workbench } from "./workbench.ts";
 import { runnerBusy, TestRunner } from "./test-runner.ts";
 
-const TEMPLATES: Record<string, DocBlock> = {
-  markdown: { type: "markdown", text: "## Title\n\nText with **bold**, `code` and a [link](https://example.com)." },
-  note: { type: "note", tone: "info", text: "Remember to set the switches before running." },
-  signals: { type: "signals", title: "Live signals", items: [{ label: "Port", port: "ledr", format: "bin" }] },
-  controls: { type: "controls", title: "Controls", items: [{ label: "SW0", input: "sw", index: 0, action: "toggle" }, { label: "KEY0", input: "key", index: 0, action: "press" }] },
-  scenario: { type: "scenario", title: "Scenario", steps: [{ label: "Set SW0", set: [["sw", 0, 1]], run: 1000, expect: [{ port: "ledr", value: "0b1" }] }] },
-  image: { type: "image", src: "data:image/svg+xml;base64,", alt: "Describe the image" },
-  pdf: { type: "pdf", src: "https://example.com/document.pdf", title: "Document", height: 640 }
-};
+const templates = (): Record<string, DocBlock> => ({
+  markdown: { type: "markdown", text: t("## Title\n\nText with **bold**, `code` and a [link](https://example.com).") },
+  note: { type: "note", tone: "info", text: t("Remember to set the switches before running.") },
+  signals: { type: "signals", title: t("Live signals"), items: [{ label: t("Port"), port: "ledr", format: "bin" }] },
+  controls: { type: "controls", title: t("Controls"), items: [{ label: "SW0", input: "sw", index: 0, action: "toggle" }, { label: "KEY0", input: "key", index: 0, action: "press" }] },
+  scenario: { type: "scenario", title: t("Scenario"), steps: [{ label: t("Set SW0"), set: [["sw", 0, 1]], run: 1000, expect: [{ port: "ledr", value: "0b1" }] }] },
+  image: { type: "image", src: "data:image/svg+xml;base64,", alt: t("Describe the image") },
+  pdf: { type: "pdf", src: "https://example.com/document.pdf", title: t("Document"), height: 640 }
+});
 
 export class Notebook {
   readonly root: HTMLElement;
@@ -32,7 +33,7 @@ export class Notebook {
   private runner: TestRunner | null = null;
 
   private template(kind: string): DocBlock {
-    const b = structuredClone(TEMPLATES[kind]), bench = this.bench();
+    const b = structuredClone(templates()[kind]), bench = this.bench();
     if (!bench) return b;
     const inputs = bench.board.def.inputs, toggle = inputs.find((i) => i.mode === "toggle"), button = inputs.find((i) => i.mode === "momentary");
     const port = bench.info?.ports.find((p) => p.dir === "output")?.name;
@@ -41,7 +42,7 @@ export class Notebook {
     if (b.type === "controls") b.items = [...(toggle ? [{ label: name(toggle), input: toggle.id, index: 0, action: "toggle" as const }] : []), ...(button ? [{ label: name(button), input: button.id, index: 0, action: "press" as const }] : [])];
     if (b.type === "scenario") {
       const first = toggle ?? button;
-      b.steps = [{ label: first ? name(first) : "Run", ...(toggle ? { set: [[toggle.id, 0, 1]] } : button ? { press: [button.id, 0] } : {}), run: 1000, ...(port ? { expect: [{ port, value: "0b0" }] } : {}) }];
+      b.steps = [{ label: first ? name(first) : t("Run"), ...(toggle ? { set: [[toggle.id, 0, 1]] } : button ? { press: [button.id, 0] } : {}), run: 1000, ...(port ? { expect: [{ port, value: "0b0" }] } : {}) }];
     }
     return b;
   }
@@ -93,7 +94,7 @@ export class Notebook {
     this.root.querySelectorAll<HTMLElement>("[data-page]").forEach((b) => { b.onclick = () => { this.current = Number(b.dataset.page); this.render(); }; });
     $(this.root, "[data-act=new]").onclick = () => {
       const n = this.pages.length + 1;
-      this.pages.push({ id: `page-${Date.now().toString(36)}`, title: `${t("Page")} ${n}`, blocks: [structuredClone(TEMPLATES.markdown)] });
+      this.pages.push({ id: `page-${Date.now().toString(36)}`, title: `${t("Page")} ${n}`, blocks: [this.template("markdown")] });
       this.current = this.pages.length - 1; this.editing = true; this.save(); this.render();
     };
     $(this.root, "[data-act=edit]").onclick = () => { this.editing = !this.editing; this.render(); };
@@ -120,12 +121,12 @@ export class Notebook {
     else page.blocks.forEach((b) => body.appendChild(this.block(b)));
   }
 
-  private error(e: unknown) { const el = $(this.root, "[data-nb-error]"); el.hidden = false; el.textContent = e instanceof Error ? e.message : String(e); }
+  private error(e: unknown) { const el = $(this.root, "[data-nb-error]"); el.hidden = false; el.textContent = diagnostic(e); }
 
   private renderEditor(body: HTMLElement, page: DocPage) {
     body.innerHTML = `<div class="sb-nb-editor">
       <div class="sb-nb-edit-head"><label class="sb-field">${t("Title")}<input class="sb-input" data-ed="title" value="${esc(page.title)}"></label>
-        <label class="sb-field">${t("Add block")}<select class="sb-select" data-ed="add"><option value="">…</option>${Object.keys(TEMPLATES).map((k) => `<option value="${k}">${k}</option>`).join("")}</select></label>
+        <label class="sb-field">${t("Add block")}<select class="sb-select" data-ed="add"><option value="">…</option>${Object.keys(templates()).map((k) => `<option value="${k}">${k}</option>`).join("")}</select></label>
         <button class="sb-btn sb-ghost" data-ed="delete">${icon("trash")}<span>${t("Delete page")}</span></button>
         <button class="sb-btn sb-ghost" data-ed="revert">${icon("restart")}<span>${t("Restore original")}</span></button></div>
       <textarea class="sb-nb-json" spellcheck="false" aria-label="${t("Blocks (JSON)")}">${esc(JSON.stringify(page.blocks, null, 2))}</textarea>
