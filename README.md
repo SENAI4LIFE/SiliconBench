@@ -1,6 +1,6 @@
 # SiliconBench
 
-Simulator of synthesised FPGA designs on virtual boards, run cycle by cycle in the browser. It has interactive 2D and 3D board views, a logic analyser, component cards with datasheet links, and the board wiring. Board definitions are versioned JSON packages, and the simulation engine runs in a Web Worker. It ships as a static site for GitHub Pages or as one self-contained HTML file with a board and a project preloaded.
+Simulator of synthesised FPGA designs on virtual development boards, run cycle by cycle in the browser or as a desktop app. A circuit bench around the board adds breadboards, perfboards with soldering, components and microcontroller boards. The workbench includes a logic analyser with VCD, instruments, automated tests and project documentation, and exports one self-contained HTML viewer of any project.
 
 ![Node.js 22.18+](https://img.shields.io/badge/Node.js-22.18%2B-339933?logo=node.js)
 ![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white)
@@ -8,18 +8,26 @@ Simulator of synthesised FPGA designs on virtual boards, run cycle by cycle in t
 ![three.js](https://img.shields.io/badge/3D-three.js-000000?logo=threedotjs)
 ![Web Worker](https://img.shields.io/badge/Engine-Web%20Worker-0A66C2)
 ![GHDL](https://img.shields.io/badge/Synthesis-GHDL%20%C2%B7%20Yosys-6E4C9E)
+![avr8js](https://img.shields.io/badge/AVR-avr8js-00979D?logo=arduino&logoColor=white)
+![Tauri](https://img.shields.io/badge/Desktop-Tauri%202-24C8DB?logo=tauri&logoColor=white)
 ![KiCad](https://img.shields.io/badge/Import-KiCad%20%C2%B7%20glTF-314CB0?logo=kicad&logoColor=white)
-![PWA](https://img.shields.io/badge/PWA-Installable-5A0FC8?logo=pwa)
 ![Mobile](https://img.shields.io/badge/Desktop%20%C2%B7%20Tablet%20%C2%B7%20Phone-Responsive-2EA44F)
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/readme-assets/screenshots/workbench-dark.png">
-    <img src="docs/readme-assets/screenshots/workbench-light.png" width="800" alt="SiliconBench workbench with the counter example on the Cyclone V GX Starter Kit: the top of the board on the left with switches SW0, SW2, SW4, SW6 and SW7 up, red LEDs mirroring them, green LEDs and the four 7-segment displays showing 01AC; on the right, the project card and the top-level ports with their live binary values.">
+    <img src="docs/readme-assets/screenshots/workbench-light.png" width="800" alt="SiliconBench workbench with the counter example on the Cyclone V GX Starter Kit: the top of the board with its switches, LEDs and 7-segment displays, next to the project card and the live top-level ports.">
   </picture>
 </p>
 <p align="center">
-  <img src="docs/readme-assets/screenshots/3d-analyser.png" width="800" alt="3D view of the same board under its acrylic cover, with the USB and power cables plugged in, next to the logic analyser showing the transitions of sw, key, ledr, ledg and hex0 to hex3 over five seconds.">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme-assets/screenshots/circuit-dark.png">
+    <img src="docs/readme-assets/screenshots/circuit.png" width="800" alt="Circuit view: an Arduino UNO drawn from its official PCB files wired to a resistor and a lit green LED on a half breadboard, a push button, and a perfboard with one good and one cold solder joint; the board library on the left.">
+  </picture>
+</p>
+<p align="center">
+  <img src="docs/readme-assets/screenshots/3d-analyser.png" width="396" alt="3D view of the board under its acrylic cover with the USB and power cables plugged in, next to the logic analyser.">
+  <img src="docs/readme-assets/screenshots/library.png" width="396" alt="Library tab with board cards showing each board, its processor, licence and links to the schematic and design files.">
 </p>
 
 ## Quick start
@@ -58,9 +66,9 @@ Start the development server:
 npm run dev
 ```
 
-It opens at **`http://localhost:5173`**. Click **Open the counter example** to load a design right away, or drop a project package, or drop a netlist (`.v`) together with its constraints (`.qsf`, `.xdc` or `.pcf`).
+It opens at **`http://localhost:5173`**. Click **Open the counter example** to load a design, drop a project (`.sbproj` or `.json`), or drop a netlist (`.v`) together with its constraints (`.qsf`, `.xdc` or `.pcf`).
 
-Build the static site (`dist/`, ready for GitHub Pages) and the single-file page (`dist-single/siliconbench.html`):
+Build the static site (`dist/`, ready for GitHub Pages, with the HTML viewer template) and the single-file page (`dist-single/siliconbench.html`):
 
 ```bash
 npm run build
@@ -75,62 +83,222 @@ npm run build:single
 | I need to… | Go to |
 |---|---|
 | run it locally | [Quick start](#quick-start) |
+| install the desktop app | [Desktop app](#desktop-app) |
 | package my VHDL project | [Project packages](#project-packages) |
-| ship one HTML file with my project inside | [Single-file build](#single-file-build) |
-| run automated tests on a design | [Automated tests](#automated-tests) |
+| wire my design to LEDs, buttons, an Arduino or a breadboard | [Circuit builder](#circuit-builder) |
+| see which boards exist and what each one simulates | [Boards and parts](#boards-and-parts) |
+| record, compare or export waveforms | [Logic analyser](#logic-analyser) |
+| test a design automatically, also in CI | [Automated tests](#automated-tests) |
 | write documentation for a project | [Project documentation](#project-documentation) |
+| share a project as one HTML file | [HTML viewer and single file](#html-viewer-and-single-file) and [Single-file build](#single-file-build) |
 | add a new board | [Board format](#board-format) |
 | import a KiCad PCB or a 3D model | [Importers](#importers) |
-| understand how the simulation works | [Architecture](#architecture) |
-| check a netlist against a GHDL waveform | [Tests and CI](#tests-and-ci) |
+| drive SiliconBench from an AI client | [MCP server](#mcp-server) |
+| know what the simulation does not model | [Model limits](#model-limits) |
+| fix a problem | [Troubleshooting](#troubleshooting) |
 
 ## Contents
 
 - [Quick start](#quick-start)
 - [Overview](#overview)
-- [Architecture](#architecture)
-- [Board format](#board-format)
-- [Project packages](#project-packages)
+- [Boards and parts](#boards-and-parts)
 - [Circuit builder](#circuit-builder)
+- [Logic analyser](#logic-analyser)
 - [Automated tests](#automated-tests)
 - [Project documentation](#project-documentation)
-- [Desktop app](#desktop-app)
+- [Project packages](#project-packages)
+- [HTML viewer and single file](#html-viewer-and-single-file)
 - [Single-file build](#single-file-build)
+- [Desktop app](#desktop-app)
+- [Board format](#board-format)
 - [Importers](#importers)
 - [MCP server](#mcp-server)
+- [Architecture](#architecture)
+- [Model limits](#model-limits)
 - [Tests and CI](#tests-and-ci)
+- [Licences and attribution](#licences-and-attribution)
 - [Folder structure](#folder-structure)
+- [Troubleshooting](#troubleshooting)
 
 ## Overview
 
-- **Simulation.** The synthesised Verilog netlist of the design runs cycle by cycle. Each top-level port is tied to a switch, button, LED or 7-segment display of the board through the pin constraints, exactly as the vendor tools tie them.
-- **Workbench.** Panes dock side by side or stacked (1, 2, 3 or 4) and open at equal sizes. A double-click on a divider makes the split equal again. There are eleven views: top, bottom, 3D, wiring, circuit, components, electronics, logic analyser, layers, tests and docs. On phones it switches to one pane with a view bar and a bottom toolbar.
-- **Inspection.** The magnifier identifies each part. Its card shows a small 3D model, the connections to the FPGA, the pins used by the project and the official datasheet link. Nets can show their live logic level on the board.
-- **Logic analyser.** Open **Logic analyser** in the view bar. Export the retained ports as IEEE 1364 VCD for GTKWave; the timescale follows the project clock (non-integral periods round to the nearest femtosecond). Import a local VCD, including GHDL output, to overlay dashed reference waves. Signals match by unique name and width, ignoring hierarchy and case when necessary; use each row's reference selector to resolve other names. Red regions and per-signal mismatch markers compare every transition in the visible overlap, with X/Z treated as distinct values. Files stay on the device (20 MB maximum).
-- **Analyser capture and navigation.** Expand **Cursors**, select cursor A or B and click a waveform, or enter its time in seconds; the table shows every port and reference value at both cursors, with signed Δt above. Expand **Trigger**, choose a port and rising/falling edge (one-bit ports) or an equals value (decimal, `0x` or `0b`), select the pre-trigger fraction and arm it. Capture freezes at the first detected cycle; the fraction positions the trigger in the selected window and retains the available preceding history. Time after the trigger is uncaptured and left blank. Resume starts a fresh capture. Wheel zooms around the pointer, Shift+wheel and dragging pan, and two-finger pinch zooms and pans; vertical drags scroll the signal list. Compact **VCD files**, **Navigation** and **Cursors** groups expand when needed; controls share one bounded scroll region that reserves waveform space. Navigation buttons provide the same controls on phones; focus the waveform for arrows to pan, +/− to zoom, Shift+arrows to move the selected cursor and Home to fit. Capture retains up to 8192 transitions per port; saturated engine frames discard uncertain earlier history and show a notice. Missing history and out-of-range cursor values stay blank. VCD and references use absolute simulated time from cycle zero.
-- **3D.** The board is textured from its own artwork, with component blocks, standoffs, an optional acrylic cover with screws over the LEDs and displays, and cables that are plugged in only while the board is powered.
-- **Interface.** It is English-first, with Portuguese available. It has light and dark themes, keyboard and touch input, and export to PNG, SVG, CSV and JSON. Capture mode records video of a view.
+| Area | What it does |
+|---|---|
+| **Simulation** | The synthesised Verilog netlist runs cycle by cycle. Each top-level port is tied to a switch, button, LED or 7-segment display of the board through the pin constraints, as the vendor tools tie them. |
+| **Workbench** | Panes dock side by side or stacked (1 to 4) at equal sizes. Eleven views: top, bottom, 3D, wiring, circuit, components, electronics, logic analyser, layers, tests and docs. Phones get one pane with a view bar. |
+| **Inspection** | The magnifier identifies each part; its card shows a 3D model, the connections to the FPGA, the pins used by the project and the datasheet link. Nets can show their live logic level on the board. |
+| **3D** | The board is textured from its own artwork, with component blocks, standoffs, an optional acrylic cover with screws, and cables plugged in only while the board is powered. |
+| **Library** | A card per board with its full pinout, processor, licence and links to the schematic, datasheet and design files, plus example code from the official vendor repositories. |
+| **Interface** | English first, Portuguese available, light and dark themes, keyboard and touch input. Export to PNG, SVG, CSV, JSON and the HTML viewer; capture mode records video of a view. |
 
-## Architecture
+| Top-bar tab | Content |
+|---|---|
+| **Simulator** | The workbench with the open project |
+| **Library** | Boards and open-source templates |
+| **Import** | KiCad PCB and glTF importers |
+| **Help** | Keyboard shortcuts and how to package a project |
 
+## Boards and parts
+
+| Board | Pin data | What is simulated |
+|---|---|---|
+| Cyclone V GX Starter Kit (C5G) | Terasic manual pin tables | The FPGA design, with every switch, button, LED and display, and its GPIO 2×20 header in the circuit |
+| Arduino UNO R3, Nano, Mega 2560 Rev3 | Arduino CAD files (copper, pads and every part) | UNO and Nano run compiled `.hex` sketches in avr8js; the Mega is pinout and wiring only |
+| Raspberry Pi Pico | Official pinout PDF and design archive | Pinout and wiring |
+| STM32F103C8T6 Blue Pill | STM32-base reference (community clone) | Pinout and wiring |
+| iCEBreaker (v1.0e layout) | Official KiCad PCB and `icebreaker.pcf` | Pinout and wiring; the iCE40 is not simulated in the circuit |
+| ESP32-DevKitC V4 | Espressif user guide | Serial output through the local Espressif QEMU bridge; GPIO is not emulated |
+| ESP32-S3-DevKitC-1, ESP32-C3-DevKitM-1, ESP32-C6-DevKitC-1, ESP32-DevKitM-1, ESP32-S2-Saola-1 | Espressif user guides and schematics | Pinout and wiring |
+
+| Prototyping and parts | Behaviour |
+|---|---|
+| Breadboards (830 and 400 points) | Columns a–e and f–j joined, rails along each edge |
+| Perfboard and stripboard | Pads or copper strips; a part connects only once its hole is soldered |
+| LED, resistor, push button, slide switch, 7-segment display | Digital levels; LEDs and segments light when driven, with missing-resistor warnings |
+
+## Circuit builder
+
+The **Circuit** view is a bench around the simulated design. Pick a part in its library and click the canvas, or drag it in.
+
+| Action | How |
+|---|---|
+| Move, rotate, delete, undo | Drag; `R`; `Delete`; `Ctrl+Z` |
+| Wire | Wire tool (`W`), click two pins |
+| Solder | Solder tool (`S`), hold on a perfboard hole |
+| Probe | Probe tool (`P`), click a pin or wire |
+| Serial plotter | **Serial plotter** button in the circuit toolbar |
+| Zoom and pan | Wheel or pinch; drag the background |
+
+- **Live logic.** FPGA output ports drive the GPIO header, input ports read it through the constraints, and Arduino pins drive and read the same nets. Hovering a pin shows its net and level. The status line warns about shorts, joined 3.3 V and 5 V rails, LEDs or segments without a current-limiting resistor and holes still to solder.
+- **Probe.** Shows the net's logic level, its nominal voltage from the supply domains and its drivers, or **not modelled** when the digital model cannot tell.
+- **Serial plotter.** Reads complete serial lines such as `temperature:23.5, target:25` or tab-separated values, and plots up to eight series with autoscale and pause.
+- **Arduino.** Select an UNO or Nano and load a compiled `.hex` (Arduino IDE: *Sketch → Export Compiled Binary*, or `arduino-cli compile -e`). The ATmega328P runs in [avr8js](https://github.com/wokwi/avr8js) (MIT) in a worker, with timers, ADC, EEPROM, UART and RESET; the serial monitor shows its output and slowdown is displayed when it falls behind 16 MHz.
+- **Soldering.** Choose the alloy (Sn63/Pb37, Sn60/Pb40, SAC305) and the iron temperature. A first-order thermal model heats the pad toward the tip; the board shows a thermal-camera heat map, the solder melting and wetting, and a live readout. Releasing before wetting leaves a cold joint that does not conduct; staying molten too long bridges to a neighbouring joint. The **Model** note states that these thresholds are a teaching heuristic.
+- **ESP32 bridge.** Espressif QEMU (GPL-2.0) runs on your computer as a separate program. Install it with ESP-IDF (`python $IDF_PATH/tools/idf_tools.py install qemu-xtensa`), start `node tools/esp32-bridge.mjs`, paste the printed `ws://127.0.0.1:8765/?token=…` address into the ESP32 part and choose a merged flash image (`esptool.py --chip esp32 merge_bin --fill-flash-size 4MB -o flash_image.bin @flash_args`). The serial output appears in the part's monitor.
+
+Circuits are saved with the project and in the browser. Circuits saved before the boards got their PCB footprints migrate and keep their breadboard and perfboard contacts.
+
+## Logic analyser
+
+Open **Logic analyser** in the view bar. Ports are sampled every clock cycle while the view is open.
+
+| Group | Functions |
+|---|---|
+| **VCD files** | Export the recorded ports as IEEE 1364 VCD for GTKWave (timescale from the clock rate); import a reference VCD, for example from `ghdl --vcd`, to overlay it with per-signal mismatch markers |
+| **Trigger** | Rising or falling edge of a one-bit port, or a port equal to a value (decimal, `0x` or `0b`), with a pre-trigger fraction; capture freezes when it fires |
+| **Navigation** | Zoom, pan, fit and follow; wheel zooms, Shift+wheel or drag pans, two fingers pinch |
+| **Cursors** | Cursors A and B with Δt and every port and reference value at each cursor |
+
+Each port keeps up to 8192 transitions. Imported files stay on the device (20 MB maximum).
+
+## Automated tests
+
+A project can carry test suites in `tests`. They run from the **Tests** view, which can sit in a pane next to the board, in real time (at the toolbar speed) or fast. Every scenario powers the board off and on first, and any interaction with the board stops a run.
+
+- **Step scenarios** list `steps`, each of which can `set` inputs, `press` a button, `run` a number of cycles and `expect` values.
+- **Replay scenarios** take the suite `stimulus`, a timeline of `[ms, input, bit string]` pin levels such as a testbench drives, and replay it between `from` and `to`. They then compare `checks` at given times. Levels go through the board's active level, so a `0` on an active-low button presses it.
+- **Expectations** compare a `port` or `pin` value (number, `0b…` or `0x…`), a 7-segment `display` as text (`"012A"`, most significant digit first), or `leds` as a bit string for the listed indices.
+
+A check at time *t* reads the outputs after every clock cycle before *t* and before the stimulus at *t* is applied, as a testbench that samples and then drives would. Every scenario starts from power-on with the inputs at their board defaults. Failed or incomplete scenarios make the whole run unsuccessful. Suites can be exported and imported as `tests.json`; `package_project.py --tests` and `build-single.mjs --tests` add them to a package.
+
+**In CI**, the same engine runs from the command line and exits non-zero on any failed or incomplete scenario:
+
+```bash
+npm run test:project -- path/to/project.sbproj --junit reports/junit.xml --json reports/results.json
 ```
-src/core/       netlist compiler, constraint readers (.qsf, .xdc, .pcf), board and project formats, board scaffolder, loaders
-src/engine/     Engine (inputs, outputs, clock pacing, trace), runner, Web Worker host with main-thread fallback, headless test runner
-src/importers/  importer plugin interface and importers
-src/ui/         workbench, board views, 3D view, view cube, magnifier, cards, wiring, analyser, panes, i18n
-public/boards/  board packages, one folder per board, listed in index.json
-public/examples counter example (Verilog netlist, .qsf and project package)
-tools/          project packaging, single-file build, equivalence check, MCP server
-tests/          node --test suites
+
+The JUnit XML follows the schema used by GitHub and GitLab test reporters ([tools/siliconbench-junit.xsd](tools/siliconbench-junit.xsd)). A GitHub Actions job:
+
+```yaml
+name: Project tests
+on: [push, pull_request]
+jobs:
+  simulate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.18'
+          cache: npm
+      - run: npm ci
+      - run: npm run test:project -- public/examples/counter/counter.json --junit reports/junit.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: project-test-reports
+          path: reports/
 ```
 
-- **Netlist engine.** `core/netlist.ts` parses structural Verilog (GHDL or Yosys output, ANSI or not) and flattens the hierarchy. It orders combinational logic by bit ranges and generates JavaScript for the settle and clock-edge steps. Signals wider than 32 bits use BigInt. It rejects combinational loops between assignments, multiple clocks and falling-edge registers.
-- **Engine.** `engine/engine.ts` maps board pins to ports through the constraints, applies active levels and display enables, and enforces a minimum press time on momentary inputs. It paces cycles to the simulated clock rate and records port transitions for the logic analyser. `engine/host.ts` runs it in a Web Worker and falls back to the main thread when no worker can start.
-- **UI.** Board art is plain SVG, sanitised on load. The 3D view loads three.js on demand and lowers its resolution, shadow and texture sizes on low-end devices.
+## Project documentation
+
+A project can carry its own documentation pages in `docs`. They appear in the **Docs** view, so a page can sit next to the board while you test. Each page is a list of blocks:
+
+| Block | Content |
+|---|---|
+| `markdown` | Text with headings, lists, tables, code, bold, italics and `https` links; raw HTML is escaped |
+| `note` | Highlighted text, `tone` `info`, `warning` or `success` |
+| `image` | `src` as a `data:image` URL, an `https` URL or a relative path, with `alt` and `caption` |
+| `pdf` | A PDF document shown inline, from a `data:application/pdf` URL, an `https` URL or a relative path |
+| `signals` | Live readouts of ports (`bin`, `hex`, `dec`) or pins (`level`) |
+| `controls` | Buttons that toggle or press board inputs |
+| `scenario` | Steps that `set` inputs, `press` buttons, `run` cycles and `expect` values, each with a pass or fail mark |
+
+Pages are edited in the app: **Edit** opens the blocks as JSON with a live preview, **Add block** inserts a template and **Add PDF** turns a PDF on the device into a page. Edits are saved in the browser, and **Restore original** goes back to the project's pages. The pages move as `docs.json`, which `package_project.py --docs` and `build-single.mjs --docs` add to a package.
+
+## Project packages
+
+`tools/package_project.py` reads `VHDL_FILE`, `VHDL_INPUT_VERSION` and `TOP_LEVEL_ENTITY` from a Quartus `.qsf`, synthesises with `ghdl --synth --out=verilog` and writes a package. It needs Python 3 and GHDL (`--ghdl` or the `GHDL` variable):
+
+```bash
+python tools/package_project.py path/to/project.qsf -g CLK_HZ=1000 --clock-hz 1000 --board c5g
+```
+
+Projects for boards with other toolchains use the pin file itself, a Vivado `.xdc` or an icestorm `.pcf`, with the top entity and the sources given on the command line:
+
+```bash
+python tools/package_project.py path/to/pins.xdc --top top --source pkg.vhd --source top.vhd --board my-board
+```
+
+A browser runs a few million cycles per second, well below a 50 MHz board clock. Synthesise with reduced timing generics and pass the same rate to `--clock-hz`, so that times on screen match the real board.
+
+A package (`format: "siliconbench-project"`) carries `name`, `board`, `top`, `clockHz`, the netlist, the constraints file (`name` and `text`), and optional `details`, `roles`, `roleLabel`, `docs`, `tests` and `circuit`. **Save project** in the toolbar writes all of it, with your edits, to a `.sbproj` file that opens again from the start page. Packages from the earlier Simulador C5G tools are converted when they load.
+
+## HTML viewer and single file
+
+**Export → HTML viewer of the project (single file)** writes one self-contained HTML file with the open project, its board, docs (images and PDFs embedded), tests and circuit, including the edits made in the app. It opens offline in a modern browser and can itself export again, so a project page is updated by opening it, editing and exporting, with no rebuild. The web build and the desktop app ship the viewer template (`viewer.html`); a single-file page carries it within itself.
+
+## Single-file build
+
+```bash
+npm run build:single
+```
+
+```bash
+node tools/build-single.mjs --project path/to/siliconbench_project.json --out project.html --title "SiliconBench · Project"
+```
+
+The page embeds the board, the project and the app, all compressed, and opens from disk with no server. `--docs docs.json` and `--tests tests.json` add documentation and tests. `--extension snippet.html` adds HTML and scripts that run once the app is ready; they can use `window.siliconbench` and `window.SiliconBenchI18n.add(lang, strings)`. `--legacy-api` exposes the `window.simulador` API of older extensions and runs the engine on the main thread. `--template` writes the empty viewer template. `package_project.py --html out.html` runs the same build in one step.
+
+## Desktop app
+
+The desktop app wraps the same build in [Tauri](https://tauri.app) and runs offline. Building it needs Rust ([rustup.rs](https://rustup.rs)) and, on Windows, the Microsoft C++ build tools:
+
+```bash
+npm run desktop:build
+```
+
+| Platform | Output |
+|---|---|
+| Windows | `SiliconBench.exe` and the installer `SiliconBench_<version>_x64-setup.exe` in the repository root (also in `src-tauri/target/release/`) |
+| Ubuntu / Debian | `.deb` and AppImage, after `sudo apt install libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf` |
+| CI | The `Desktop builds` workflow (`.github/workflows/desktop.yml`) builds all three on a version tag or by hand |
+
+`npm run desktop:dev` opens the app on the Vite dev server. The window has a single native permission, opening validated `https` links in the system browser. **Save project** and the exports go to the Downloads folder.
 
 ## Board format
 
-A board package is a folder in `public/boards/<id>/` with `board.json` and its SVG art. `public/boards/index.json` lists the folders. A package can also travel as one JSON object, `{ "def": …, "front": "<svg…>", "back": "<svg…>" }`. That is what the importer downloads and what the single-file build embeds.
+A board package is a folder in `public/boards/<id>/` with `board.json` and its SVG art. `public/boards/index.json` lists the folders. A package can also travel as one JSON object, `{ "def": …, "front": "<svg…>", "back": "<svg…>" }`, which is what the importer downloads and what the single-file build embeds.
 
 `board.json` (`format: "siliconbench-board"`, `formatVersion: 1`, semver `version`):
 
@@ -157,149 +325,7 @@ The workbench drives the static SVG art through attributes:
 - `data-touch="<input>:<k>"` marks the clickable area of each input.
 - The classes `layer-main`, `layer-passive` and `layer-silk` are toggled from the layers view.
 
-`npm test` validates every board in the index. It checks the schema, unique pins, that components fit on the board, that every input and output state exists in the art, that pads and cover standoffs are inside the board, and that passive footprints do not overlap.
-
-## Project packages
-
-`tools/package_project.py` reads `VHDL_FILE`, `VHDL_INPUT_VERSION` and `TOP_LEVEL_ENTITY` from a Quartus `.qsf`, synthesises with `ghdl --synth --out=verilog` and writes a package. It needs Python 3 and GHDL (`--ghdl` or the `GHDL` variable):
-
-```bash
-python tools/package_project.py path/to/project.qsf -g CLK_HZ=1000 --clock-hz 1000 --board c5g
-```
-
-Projects for boards with other toolchains use the pin file itself, a Vivado `.xdc` or an icestorm `.pcf`, with the top entity and the sources given on the command line:
-
-```bash
-python tools/package_project.py path/to/pins.xdc --top top --source pkg.vhd --source top.vhd --board my-board
-```
-
-A browser runs a few million cycles per second, well below a 50 MHz board clock. Synthesise with reduced timing generics and pass the same rate to `--clock-hz`, so that times on screen match the real board.
-
-A package (`format: "siliconbench-project"`) carries `name`, `board`, `top`, `clockHz`, the netlist, the constraints file (`name` and `text`), and optional `details`, `roles`, `roleLabel`, `docs`, `tests` and `circuit`. **Save project** in the toolbar writes all of it, with your edits, to a `.sbproj` file that opens again from the start page. Packages from the earlier Simulador C5G tools are converted when they load.
-
-## Circuit builder
-
-The **Circuit** view is a breadboard bench around the simulated design. Pick a part in the library and click the canvas, or drag it in. Drag to move, `R` rotates, `Delete` removes and `Ctrl+Z` undoes. The wheel or a pinch zooms, and dragging the background pans.
-
-| Part | Details |
-| --- | --- |
-| FPGA board | The board's GPIO 2×20 header, mapped to FPGA pins from the board's pin tables. Output ports drive the header and input ports read it, through the project constraints. |
-| Arduino UNO R3 | Header order from the [Arduino documentation](https://docs.arduino.cc/hardware/uno-rev3/), with approximate positions. Load a compiled `.hex` and the ATmega328P runs in [avr8js](https://github.com/wokwi/avr8js) (MIT), with pull-ups and a serial monitor. |
-| ESP32-DevKitC V4 | J2 and J3 pin order from the [Espressif user guide](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc/user_guide.html). Firmware runs through the local QEMU bridge below. |
-| Arduino Nano | Pin numbers from the Arduino documentation. Runs `.hex` sketches like the UNO. |
-| Arduino Mega 2560, Raspberry Pi Pico, STM32 Blue Pill, iCEBreaker | Pinouts from the official documents (iCEBreaker PMOD pins from `icebreaker.pcf`) for wiring. Their processors and FPGA are not emulated. |
-| Breadboards | 830 and 400 points. Columns a–e and f–j are joined and the rails run along each edge. |
-| Perfboard, stripboard | Pads, or copper strips per row. A part connects only once its hole is soldered. |
-| Components | LED, resistor, push button, slide switch, 7-segment display (common anode or cathode). |
-
-Wires join any two pins. Hovering a pin shows its net and live level. The status line warns about shorts between supply and ground, LEDs with no current-limiting resistor and holes still to solder.
-
-**Circuit instruments.** Choose **Probe** in the circuit toolbar (`P` while the canvas is focused). Click a pin or wire to read its logic level, nominal voltage from the simulator's supply domains, and modelled drivers. The panel's **Probe pin** selector provides keyboard access to every pin. Unknown voltages, floating or conflicting logic, and unavailable driver information show **not modelled**. Worker snapshots do not expose Arduino GPIO direction, so those driver lists are marked incomplete. This is a digital connectivity instrument; it does not calculate current or solve analog circuits.
-
-The **Serial plotter** toolbar button opens or collapses the same instruments panel independently of the editing tool. Switching tools keeps it open. The panel forms a sheet limited by the circuit pane height, keeping the circuit visible on phones and in short panes. Select an Arduino board and load its sketch through the part's existing properties and serial monitor. Complete serial lines such as `temperature:23.5, target:25` or three tab-separated values supply up to eight series; commas, spaces and tabs separate values, and names are optional. The canvas automatically scales the last 300 numeric samples, with a legend and latest values available as text. **Pause plot** freezes acquisition and discards samples until **Resume plot**. UNO and Nano provide emulated serial output; the Mega remains a pinout-only board. The plot reads the monitor's bounded text snapshots, so output lost between snapshots cannot be recovered. Buffer offsets and line boundaries discard truncated leading records; pausing also discards interrupted lines without losing the next fresh sample.
-
-**Library.** Circuit library buttons reuse a small cached PNG of each board's complete drawing, keyed by board type and artwork/data revision; if rasterization fails, the full SVG stays visible. The Library tab shows each board with its full pinout, processor, licence and links to the schematic, datasheet and design files, and lists example code from the official Arduino, Raspberry Pi, Espressif, STMicroelectronics and YosysHQ repositories with their licences.
-
-**Soldering.** With the solder tool, hold on a perfboard hole. Choose the alloy (Sn63/Pb37, Sn60/Pb40, SAC305) and the iron temperature. While the iron is on, a first-order thermal model heats the pad toward the tip temperature, and the board shows a thermal-camera heat map, the solder melting and wetting, and a live temperature readout. Releasing before the solder wets leaves a cold joint that does not conduct, and staying molten too long bridges to a neighbouring joint. The thresholds are a teaching heuristic, which the Model note in the toolbar states. The delete tool removes a joint.
-
-**ESP32 bridge.** Espressif QEMU (GPL-2.0) runs on your computer as a separate program. Install it with ESP-IDF (`python $IDF_PATH/tools/idf_tools.py install qemu-xtensa`), then start the bridge:
-
-```bash
-node tools/esp32-bridge.mjs
-```
-
-Paste the printed `ws://127.0.0.1:8765/?token=…` address into the ESP32 part, and choose a merged flash image (`esptool.py --chip esp32 merge_bin --fill-flash-size 4MB -o flash_image.bin @flash_args`). The serial output appears in the part's monitor. Espressif QEMU emulates the UART but has no external GPIO interface, so the ESP32 pins do not drive the circuit.
-
-## Automated tests
-
-A project can carry test suites in `tests`. They run from the **Tests** view, which can sit in a pane next to the board, in real time (at the toolbar speed) or fast. Every scenario powers the board off and on first. Any interaction with the board stops a run.
-
-- **Step scenarios** list `steps`, each of which can `set` inputs, `press` a button, `run` a number of cycles and `expect` values.
-- **Replay scenarios** take the suite `stimulus`, a timeline of `[ms, input, bit string]` pin levels such as a testbench drives, and replay it between `from` and `to`. They then compare `checks` at given times. Levels go through the board's active level, so a `0` on an active-low button presses it.
-- **Expectations** compare a `port` or `pin` value (number, `0b…` or `0x…`), a 7-segment `display` as text (`"012A"`, most significant digit first), or `leds` as a bit string for the listed indices.
-
-The suites can be exported and imported as `tests.json`, and `package_project.py --tests` and `build-single.mjs --tests` add them to a package. The counter example ships with one step suite and one replay suite.
-
-In a replay scenario a check at time *t* reads the outputs after every clock cycle before *t* and before the stimulus entries at *t* are applied, as a testbench that samples and then drives would. The stimulus up to and including `from` sets the inputs the scenario starts with. Every scenario starts from power-on with the inputs at their board defaults, in the app and in the headless runner alike.
-
-### Project tests in CI
-
-Run a project package locally or in CI with Node.js 22.18+:
-
-```bash
-npm run test:project -- path/to/project.sbproj --board-dir public/boards --junit out.xml --json out.json
-```
-
-Both `.json` and `.sbproj` contain project JSON and go through the same project normalizer and headless test engine as the application. The board loads from `<board-dir>/<project.board>/board.json`; the default board directory is `public/boards`. JUnit XML is always written (default `junit.xml`); `--json` adds a report containing scenario checks, cycles and statuses. Parent output directories are created automatically. Existing report files are replaced. Canonical paths and file identities protect project and board inputs, including case variants on Windows, hard links and symlink aliases, and keep the two report destinations distinct. Reports follow the local [JUnit reporter XSD](tools/siliconbench-junit.xsd), using `testsuites`/`testsuite` with `tests`, `failures`, `errors`, `skipped`, elapsed `time` in seconds, UTC `timestamp` and neutral `hostname="localhost"`; each `testcase` includes `classname`, `name` and `time`. The profile targets GitHub/GitLab JUnit reporters. Regression tests compare complete passing, failing, incomplete and error reports against fixtures. On Windows, `powershell -NoProfile -File tests/validate-junit.ps1` validates those fixtures against the XSD with the system XML Schema validator.
-
-The exit code is zero only when every scenario completes with passing assertions. Failed assertions, execution errors, missing suites, scenarios without assertions, and empty replay checks fail the command. A scenario error is recorded and the remaining scenarios continue. Setup steps without expectations are allowed when the scenario also has assertions. Like the application's Tests view, this command tests FPGA designs rather than connected MCU circuits.
-
-GitHub Actions example, using the bundled counter package (replace its path with your project):
-
-```yaml
-name: Project tests
-on: [push, pull_request]
-jobs:
-  simulate:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22.18'
-          cache: npm
-      - run: npm ci
-      - run: npm run test:project -- public/examples/counter/counter.json --junit reports/junit.xml --json reports/results.json
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: project-test-reports
-          path: reports/
-```
-
-## Project documentation
-
-A project can carry its own documentation pages in `docs`. They appear in the **Docs** tab and in the **Docs** pane view, so a page can sit next to the board while you test. Each page is a list of blocks:
-
-| Block | Content |
-|---|---|
-| `markdown` | Text with headings, lists, tables, code, bold, italics and `https` links; raw HTML is escaped |
-| `note` | Highlighted text, `tone` `info`, `warning` or `success` |
-| `image` | `src` as a `data:image` URL, an `https` URL or a relative path, with `alt` and `caption` |
-| `pdf` | A PDF document shown inline, from a `data:application/pdf` URL, an `https` URL or a relative path |
-| `signals` | Live readouts of ports (`bin`, `hex`, `dec`) or pins (`level`) |
-| `controls` | Buttons that toggle or press board inputs |
-| `scenario` | Test steps that `set` inputs, `press` buttons, `run` cycles and `expect` port or pin values, with a pass or fail mark on each step |
-
-Pages can also be created and edited inside the app. **Edit** opens the blocks as JSON with a live preview, and **Add block** inserts a template, and **Add PDF** turns a PDF on the device into a new page. Edits are saved in the browser, and **Restore original** goes back to the project's pages. The export and import buttons move the pages as `docs.json`, which `package_project.py --docs` and `build-single.mjs --docs` add to a package. The counter example ships with an overview page and a test scenario.
-
-## Desktop app
-
-The desktop app wraps the same build in [Tauri](https://tauri.app) and runs offline. It needs Rust (rustup.rs) and, on Windows, the Microsoft C++ build tools:
-
-```bash
-npm run desktop:build
-```
-
-On Windows it puts `SiliconBench.exe` and the installer `SiliconBench_<version>_x64-setup.exe` in the repository root (also in `src-tauri/target/release/`). On Ubuntu it also builds a `.deb` and an AppImage, after installing `libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf`. The `Desktop builds` workflow (`.github/workflows/desktop.yml`) builds the Windows installer, the `.deb` and the AppImage on a version tag or by hand. `npm run desktop:dev` opens the app on the Vite dev server.
-
-The window grants only the narrowly scoped `opener:allow-open-url` native permission, used to open validated HTTPS links in the system browser. **Save project** and the exports go to the Downloads folder.
-
-## HTML viewer export
-
-**Export → HTML viewer of the project** writes one self-contained HTML file with the open project, its board, docs, tests and circuit, including any edits made in the app. It opens offline in any modern browser and can itself export again, so a project can be updated and re-shared from the page without rebuilding it with the tools. The desktop app and the web build ship the viewer template (`viewer.html`); a page made by the single-file build carries it within itself.
-
-## Single-file build
-
-```bash
-npm run build:single
-```
-
-```bash
-node tools/build-single.mjs --project path/to/siliconbench_project.json --out project.html --title "SiliconBench · Project"
-```
-
-The page embeds the board, the project and the app, all compressed, and opens from disk with no server. `--docs docs.json` adds documentation pages to the project. `--extension snippet.html` adds HTML and scripts that run once the app is ready; they can use `window.siliconbench` and `window.SiliconBenchI18n.add(lang, strings)`. `--legacy-api` exposes the `window.simulador` API of older extensions and runs the engine on the main thread, so that those calls stay synchronous. `package_project.py --html out.html` runs the same build in one step.
+`npm test` validates every board in the index: schema, unique pins, components on the board, every input and output state present in the art, pads and cover standoffs inside the board, and labels clear of parts.
 
 ## Importers
 
@@ -308,9 +334,11 @@ Each importer implements `Importer` from `src/importers/types.ts` and appears in
 | Format | Status |
 |---|---|
 | KiCad PCB (`.kicad_pcb`): outline, footprints, pads, nets, tracks and text, turned into a draft board package | ready |
-| glTF / GLB models, with the bounding box and a 3D preview | ready |
+| glTF / GLB models, with the bounding box and a 3D preview (size and allocation limits checked before loading) | ready |
 | Verilog netlists (GHDL or Yosys) | ready |
-| KiCad schematic, STEP / VRML (occt-import-js), Gerber and drill, STL / OBJ, Yosys JSON | planned |
+| KiCad schematic, STEP / VRML, Gerber and drill, STL / OBJ, Yosys JSON | planned |
+
+The circuit boards drawn from vendor PCBs are produced by `tools/pcb-convert.mjs` from Eagle `.brd` and KiCad `.kicad_pcb` files.
 
 ## MCP server
 
@@ -333,9 +361,39 @@ npm run mcp
 | `validate_files` | Check a `docs.json` or `tests.json` before packaging |
 | `format_reference` | The sections of this README that describe each format |
 
-The server reads and writes files only inside the SiliconBench folder and the folders given with `--allow <folder>`. It never uses the network, and a call is limited to 200 million clock cycles (`simulate` also to 500 steps). `.mcp.json` registers it for clients that read that file; for others, the command is `node tools/mcp/server.ts --allow <project folder>` with the SiliconBench folder as working directory or an absolute path to `server.ts`.
+The server reads and writes files only inside the SiliconBench folder and the folders given with `--allow <folder>`. It never uses the network, and a call is limited to 200 million clock cycles (`simulate` also to 500 steps). `.mcp.json` registers it for clients that read that file; for others, the command is `node tools/mcp/server.ts --allow <project folder>`.
 
-`src/engine/headless.ts` holds the runner behind `simulate` and `run_tests`: `runTests(board, project)` returns one report per scenario and can be called from any Node script or CI job.
+`src/engine/headless.ts` holds the runner behind `simulate`, `run_tests` and `test:project`: `runTests(board, project)` returns one report per scenario and can be called from any Node script.
+
+## Architecture
+
+```
+src/core/       netlist compiler, constraint readers (.qsf, .xdc, .pcf), board and project formats, loaders
+src/engine/     engine (inputs, outputs, clock pacing, trace), runner, Web Worker host, headless test runner
+src/circuit/    parts and boards, circuit format, nets, logic and soldering models, circuit/MCU worker, PCB data
+src/mcu/        ATmega328P (avr8js) and the ESP32 bridge client
+src/importers/  importer plugin interface and importers
+src/ui/         workbench, board views, 3D, circuit view, analyser, instruments, library, docs, tests, export
+```
+
+- **Netlist engine.** `core/netlist.ts` parses structural Verilog (GHDL or Yosys output) and flattens the hierarchy. It orders combinational logic by bit ranges and generates JavaScript for the settle and clock-edge steps; signals wider than 32 bits use BigInt. It rejects what it cannot simulate faithfully, such as combinational loops, multiple clocks, overlapping drivers, high-impedance values and signed extension.
+- **Engine.** `engine/engine.ts` maps board pins to ports through the constraints, applies active levels and display enables, and paces cycles to the simulated clock. It runs in a Web Worker with a main-thread fallback.
+- **Circuit.** Nets come from strips, wires and solder joints; a digital evaluation with supply domains and weak pull-ups gives each net a level. Microcontrollers and the evaluation share a second worker, so GPIO changes resolve before the next instruction.
+
+## Model limits
+
+SiliconBench states what it does not model rather than show a wrong result:
+
+| Area | Not modelled |
+|---|---|
+| HDL | X and Z states (X literals from synthesis are taken as 0; Z is rejected), signed extension and comparison, multiple clocks |
+| Circuit | Resistance values, currents, power, component ratings and diode drops; dividers, series LEDs and analog levels show **not modelled** |
+| Timing | FPGA and MCU clocks run independently; cross-device pulses and feedback timing are not modelled, and the speed control scales the FPGA only |
+| AVR | SLEEP, SPI, TWI and an external AREF stop with a not-emulated message; the Mega's ATmega2560 is not emulated |
+| Other boards | RP2040, STM32, iCE40 and ESP32 GPIO are pinout and wiring only |
+| Soldering | The joint thresholds are a teaching heuristic, not a process specification |
+
+Automated tests isolate the FPGA from circuit-driven inputs; they do not test a combined circuit and MCU system.
 
 ## Tests and CI
 
@@ -347,13 +405,31 @@ npm run typecheck
 npm test
 ```
 
-The tests cover the netlist compiler, the constraint readers, the engine and runner, every board package, the importers, the documentation format, the counter example with its scenario, the headless runner, the board scaffolder, the MCP server, the circuit nets, solder joints and logic levels, and the AVR runner. To compare the compiled netlist with a GHDL waveform, cycle by cycle:
+The tests cover the netlist compiler, the constraint readers, the engine and runner, every board package and its layout, the importers, documentation and test formats, the circuit model, the AVR runner, the analyser and VCD, the instruments, the CI command, the HTML export and the MCP server. To compare the compiled netlist with a GHDL waveform, cycle by cycle:
 
 ```bash
 node tools/equivalence.ts netlist.v simulation.vcd map.json
 ```
 
-GitHub Actions (`.github/workflows/ci.yml`) runs the type check, the tests and both builds on every push and pull request. On a push to `main` it deploys `dist/` to GitHub Pages.
+GitHub Actions (`.github/workflows/ci.yml`) runs the type check, the tests and both builds on every push and pull request, and deploys `dist/` to GitHub Pages on a push to `main`.
+
+## Licences and attribution
+
+The PCB geometry in `src/circuit/pcb/` was converted from upstream CAD layouts to simulator grid coordinates and SVG paths. These adapted datasets are distributed under [Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)](https://creativecommons.org/licenses/by-sa/4.0/). Each module's `source` and its Library card keep the creator, copyright notices, source URL, revision, licence link and conversion notice.
+
+| Dataset | Creator and notice | Source |
+|---|---|---|
+| Arduino Nano V3.3 | Arduino LLC. Copyright (c) 2016-2017 Arduino LLC. All right reserved. | `NanoV3.3.brd` in the [official Nano CAD archive](https://docs.arduino.cc/static/e3c4fe1f9bee7ec63df398422b3257f4/A000005-cad-files.zip) |
+| Arduino UNO TH Rev3e | Arduino LLC. Copyright (c) 2016-2017 Arduino LLC. All right reserved. | `UNO-TH_Rev3e.brd` in the [official UNO CAD archive](https://docs.arduino.cc/static/6bb7a3ca51ebee82a252f60c0b418787/A000066-cad-files.zip) |
+| Arduino Mega 2560 Rev3e | Arduino LLC. Copyright (c) 2016-2017 Arduino LLC. All right reserved. | `MEGA2560_Rev3e.brd` in the [official Mega CAD archive](https://docs.arduino.cc/static/00ab83283ad8f7aae17832d0fe1b1d51/A000067-cad-files.zip) |
+| iCEBreaker v1.0e (PCB title block V1.0d) | Piotr Esden-Tempski; 1BitSquared. (C) 2019 Piotr Esden-Tempski; (C) 2019 1BitSquared. | [upstream iCEBreaker PCB](https://github.com/icebreaker-fpga/icebreaker/blob/master/hardware/v1.0e/icebreaker.kicad_pcb) |
+
+| Dependency | Licence |
+|---|---|
+| three.js | MIT |
+| avr8js | MIT |
+| Tauri | MIT or Apache-2.0 |
+| Espressif QEMU (separate program, not bundled) | GPL-2.0 |
 
 ## Folder structure
 
@@ -367,62 +443,30 @@ SiliconBench/
 │   ├── icon.svg            app icon
 │   └── manifest.webmanifest
 ├── src/
-│   ├── core/               netlist, constraints, board and project formats, scaffolder, loader
-│   ├── circuit/            parts catalog, circuit format, nets and logic evaluation
+│   ├── core/               netlist, constraints, board and project formats, loader
+│   ├── circuit/            parts, boards, circuit model, worker and PCB data (pcb/)
 │   ├── engine/             engine, runner, worker host, headless test runner
-│   ├── importers/          KiCad PCB, glTF, Verilog and planned importers
-│   ├── mcu/                Arduino UNO (avr8js) and the ESP32 bridge client
-│   ├── ui/                 workbench and views
+│   ├── importers/          KiCad PCB, glTF and Verilog importers
+│   ├── mcu/                ATmega328P (avr8js) and the ESP32 bridge client
+│   ├── ui/                 workbench, views, analyser/, instruments/, library, export
 │   └── main.ts             app shell
-├── tools/                  package_project.py, build-single.mjs, equivalence.ts, esp32-bridge.mjs
-│   └── mcp/                MCP server (server.ts) and its tools (tools.ts)
+├── tools/                  packaging, single-file build, CI test command, PCB converter, ESP32 bridge
+│   └── mcp/                MCP server and its tools
 ├── src-tauri/              desktop app (Tauri config, icons, Rust entry point)
-├── tests/                  node --test suites
+├── tests/                  node --test suites and JUnit fixtures
 └── docs/readme-assets/     README screenshots
 ```
 
+## Troubleshooting
 
-## Circuit and timing limits
-
-Circuit evaluation is a digital connectivity model. Nominal 3.3 V and 5 V supply domains are tracked and incompatible joined rails warn; this is not an electrical safety check. Resistance values, currents, power dissipation, loading, component ratings and diode drops are ignored. Dividers, series LEDs and unknown analog supply levels are reported as **not modelled**; displayed states in those circuits are not definitive. MCU pull-ups are weak sources. ADC channels receive known net voltages, using AVCC or the internal AVR reference. External AREF conversions stop with a not-emulated diagnostic.
-
-ATmega328P boards use 2 KiB SRAM and 1 KiB EEPROM. EEPROM persists across MCU resets during the session. RESET is active low with a pull-up and holds GPIOs as inputs. MCU execution retains timing debt and displays slowdown when it falls behind 16 MHz. Local AVR connections resolve on GPIO changes before dependent instructions execute. FPGA and MCU clocks still run independently: cross-device pulses, feedback timing and ordering between multiple MCUs are not modelled. The speed control scales FPGA execution only. These connections are unsuitable for timing assertions.
-
-Automated Tests and documentation scenarios isolate the FPGA from circuit-driven inputs and suspend circuit MCU execution while running; they do not test a combined circuit/MCU system. Replay checks use exact timestamp boundaries and sample before stimulus at the same time. Both replay and step runs respect Real time mode. Incomplete or failed scenarios make aggregate runs unsuccessful.
-
-Circuit editing supports keyboard placement (select a library part, focus the canvas and press Enter), tool shortcuts, rotation, deletion and undo. Full keyboard selection of parts/terminals and wiring are not supported. In Select mode, moving a single touch on a part drags it after the movement threshold; background movement pans. Placement, deletion and wiring wait until a single-finger tap completes; two fingers pinch to zoom.
-
-The ESP32 client bounds startup to 30 seconds and reports premature bridge closure. The bridge starts the QEMU UART with `wait=on`, so no startup output is lost, and it reports an error and stops QEMU if the serial port cannot be attached.
-
-## NOTICE
-
-The PCB geometry in `src/circuit/pcb/` was converted from upstream CAD layouts to compact simulator grid coordinates and SVG paths. These adapted datasets are distributed under [Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)](https://creativecommons.org/licenses/by-sa/4.0/). Each module's `source` and its Library board card retain the creator, copyright notices, source URL, revision, licence link and conversion notice.
-
-- **Arduino Nano V3.3** — Arduino LLC. Copyright (c) 2016-2017 Arduino LLC.  All right reserved. Source: `NanoV3.3.brd` in the [official Nano CAD archive](https://docs.arduino.cc/static/e3c4fe1f9bee7ec63df398422b3257f4/A000005-cad-files.zip).
-- **Arduino UNO TH Rev3e** — Arduino LLC. Copyright (c) 2016-2017 Arduino LLC.  All right reserved. Source: `UNO-TH_Rev3e.brd` in the [official UNO CAD archive](https://docs.arduino.cc/static/6bb7a3ca51ebee82a252f60c0b418787/A000066-cad-files.zip).
-- **Arduino Mega 2560 Rev3e** — Arduino LLC. Copyright (c) 2016-2017 Arduino LLC.  All right reserved. Source: `MEGA2560_Rev3e.brd` in the [official Mega CAD archive](https://docs.arduino.cc/static/00ab83283ad8f7aae17832d0fe1b1d51/A000067-cad-files.zip).
-- **iCEBreaker v1.0e release (PCB title block V1.0d)** — Piotr Esden-Tempski; 1BitSquared. (C) 2019 Piotr Esden-Tempski <piotr@1bitsquared.com>; (C) 2019 1BitSquared <info@1bitsquared.com>. Source: [upstream iCEBreaker PCB](https://github.com/icebreaker-fpga/icebreaker/blob/master/hardware/v1.0e/icebreaker.kicad_pcb).
-
-
-AVR execution supports the ATmega328P GPIO, timers, ADC with AVCC or internal
-reference, EEPROM and UART subset. Enabled AVR SLEEP, SPI/TWI register accesses
-and ADC conversions selecting external AREF are **not emulated**: execution
-stops with a translated diagnostic. An undriven AREF remains unknown. External
-RESET retains SRAM and records EXTRF; a power cycle initializes SRAM and PORF.
-
-AVR instructions and electrical input resolution run together in a circuit
-worker. GPIO changes resolve dependent electrical partitions before the next
-instruction. If a browser cannot start that worker, MCU execution stays stopped
-and the UI reports the failure. FPGA and MCU clocks remain independent.
-
-Version 1 footprint migration retains each previous seated contact, including
-unsoldered perfboard contacts, in `legacySeating`. Moving or rotating that board
-releases these retained contacts and seats its current footprint physically.
-PCB copper geometry loads on demand; library previews use simplified drawings.
-
-HTML viewer export embeds documentation image and PDF resources as data URLs.
-If a resource cannot be fetched or validated, export reports its URL and stops.
-Local schematic previews require PDF content and use a sandboxed PDF frame.
-Imported glTF previews have decoded geometry and texture allocation limits;
-compressed geometry and textures outside the supported PNG/JPEG subset are
-rejected before loading.
+| Symptom | Cause and fix |
+|---|---|
+| "Could not load the project" with a *Model limit* message | The netlist uses something the simulator rejects instead of simulating wrongly (Z, signed extension, multiple clocks). Synthesise without it, or check [Model limits](#model-limits). |
+| Times on screen run slower than the real board | Browsers run a few million cycles per second. Synthesise with reduced timing generics and set `--clock-hz` to the same rate. |
+| An Arduino sketch stops with "not emulated" | It uses SLEEP, SPI, TWI or an external AREF, which avr8js does not provide here. |
+| The Arduino shows a slowdown percentage | The computer cannot keep 16 MHz; close other heavy tabs or run fewer microcontrollers at once. |
+| The ESP32 part says it cannot reach the bridge | Start `node tools/esp32-bridge.mjs` and paste the full address it prints, token included. |
+| A perfboard part does nothing | Its holes are not soldered, or a joint is cold; the status line lists holes still to solder. |
+| `npm run desktop:build` fails | Install Rust from rustup.rs and, on Windows, the Microsoft C++ build tools; on Ubuntu, the packages listed in [Desktop app](#desktop-app). |
+| Export of the HTML viewer fails in `npm run dev` | The viewer template is built by `npm run build`; export from the built app, the desktop app or a single-file page. |
+| `test:project` exits with code 1 | A scenario failed, errored or had no assertions; the JUnit and JSON reports name it. |
