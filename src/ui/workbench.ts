@@ -1,6 +1,6 @@
 import { assertCircuitLimits } from "../circuit/model.ts";
 import { pdfBlob } from "./resources.ts";
-import { appendTrace, pixelTrace } from "./trace.ts";
+import { analyserControls, analyserDetails, ANALYSER_HELP, LogicAnalyser } from "./analyser/view.ts";
 import { bindPaneFocus, inputAccessibility, supportsImageExport, toggleRun } from "./interaction.ts";
 import { projectIdentity } from "./identity.ts";
 import { inputCount, outputPins, type BoardPackage, type ComponentDef, type InputDef } from "../core/board.ts";
@@ -56,19 +56,15 @@ export class Workbench {
   private maximised: number | null = null;
   private readonly listeners: (() => void)[] = [];
   private readonly interactions: (() => void)[] = [];
-  private readonly history: Record<string, [number, string][]> = {};
-  private frozen = false;
+  private analyser: LogicAnalyser | null = null;
   notebook: Notebook | null = null;
   testsView: TestsView | null = null;
   circuit: CircuitView | null = null;
   readonly litState: Record<string, boolean> = {};
   testExecution = false;
   readonly externalTicks: (() => void)[] = [];
-  private frozenAt = 0;
   private readonly held = new Set<string>();
   private resumeOnShow = false;
-  private windowS = 5;
-  private lastWaves = 0;
   private lastPorts = 0;
   private nets: { pin: string; signal: string; el: SVGGElement; id: string }[] = [];
   private mini: { close(): void } | null = null;
@@ -167,11 +163,10 @@ export class Workbench {
         <section class="sb-panel" data-field="warnings-card" hidden><h3>${icon("warning")}${t("Warnings")}</h3><ul class="sb-warnings" data-field="warnings"></ul></section>
       </div></div>
       <div class="sb-view sb-analyzer" data-v="analyser">
-        <div class="sb-analyzer-bar"><label class="sb-field">${t("Window")}<select class="sb-select" data-an="window"><option value="1">1 s</option><option value="2">2 s</option><option value="5" selected>5 s</option><option value="10">10 s</option></select></label>
-          <button class="sb-btn" data-an="freeze" aria-pressed="false">${icon("snow")}<span>${t("Freeze")}</span></button><button class="sb-btn sb-ghost" data-an="clear">${icon("trash")}<span>${t("Clear")}</span></button>
-          <span class="sb-note">${t("Sampled every clock cycle while this view is open.")}</span></div>
-        <div class="sb-analyzer-content"><canvas class="sb-waves"></canvas>
-        <div class="sb-scroll"><table class="sb-table"><thead><tr><th>${t("Port")}</th><th>${t("Dir.")}</th><th>${t("Width")}</th><th>${t("Value")}</th><th>${t("Transitions")}</th></tr></thead><tbody data-an="table"></tbody></table></div></div>
+        ${analyserControls()}
+        <div class="sb-analyzer-content"><canvas class="sb-waves" tabindex="0" role="img" aria-label="${t("Logic analyser waveforms")}" aria-description="${t(ANALYSER_HELP)}"></canvas>
+          ${analyserDetails()}
+        </div>
       </div>
       <div class="sb-view" data-v="circuit"><div data-circuit class="cv-host"></div></div>
       <div class="sb-view sb-scroll" data-v="tests"><div data-tests></div></div>
@@ -197,7 +192,7 @@ export class Workbench {
     $(this.root, "[data-field=project]").innerHTML = rows.concat(p.details ?? []).map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join("");
     if (info.warnings.length) { $(this.root, "[data-field=warnings-card]").hidden = false; $(this.root, "[data-field=warnings]").innerHTML = info.warnings.map((w) => `<li>${esc(w)}</li>`).join(""); }
     $(this.root, "[data-field=ports]").innerHTML = this.ports().map((x) => `<div class="sb-port"><span class="sb-dir ${x.dir === "input" ? "in" : "out"}">${x.dir === "input" ? "IN" : "OUT"}</span><code>${esc(x.name)}${x.width > 1 ? `[${x.left}:${x.right}]` : ""}</code><code class="sb-value" data-port="${esc(x.name)}"></code></div>`).join("");
-    for (const x of this.ports()) this.history[x.name] = [[0, "0"]];
+    this.analyser = new LogicAnalyser($(this.root, '[data-v="analyser"]'), this.ports(), this.project.clockHz, this.disposer.signal);
     this.notebook = new Notebook($(this.root, "[data-notes]"), projectIdentity(this.project), this.project.docs, () => this, true, this.project.name);
     this.testsView = new TestsView($(this.root, "[data-tests]"), this);
     this.circuit = new CircuitView($(this.root, "[data-circuit]"), this);
@@ -218,8 +213,7 @@ export class Workbench {
       (this.back?.hasIo(key) ? this.back : this.front).setIo(key, !!v);
       this.root.querySelectorAll<HTMLElement>(`[data-toggle="${id}"][data-index="${i}"]`).forEach((b) => { b.setAttribute("aria-pressed", String(!!v)); const s = b.querySelector("b"); if (s) s.textContent = v ? "ON" : "OFF"; });
     });
-    if (this.frame && f.cycles < this.frame.cycles && !this.frozen) for (const x of this.ports()) this.history[x.name] = [[f.cycles, f.ports[x.name] ?? "0"]];
-    if (f.trace && !this.frozen) for (const n in f.trace) { const h = this.history[n]; if (!h) continue; appendTrace(h, f.trace[n]); }
+    this.analyser?.apply(f);
     for (const view of [this.front, this.back]) for (const touch of view?.touches ?? []) {
       const mode = this.inputDef(touch.id)?.mode;
       inputAccessibility(touch.el, mode ?? "", f.inputs[touch.id]?.[touch.index] ?? 0);
@@ -240,7 +234,6 @@ export class Workbench {
     $(this.root, "[data-field=time]").textContent = `${(f.cycles / hz).toFixed(3)} s` + (f.running && f.powered && f.ratio < 0.95 ? ` · ${Math.round(f.ratio * 100)}% ${t("of real time")}` : "");
     const now = performance.now();
     if (now - this.lastPorts > 100) { this.lastPorts = now; this.updatePorts(); this.updateNets(); this.notebook?.tick(); this.externalTicks.forEach((g) => g()); }
-    this.drawWaves();
     this.listeners.forEach((g) => g());
   }
 
@@ -344,10 +337,6 @@ export class Workbench {
     r.querySelectorAll<HTMLElement>("[data-view]").forEach((b) => { b.onclick = () => this.choose(this.focus, b.dataset.view as ViewId); });
     r.querySelectorAll<HTMLElement>("[data-toggle]").forEach((b) => { b.onclick = () => this.toggleInput(b.dataset.toggle!, Number(b.dataset.index)); });
     r.querySelectorAll<HTMLInputElement>("[data-layer]").forEach((c) => { c.onchange = () => { this.setLayer(c.dataset.layer!, c.checked); this.save(); }; });
-    $<HTMLSelectElement>(r, "[data-an=window]").onchange = (e) => { this.windowS = Number((e.target as HTMLSelectElement).value); };
-    const freeze = $(r, "[data-an=freeze]");
-    freeze.onclick = () => { this.frozen = !this.frozen; this.frozenAt = this.frame?.cycles ?? 0; freeze.setAttribute("aria-pressed", String(this.frozen)); freeze.querySelector("span")!.textContent = this.frozen ? t("Resume") : t("Freeze"); if (!this.frozen) this.clearHistory(); };
-    $(r, "[data-an=clear]").onclick = () => this.clearHistory();
     const schematic = $<HTMLInputElement>(r, "[data-schematic]");
     schematic.onchange = async () => {
       const f = schematic.files?.[0];
@@ -364,8 +353,6 @@ export class Workbench {
     const card = $(r, ".sb-card");
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !card.hidden) this.closeCard(); }, { signal: this.disposer.signal });
   }
-
-  private clearHistory() { const c = this.frame?.cycles ?? 0; for (const x of this.ports()) this.history[x.name] = [[c, this.frame?.ports[x.name] ?? "0"]]; }
 
   powerCycle() { this.host.send({ type: "reset" }); }
 
@@ -542,7 +529,7 @@ export class Workbench {
     if (id === "wiring" && on) this.drawWiring();
     if (id === "notes" && on) this.notebook?.refresh();
     if (id === "circuit" && on) this.circuit?.shown();
-    if (id === "analyser") { this.host.send({ type: "trace", value: on }); if (on) { this.clearHistory(); this.lastWaves = 0; } }
+    if (id === "analyser") { this.host.send({ type: "trace", value: on }); this.analyser?.setActive(on); }
   }
 
   private readonly phone = matchMedia("(max-width: 760px)");
@@ -675,49 +662,6 @@ export class Workbench {
       tr.addEventListener("click", (e) => { if (!(e.target as Element).closest("a")) open(tr); });
       tr.addEventListener("keydown", (e) => { if (e.key === "Enter") open(tr); });
     });
-  }
-
-  private drawWaves() {
-    const an = this.root.querySelector<HTMLElement>('.sb-area [data-v="analyser"]');
-    const now = performance.now();
-    if (!an || now - this.lastWaves < 66 || !this.frame) return;
-    this.lastWaves = now;
-    const canvas = $<HTMLCanvasElement>(an, "canvas"), ports = this.ports(), hz = this.project.clockHz, end = this.frozen ? this.frozenAt : this.frame.cycles, startT = end - this.windowS * hz;
-    if (!this.frozen) for (const n in this.history) { const hs = this.history[n]; let k = 0; while (k < hs.length - 1 && hs[k + 1][0] < end - this.windowS * hz * 2) k++; if (k) hs.splice(0, k); }
-    const dpr = Math.min(2, devicePixelRatio || 1), W = canvas.clientWidth, L = 26, H = ports.length * L + 24;
-    if (!W) return;
-    canvas.style.height = `${H}px`;
-    if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) { canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr); }
-    const g = canvas.getContext("2d")!;
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const cs = getComputedStyle(this.root), col = (n: string, d: string) => cs.getPropertyValue(n).trim() || d;
-    const text = col("--sb-text", "#e6ebf2"), muted = col("--sb-text-3", "#7b889b"), accent = col("--sb-accent", "#5b8cff"), line = col("--sb-border", "#252f3d");
-    g.clearRect(0, 0, W, H);
-    const x0 = 130, span = W - x0 - 10, xOf = (c: number) => x0 + ((c - startT) / (end - startT)) * span;
-    g.font = "11px ui-monospace, Consolas, monospace";
-    g.strokeStyle = line; g.fillStyle = muted; g.lineWidth = 1;
-    for (let k = 0; k <= this.windowS; k++) { const x = xOf(startT + k * hz); g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H - 18); g.stroke(); g.fillText(`${((startT + k * hz) / hz).toFixed(0)} s`, x + 2, H - 6); }
-    ports.forEach((p, k) => {
-      const y = k * L + 4, hs = this.history[p.name] ?? [[0, "0"]];
-      g.fillStyle = text; g.fillText(p.name.length > 16 ? p.name.slice(0, 15) + "…" : p.name, 8, y + 15);
-      g.strokeStyle = p.width === 1 ? accent : text; g.lineWidth = 1.5;
-      const pts = pixelTrace(hs, startT, end, Math.max(1, Math.floor(span)));
-      if (p.width === 1) {
-        g.beginPath();
-        pts.forEach(([c, v], i) => { const xa = Math.max(x0, xOf(c)), xb = i + 1 < pts.length ? xOf(pts[i + 1][0]) : x0 + span, yy = v === "1" ? y + 3 : y + L - 7; if (i === 0) g.moveTo(xa, yy); else g.lineTo(xa, yy); g.lineTo(xb, yy); });
-        g.stroke();
-      } else pts.forEach(([c, v], i) => {
-        const xa = Math.max(x0, xOf(c)), xb = i + 1 < pts.length ? xOf(pts[i + 1][0]) : x0 + span;
-        g.beginPath(); g.moveTo(xa + 2, y + 3); g.lineTo(xb - 2, y + 3); g.lineTo(xb, y + L / 2 - 2); g.lineTo(xb - 2, y + L - 7); g.lineTo(xa + 2, y + L - 7); g.lineTo(xa, y + L / 2 - 2); g.closePath(); g.stroke();
-        const label = BigInt(v).toString(16).toUpperCase();
-        if (xb - xa > label.length * 7 + 8) { g.fillStyle = text; g.fillText(label, xa + 5, y + L / 2 + 2); }
-      });
-    });
-    $(an, "[data-an=table]").innerHTML = ports.map((p) => {
-      const hs = this.history[p.name] ?? [], v = BigInt(this.frame!.ports[p.name] ?? "0");
-      const n = hs.filter(([c]) => c >= startT).length - (hs[0] && hs[0][0] >= startT ? 1 : 0);
-      return `<tr><td><code>${esc(p.name)}</code></td><td>${p.dir === "input" ? "IN" : "OUT"}</td><td>${p.width}</td><td><code>${p.width > 4 ? "0x" + v.toString(16).toUpperCase() : v.toString(2).padStart(p.width, "0")}</code></td><td>${Math.max(0, n)}</td></tr>`;
-    }).join("");
   }
 
   toast(message: string) {

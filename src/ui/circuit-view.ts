@@ -17,6 +17,7 @@ import { $, esc, h, storage, svg } from "./dom.ts";
 import { addTranslations, t } from "./i18n.ts";
 import { icon } from "./icons.ts";
 import type { Workbench } from "./workbench.ts";
+import { InstrumentPanel, type InstrumentSnapshot } from "./instruments/panel.ts";
 
 addTranslations("pt", {
   "Circuit worker unavailable; MCU execution stopped.": "Worker do circuito indisponível; execução do MCU interrompida.",
@@ -55,7 +56,7 @@ export function drawThumbnail(def: PartDef): string {
 const G = 10;
 const COLORS = ["#d93636", "#1f2937", "#2563eb", "#16a34a", "#e8a400", "#ffffff", "#9333ea"];
 const LED_RGB: Record<string, string> = { red: "#ff3b30", green: "#22d35a", yellow: "#ffd21f", blue: "#3b82ff", white: "#f4f7ff" };
-type Tool = "select" | "wire" | "solder" | "delete";
+type Tool = "select" | "wire" | "solder" | "delete" | "probe";
 const BAND = ["#000", "#7a3f12", "#d42020", "#f07c00", "#f5d000", "#1f9d3a", "#1d4fd8", "#7c3aed", "#808080", "#fff"];
 
 function bands(value: string): string[] {
@@ -276,6 +277,7 @@ export class CircuitView {
   private overlay!: SVGGElement;
   private mounted = false;
   private tool: Tool = "select";
+  private instruments: InstrumentPanel | null = null;
   private placing: string | null = null;
   private selected: string | null = null;
   private wireFrom: PinHit | null = null;
@@ -355,6 +357,7 @@ export class CircuitView {
     this.svgEl = $(root, ".cv-canvas svg") as unknown as SVGSVGElement;
     this.world = $(root, ".cv-world") as unknown as SVGGElement;
     this.overlay = $(root, ".cv-overlay") as unknown as SVGGElement;
+    this.instruments = new InstrumentPanel($(root, "[data-instruments]"), () => this.instrumentSnapshot(), key => this.highlightNet(key));
     this.wire();
     this.rebuild();
   }
@@ -373,6 +376,7 @@ export class CircuitView {
     const tool = (id: Tool, ic: string, name: string, key: string) => `<button class="sb-btn sb-icon-only" data-tool="${id}" aria-pressed="${id === this.tool}" title="${t(name)} (${key})" aria-label="${t(name)}">${icon(ic)}</button>`;
     return `<div class="cv">
       <div class="cv-bar">
+        <button class="sb-btn" data-tool="probe" aria-pressed="false" title="${t("Probe")} (P)">${icon("M4 20 16 8M14 6l4 4M16 4l4 4M3 21l3-1")}${t("Probe")}</button>
         <div class="sb-seg">${tool("select", "M5 3l13 8-6 1.5L9 19z", "Select and move", "V")}${tool("wire", "M4 18c4 0 4-12 8-12s4 12 8 12M4 18h.01M20 18h.01", "Wire", "W")}${tool("solder", "M14 3l7 7-3 3-7-7zM11 6l-7 7v3h3l7-7M5 21h4", "Solder", "S")}${tool("delete", "trash", "Delete", "X")}</div>
         <div class="cv-solder-set" data-solder-set hidden><label class="sb-field">${t("Solder")}<select class="sb-select" data-alloy>${Object.entries(ALLOYS).map(([k, a]) => `<option value="${k}"${k === this.alloy ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label><label class="sb-field">${t("Iron")}<select class="sb-select" data-tip>${[300, 330, 350, 370, 400].map((v) => `<option value="${v}"${v === this.tipTemp ? " selected" : ""}>${v} °C</option>`).join("")}</select></label><details class="cv-model"><summary>${icon("info")}<span>${t("Model")}</span></summary><p>${t("First-order heating of the pad toward the tip temperature (time constant {tau} s, ambient {amb} °C). As a teaching heuristic, the joint counts as wetted at the liquidus plus {wet} °C, and staying molten for more than {max} s bridges to a neighbouring joint when one is there. Liquidus: Sn63/Pb37 183 °C, Sn60/Pb40 190 °C, SAC305 220 °C. Real wetting and bridging depend on flux, solder amount, tip size, pad copper and lead mass.", { tau: TAU, amb: AMBIENT, wet: WETTING_MARGIN, max: MAX_MOLTEN })}</p></details></div>
         <div class="cv-colors" title="${t("Wire colour")}">${COLORS.map((c, i) => `<button data-color="${c}" style="--c:${c}" aria-pressed="${i === 0}" aria-label="${t("Wire colour")} ${i + 1}"></button>`).join("")}</div>
@@ -384,6 +388,7 @@ export class CircuitView {
         <span class="cv-status" data-status aria-live="polite"></span>
       </div>
       <p class="cv-limits">${t("Digital connectivity model: resistance values, currents and electrical ratings are ignored. Dividers, series LEDs and analog levels are not modelled.")} ${t("FPGA and MCU clocks are independent; cross-device pulses and feedback timing are not modelled. Speed applies to FPGA only.")} ${t("Keyboard: choose a library part, then Enter on the canvas places it at the centre. Full keyboard wiring is not supported.")}</p>
+      <section class="cv-instruments" data-instruments aria-label="${t("Circuit instruments")}" hidden></section>
       <div class="cv-body">
         <aside class="cv-lib">${lib}</aside>
         <div class="cv-canvas" tabindex="0"><svg xmlns="http://www.w3.org/2000/svg"><defs><radialGradient id="cv-solder" cx="35%" cy="30%"><stop offset="0" stop-color="#ffffff"/><stop offset=".45" stop-color="#c9ced6"/><stop offset="1" stop-color="#7b828d"/></radialGradient></defs><g class="cv-world"></g><g class="cv-overlay"></g></svg><div class="cv-hint" data-hint></div><div class="cv-thermo" data-thermo hidden></div><div class="cv-tip" hidden></div></div>
@@ -542,6 +547,7 @@ export class CircuitView {
     this.world.replaceChildren(...children);
     this.applyView();
     this.renderProps();
+    this.instruments?.update();
   }
 
   private applyView() { this.world.setAttribute("transform", `translate(${this.view.x} ${this.view.y}) scale(${this.view.k})`); this.overlay.setAttribute("transform", this.world.getAttribute("transform")!); }
@@ -686,6 +692,7 @@ export class CircuitView {
 
   private paintState(st: CircuitState) {
     if (this.mounted === false) return;
+    this.instruments?.update();
       this.world.querySelectorAll<SVGGElement>(".cv-r-led").forEach((g) => g.classList.toggle("cv-lit", !!st.leds.get(g.dataset.part!)));
       this.world.querySelectorAll<SVGGElement>(".cv-r-seg7").forEach((g) => { const seg = st.segments.get(g.dataset.part!); g.querySelectorAll<SVGElement>("[data-seg]").forEach((e) => e.classList.toggle("cv-on", !!seg?.[e.dataset.seg!])); });
       for (const p of this.doc.parts) {
@@ -715,11 +722,30 @@ export class CircuitView {
     el.textContent = msgs.join(" · ");
     el.classList.toggle("cv-warn", msgs.length > 0);
     const hint = $(this.root, "[data-hint]");
+    if (this.tool === "probe") { hint.textContent = t("Click a pin or wire, or select a pin here."); return; }
     hint.textContent = this.placing ? "" : t(this.tool === "wire" ? "Click a pin, then another pin, to run a wire. Esc cancels." : this.tool === "solder" ? "Hold the iron on a hole and watch the joint temperature. Release once the solder has wetted (past the green mark); releasing earlier leaves a cold joint, and staying molten too long can bridge to a neighbouring joint." : this.tool === "delete" ? "Click a part, wire or joint to delete it." : "Drag parts to move them. R rotates, Delete removes. Click buttons and switches to use them.");
   }
 
   private mcuDisplay(): Map<string, McuSnapshot> {
     return this.remote ? this.remoteMcus : new Map([...this.mcus].map(([id, m]) => [id, { serial: m.uno?.serial ?? "", diagnostic: m.uno?.diagnostic ?? null, pendingCycles: m.uno?.pendingCycles ?? 0, speedRatio: m.uno?.speedRatio ?? 1, error: m.error }]));
+  }
+
+  private instrumentSnapshot(): InstrumentSnapshot {
+    const drive = this.drive(), weak = new Map<string, 0 | 1>(), opaquePins = new Set<string>();
+    for (const p of this.doc.parts) if (this.def(p)?.role === "avr") {
+      for (const pin of this.def(p)?.pins ?? []) {
+        const name = pin.label ?? pin.id, key = pinKey(p.id, pin.id);
+        if (name === "RESET") weak.set(key, 1);
+        if (!Object.hasOwn(UNO_PINS, name)) continue;
+        const state = this.mcus.get(p.id)?.uno?.pin(name);
+        if (state === "pullup") weak.set(key, 1);
+        if (this.remote && this.doc.firmware?.[p.id]) opaquePins.add(key);
+      }
+    }
+    const unpowered = new Set(this.bench.frame?.powered === false ? this.doc.parts.filter(p => p.type === "fpga-board").map(p => p.id) : []);
+    for (const key of drive.keys()) if (unpowered.has(splitKey(key)[0])) drive.delete(key);
+    return { doc: this.doc, nets: this.nets!, state: this.state, input: { drive, weak, unpowered }, opaquePins,
+      serial: new Map([...this.mcuDisplay()].map(([id, m]) => [id, m.serial])) };
   }
 
   private renderProps() {
@@ -795,6 +821,8 @@ export class CircuitView {
     this.root.querySelectorAll<HTMLElement>("[data-place]").forEach((b) => b.classList.remove("cv-active"));
     $(this.root, ".cv-canvas").dataset.tool = tool;
     $(this.root, "[data-solder-set]").hidden = tool !== "solder";
+    $(this.root, "[data-instruments]").hidden = tool !== "probe";
+    this.instruments?.update();
     $(this.root, ".cv-colors").hidden = tool === "solder";
     if (this.state) this.status(this.state);
   }
@@ -931,6 +959,12 @@ export class CircuitView {
       this.bench.interact();
       const [gx, gy] = this.grid(e);
       const target = e.target as Element;
+      if (this.tool === "probe") {
+        const pin = this.pinAt(gx, gy), id = target.closest<SVGElement>("[data-wire]")?.dataset.wire;
+        const key = pin?.key ?? this.doc.wires.find(w => w.id === id)?.a;
+        if (key) this.instruments?.select(key);
+        return;
+      }
       if (this.placing) { this.place(this.placing, gx, gy); this.placing = null; this.root.querySelectorAll(".cv-active").forEach((x) => x.classList.remove("cv-active")); return; }
       if (this.tool === "delete") { this.remove(target); return; }
       if (this.tool === "wire") {
@@ -1055,6 +1089,7 @@ export class CircuitView {
       else if (k === "w") this.setTool("wire");
       else if (k === "s") this.setTool("solder");
       else if (k === "x") this.setTool("delete");
+      else if (k === "p") this.setTool("probe");
       else return;
       e.preventDefault();
     });
@@ -1091,6 +1126,7 @@ export class CircuitView {
   shown() { this.mountEditor(); if (!this.fitted) { this.fitted = true; requestAnimationFrame(() => this.fit()); } this.simulate(); }
 
   dispose() {
+    this.instruments?.dispose();
     this.disposed = true; if (this.movementFrame) cancelAnimationFrame(this.movementFrame); this.remote?.close();
     this.touchReleases.forEach(clearTimeout); this.touchReleases.clear();
     clearTimeout(this.raf); this.raf = 0; this.mcus.clear(); this.esp.forEach((l) => l.stop()); this.esp.clear(); if (Object.keys(this.sent).length) this.bench.host.send({ type: "external", levels: Object.fromEntries(Object.keys(this.sent).map((k) => [k, null])) }); }

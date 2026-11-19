@@ -13,6 +13,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "node --test tests/*.test.ts",
+    "test:project": "node tools/siliconbench-test.mjs",
     "mcp": "node tools/mcp/server.ts",
     "desktop:dev": "tauri dev",
     "desktop:build": "tauri build && node tools/copy-desktop.mjs"

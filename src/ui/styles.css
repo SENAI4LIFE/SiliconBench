@@ -66,6 +66,20 @@ a:hover { text-decoration: underline; }
 .sb-icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .sb-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
+/* Circuit instruments */
+.cv-instruments { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sb-space-3); padding: var(--sb-space-2); max-height: 45vh; overflow: auto; flex-shrink: 0; background: var(--sb-surface-2); border-bottom: 1px solid var(--sb-border); }
+.cv-instrument { min-width: 0; padding: var(--sb-space-2); border: 1px solid var(--sb-border); border-radius: var(--sb-radius-m); background: var(--sb-surface); font-size: var(--sb-text-s); }
+.cv-instrument h4 { margin: 0 0 var(--sb-space-2); font-size: var(--sb-text-m); }
+.cv-instrument .sb-field { display: grid; gap: var(--sb-space-1); }
+.cv-instrument .sb-select { width: 100%; min-width: 0; }
+.cv-instrument dd, .cv-instrument p { overflow-wrap: anywhere; }
+.cv-plot { display: block; width: 100%; height: 150px; margin-top: var(--sb-space-2); background: var(--sb-code); border-radius: var(--sb-radius-s); }
+.cv-plot-legend { display: flex; flex-wrap: wrap; gap: var(--sb-space-2); overflow-wrap: anywhere; }
+.cv-plot-legend span { min-width: 0; }
+.cv-plot-legend i { display: inline-block; width: 12px; height: 3px; margin-right: var(--sb-space-1); vertical-align: middle; }
+.cv-canvas[data-tool="probe"] { cursor: crosshair; }
+@container (max-width: 600px) { .cv-instruments { grid-template-columns: minmax(0, 1fr); } .cv-instrument .sb-btn, .cv-instrument .sb-select { min-height: 44px; } }
+
 /* app frame */
 .sb-app { display: grid; grid-template-rows: auto 1fr; grid-template-columns: minmax(0, 1fr); min-height: 100vh; }
 .sb-topbar { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: var(--sb-space-3); height: 52px; padding: 0 var(--sb-space-4); background: var(--sb-bar); color: var(--sb-bar-text); border-bottom: 1px solid rgba(255, 255, 255, .06); }
@@ -226,10 +240,26 @@ a:hover { text-decoration: underline; }
 
 /* analyzer */
 .sb-analyzer { display: flex; flex-direction: column; }
-.sb-analyzer-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--sb-border); }
-.sb-waves { display: block; width: 100%; flex: none; }
+.sb-analyzer-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sb-space-2); padding: var(--sb-space-2); border-bottom: 1px solid var(--sb-border); }
+.sb-analyzer > .sb-analyzer-bar { max-height: 30%; overflow: auto; }
+.sb-analyzer .sb-field { flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.sb-analyzer .sb-input { width: 110px; min-width: 0; max-width: 100%; }
+.sb-analyzer .sb-select { min-width: 0; max-width: 100%; }
+.sb-analyzer-trigger { flex: none; max-height: 30%; overflow: auto; border-bottom: 1px solid var(--sb-border); }
+.sb-analyzer-trigger summary { cursor: pointer; padding: var(--sb-space-2); font-weight: 600; }
+.sb-analyzer-help { margin: var(--sb-space-2); }
+.sb-analyzer-navigation output { color: var(--sb-text-2); font-family: var(--sb-mono); }
+.sb-analyzer-mismatch { background: var(--sb-warn-soft); }
+.sb-analyzer-mismatch [data-comparison] { color: var(--sb-danger); font-weight: 650; }
+.sb-waves { display: block; width: 100%; flex: none; touch-action: none; cursor: crosshair; }
 .sb-analyzer-content { flex: 1; min-height: 0; overflow: auto; }
-.sb-analyzer .sb-scroll { overflow: visible; padding: 0; }
+.sb-analyzer .sb-scroll { overflow-x: auto; padding: 0; }
+.sb-analyzer .sb-table { white-space: nowrap; }
+.sb-analyzer .sb-table .sb-select { max-width: 200px; }
+@media (pointer: coarse), (max-width: 399px) {
+  .sb-analyzer .sb-btn, .sb-analyzer .sb-select, .sb-analyzer .sb-input, .sb-analyzer-trigger summary { min-height: 44px; }
+  .sb-analyzer .sb-btn { height: auto; white-space: normal; max-width: 100%; }
+}
 
 /* diagrams */
 .sb-diagram { width: 100%; height: auto; font-family: var(--sb-font); }

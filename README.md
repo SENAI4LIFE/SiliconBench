@@ -106,6 +106,8 @@ npm run build:single
 - **Simulation.** The synthesised Verilog netlist of the design runs cycle by cycle. Each top-level port is tied to a switch, button, LED or 7-segment display of the board through the pin constraints, exactly as the vendor tools tie them.
 - **Workbench.** Panes dock side by side or stacked (1, 2, 3 or 4) and open at equal sizes. A double-click on a divider makes the split equal again. There are eleven views: top, bottom, 3D, wiring, circuit, components, electronics, logic analyser, layers, tests and docs. On phones it switches to one pane with a view bar and a bottom toolbar.
 - **Inspection.** The magnifier identifies each part. Its card shows a small 3D model, the connections to the FPGA, the pins used by the project and the official datasheet link. Nets can show their live logic level on the board.
+- **Logic analyser.** Open **Logic analyser** in the view bar. Export the retained ports as IEEE 1364 VCD for GTKWave; the timescale follows the project clock (non-integral periods round to the nearest femtosecond). Import a local VCD, including GHDL output, to overlay dashed reference waves. Signals match by unique name and width, ignoring hierarchy and case when necessary; use each row's reference selector to resolve other names. Red regions and per-signal mismatch markers compare every transition in the visible overlap, with X/Z treated as distinct values. Files stay on the device (20 MB maximum).
+- **Analyser capture and navigation.** Select cursor A or B and click a waveform, or enter its time in seconds; the table shows every port and reference value at both cursors, with signed Δt above. Expand **Trigger**, choose a port and rising/falling edge (one-bit ports) or an equals value (decimal, `0x` or `0b`), select the pre-trigger fraction and arm it. Capture freezes at the first detected cycle; the fraction positions the trigger in the selected window and retains the available preceding history. Time after the trigger is uncaptured and left blank. Resume starts a fresh capture. Wheel zooms around the pointer, Shift+wheel and dragging pan, and two-finger pinch zooms and pans; vertical drags scroll the signal list. Buttons provide the same controls on phones; focus the waveform for arrows to pan, +/− to zoom, Shift+arrows to move the selected cursor and Home to fit. Capture retains up to 8192 transitions per port; saturated engine frames discard uncertain earlier history and show a notice. Missing history and out-of-range cursor values stay blank. VCD and references use absolute simulated time from cycle zero.
 - **3D.** The board is textured from its own artwork, with component blocks, standoffs, an optional acrylic cover with screws over the LEDs and displays, and cables that are plugged in only while the board is powered.
 - **Interface.** It is English-first, with Portuguese available. It has light and dark themes, keyboard and touch input, and export to PNG, SVG, CSV and JSON. Capture mode records video of a view.
 
@@ -192,6 +194,10 @@ The **Circuit** view is a breadboard bench around the simulated design. Pick a p
 
 Wires join any two pins. Hovering a pin shows its net and live level. The status line warns about shorts between supply and ground, LEDs with no current-limiting resistor and holes still to solder.
 
+**Circuit instruments.** Choose **Probe** in the circuit toolbar (`P` while the canvas is focused). Click a pin or wire to read its logic level, nominal voltage from the simulator's supply domains, and modelled drivers. The panel's **Probe pin** selector provides keyboard access to every pin. Unknown voltages, floating or conflicting logic, and unavailable driver information show **not modelled**. Worker snapshots do not expose Arduino GPIO direction, so those driver lists are marked incomplete. This is a digital connectivity instrument; it does not calculate current or solve analog circuits.
+
+The same panel contains the **Serial plotter**. Select an Arduino board and load its sketch through the part's existing properties and serial monitor. Complete serial lines such as `temperature:23.5, target:25` or three tab-separated values supply up to eight series; commas, spaces and tabs separate values, and names are optional. The canvas automatically scales the last 300 numeric samples, with a legend and latest values available as text. **Pause plot** freezes acquisition and discards samples until **Resume plot**. UNO and Nano provide emulated serial output; the Mega remains a pinout-only board. The plot reads the monitor's bounded text snapshots, so output lost between snapshots cannot be recovered.
+
 **Library.** The Library tab shows each board with its full pinout, processor, licence and links to the schematic, datasheet and design files, and lists example code from the official Arduino, Raspberry Pi, Espressif, STMicroelectronics and YosysHQ repositories with their licences.
 
 **Soldering.** With the solder tool, hold on a perfboard hole. Choose the alloy (Sn63/Pb37, Sn60/Pb40, SAC305) and the iron temperature. While the iron is on, a first-order thermal model heats the pad toward the tip temperature, and the board shows a thermal-camera heat map, the solder melting and wetting, and a live temperature readout. Releasing before the solder wets leaves a cold joint that does not conduct, and staying molten too long bridges to a neighbouring joint. The thresholds are a teaching heuristic, which the Model note in the toolbar states. The delete tool removes a joint.
@@ -215,6 +221,41 @@ A project can carry test suites in `tests`. They run from the **Tests** view, wh
 The suites can be exported and imported as `tests.json`, and `package_project.py --tests` and `build-single.mjs --tests` add them to a package. The counter example ships with one step suite and one replay suite.
 
 In a replay scenario a check at time *t* reads the outputs after every clock cycle before *t* and before the stimulus entries at *t* are applied, as a testbench that samples and then drives would. The stimulus up to and including `from` sets the inputs the scenario starts with. Every scenario starts from power-on with the inputs at their board defaults, in the app and in the headless runner alike.
+
+### Project tests in CI
+
+Run a project package locally or in CI with Node.js 22.18+:
+
+```bash
+npm run test:project -- path/to/project.sbproj --board-dir public/boards --junit out.xml --json out.json
+```
+
+Both `.json` and `.sbproj` contain project JSON and go through the same project normalizer and headless test engine as the application. The board loads from `<board-dir>/<project.board>/board.json`; the default board directory is `public/boards`. JUnit XML is always written (default `junit.xml`); `--json` adds a report containing scenario checks, cycles and statuses. Parent output directories are created automatically. Existing report files are replaced.
+
+The exit code is zero only when every scenario completes with passing assertions. Failed assertions, execution errors, missing suites, scenarios without assertions, and empty replay checks fail the command. A scenario error is recorded and the remaining scenarios continue. Setup steps without expectations are allowed when the scenario also has assertions. Like the application's Tests view, this command tests FPGA designs rather than connected MCU circuits.
+
+GitHub Actions example, using the bundled counter package (replace its path with your project):
+
+```yaml
+name: Project tests
+on: [push, pull_request]
+jobs:
+  simulate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.18'
+          cache: npm
+      - run: npm ci
+      - run: npm run test:project -- public/examples/counter/counter.json --junit reports/junit.xml --json reports/results.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: project-test-reports
+          path: reports/
+```
 
 ## Project documentation
 
