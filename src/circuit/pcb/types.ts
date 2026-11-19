@@ -1,6 +1,6 @@
 /** Coordinates use 0.1-inch grid units, viewed from the top of the PCB. */
 export interface BoardPcb {
-  source: { file: string; url: string; licence: string; revision: string };
+  source: { file: string; url: string; creator: string; copyright: string[]; licence: string; licenceUrl: string; revision: string; changes: string };
   transform: string;
   outline: [number, number][];
   cutouts: [number, number][][];

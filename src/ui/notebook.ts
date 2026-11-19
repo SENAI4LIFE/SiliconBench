@@ -1,5 +1,5 @@
 import { bindMomentary } from "./interaction.ts";
-import { fingerprint } from "./identity.ts";
+import { fingerprint, readCache } from "./identity.ts";
 import { renderMarkdown, validateDocs, type DocBlock, type DocPage, type ScenarioStep } from "../core/docs.ts";
 import { $, download, esc, h, storage } from "./dom.ts";
 import { t } from "./i18n.ts";
@@ -52,8 +52,7 @@ export class Notebook {
     this.original = structuredClone(pages ?? []);
     this.key = "docs:" + projectName + ":" + fingerprint(this.original);
     this.bench()?.onInteract(() => this.runner?.cancel());
-    let saved: DocPage[] | null = null;
-    try { const raw = storage.get(this.key); saved = raw ? validateDocs(JSON.parse(raw)) : null; } catch { saved = null; }
+    const saved = readCache(this.key, "docs:" + projectName, value => validateDocs(value));
     this.pages = saved ?? structuredClone(this.original);
     root.classList.add("sb-notebook");
     if (compact) root.classList.add("sb-notebook-compact");

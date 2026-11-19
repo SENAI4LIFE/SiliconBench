@@ -345,6 +345,15 @@ ATmega328P boards use 2 KiB SRAM and 1 KiB EEPROM. EEPROM persists across MCU re
 
 Automated Tests and documentation scenarios isolate the FPGA from circuit-driven inputs and suspend circuit MCU execution while running; they do not test a combined circuit/MCU system. Replay checks use exact timestamp boundaries and sample before stimulus at the same time. Both replay and step runs respect Real time mode. Incomplete or failed scenarios make aggregate runs unsuccessful.
 
-Circuit editing supports keyboard placement (select a library part, focus the canvas and press Enter), tool shortcuts, rotation, deletion and undo. Full keyboard selection of parts/terminals and wiring are not supported. Touch mutations wait until a single-finger tap completes; moving fingers pan or pinch without placement, deletion or wiring.
+Circuit editing supports keyboard placement (select a library part, focus the canvas and press Enter), tool shortcuts, rotation, deletion and undo. Full keyboard selection of parts/terminals and wiring are not supported. In Select mode, moving a single touch on a part drags it after the movement threshold; background movement pans. Placement, deletion and wiring wait until a single-finger tap completes; two fingers pinch to zoom.
 
 The ESP32 client bounds startup to 30 seconds and reports premature bridge closure. The bridge starts the QEMU UART with `wait=on`, so no startup output is lost, and it reports an error and stops QEMU if the serial port cannot be attached.
+
+## NOTICE
+
+The PCB geometry in `src/circuit/pcb/` was converted from upstream CAD layouts to compact simulator grid coordinates and SVG paths. These adapted datasets are distributed under [Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)](https://creativecommons.org/licenses/by-sa/4.0/). Each module's `source` and its Library board card retain the creator, copyright notices, source URL, revision, licence link and conversion notice.
+
+- **Arduino Nano V3.3** — Arduino LLC. Copyright (c) 2016-2017 Arduino LLC.  All right reserved. Source: `NanoV3.3.brd` in the [official Nano CAD archive](https://docs.arduino.cc/static/e3c4fe1f9bee7ec63df398422b3257f4/A000005-cad-files.zip).
+- **Arduino UNO TH Rev3e** — Arduino LLC. Copyright (c) 2016-2017 Arduino LLC.  All right reserved. Source: `UNO-TH_Rev3e.brd` in the [official UNO CAD archive](https://docs.arduino.cc/static/6bb7a3ca51ebee82a252f60c0b418787/A000066-cad-files.zip).
+- **Arduino Mega 2560 Rev3e** — Arduino LLC. Copyright (c) 2016-2017 Arduino LLC.  All right reserved. Source: `MEGA2560_Rev3e.brd` in the [official Mega CAD archive](https://docs.arduino.cc/static/00ab83283ad8f7aae17832d0fe1b1d51/A000067-cad-files.zip).
+- **iCEBreaker v1.0e release (PCB title block V1.0d)** — Piotr Esden-Tempski; 1BitSquared. (C) 2019 Piotr Esden-Tempski <piotr@1bitsquared.com>; (C) 2019 1BitSquared <info@1bitsquared.com>. Source: [upstream iCEBreaker PCB](https://github.com/icebreaker-fpga/icebreaker/blob/master/hardware/v1.0e/icebreaker.kicad_pcb).

@@ -1,5 +1,5 @@
 import { resistanceBands } from "../circuit/resistance.ts";
-import { projectIdentity } from "./identity.ts";
+import { projectIdentity, readCache } from "./identity.ts";
 import { CATALOG, fpgaTemplate, partDef, type PartDef, type PinDef } from "../circuit/catalog.ts";
 import type { BoardComponent } from "../circuit/boards.ts";
 import { CIRCUIT_LIMITS, snapOrigin, validEndpoint, emptyCircuit, nextId, pinKey, pinWorld, readCircuit, sizeOf, splitKey, type CircuitDoc, type JointQuality, type PartInst, type Rot } from "../circuit/model.ts";
@@ -294,7 +294,11 @@ export class CircuitView {
     this.extra = [this.fpga];
     this.storeKey = `circuit:${projectIdentity(bench.project)}`;
     this.source = bench.project.circuit === undefined ? "" : JSON.stringify(bench.project.circuit);
-    const saved = (() => { try { const raw = storage.get(this.storeKey); const v = raw ? JSON.parse(raw) : null; if (v && v.doc) return v.source === this.source ? v.doc : null; return null; } catch { return null; } })();
+    const saved = readCache(this.storeKey, `circuit:${def.id}:${bench.project.name}`, (value, legacy) => {
+      const v = value as { source?: unknown; doc?: unknown; parts?: unknown } | null;
+      if (v?.doc) return v.source === this.source ? v.doc : null;
+      return legacy && Array.isArray(v?.parts) && !this.source ? v : null;
+    }, doc => JSON.stringify({ source: this.source, doc }));
     const initial = saved ?? bench.project.circuit;
     this.doc = initial ? readCircuit(initial, this.extra) : this.starter();
     root.innerHTML = this.template();
@@ -329,10 +333,10 @@ export class CircuitView {
         <button class="sb-btn sb-icon-only" data-act="undo" title="${t("Undo")} (Ctrl+Z)" aria-label="${t("Undo")}">${icon("M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3")}</button>
         <button class="sb-btn sb-icon-only" data-act="fit" title="${t("Fit to view")}" aria-label="${t("Fit to view")}">${icon("maximize")}</button>
         <button class="sb-btn sb-ghost sb-icon-only" data-act="clear" title="${t("Clear circuit")}" aria-label="${t("Clear circuit")}">${icon("close")}</button>
+        <button class="sb-btn" data-act="properties" aria-expanded="true">${t("Properties")}</button>
         <span class="cv-status" data-status aria-live="polite"></span>
       </div>
       <p class="cv-limits">${t("Digital connectivity model: resistance values, currents and electrical ratings are ignored. Dividers, series LEDs and analog levels are not modelled.")} ${t("FPGA and MCU clocks are independent; cross-device pulses and feedback timing are not modelled. Speed applies to FPGA only.")} ${t("Keyboard: choose a library part, then Enter on the canvas places it at the centre. Full keyboard wiring is not supported.")}</p>
-      <button class="sb-btn" data-act="properties" aria-expanded="true">${t("Properties")}</button>
       <div class="cv-body">
         <aside class="cv-lib">${lib}</aside>
         <div class="cv-canvas" tabindex="0"><svg xmlns="http://www.w3.org/2000/svg"><defs><radialGradient id="cv-solder" cx="35%" cy="30%"><stop offset="0" stop-color="#ffffff"/><stop offset=".45" stop-color="#c9ced6"/><stop offset="1" stop-color="#7b828d"/></radialGradient></defs><g class="cv-world"></g><g class="cv-overlay"></g></svg><div class="cv-hint" data-hint></div><div class="cv-thermo" data-thermo hidden></div><div class="cv-tip" hidden></div></div>
@@ -814,7 +818,11 @@ export class CircuitView {
     canvas.addEventListener("pointermove", (e) => {
       if (pointers.has(e.pointerId)) pointers.set(e.pointerId, [e.clientX, e.clientY]);
       if (pinch && pointers.size === 2) { const [a, b] = [...pointers.values()]; this.zoomAt((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (pinch.k * Math.hypot(a[0] - b[0], a[1] - b[1])) / pinch.d / this.view.k); return; }
-      if (pendingTouch && Math.hypot(e.clientX - pendingTouch.clientX, e.clientY - pendingTouch.clientY) > 8) pendingTouch = null;
+      if (pendingTouch) {
+        if (Math.hypot(e.clientX - pendingTouch.clientX, e.clientY - pendingTouch.clientY) <= 8) return;
+        const start = pendingTouch; pendingTouch = null;
+        if (!this.placing && this.tool === "select" && (start.target as Element).closest("[data-part]")) { pan = null; act(start); }
+      }
       const [gx, gy] = this.grid(e);
       if (drag) {
         const p = this.doc.parts.find((q) => q.id === drag!.id);

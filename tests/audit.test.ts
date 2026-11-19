@@ -21,7 +21,7 @@ test("netlist limits stop oversized literals, replications and selects", () => {
   assert.throws(() => compile("module t(input a, output [3:0] b); assign b = {70000{a}}; endmodule"), /replication count/);
   assert.throws(() => compile("module t(input a, output [70000:0] b); assign b = 1'b0; endmodule"), /between 1 and/);
   assert.throws(() => compile("module t(input [31:0] a, output b); assign b = a[32]; endmodule"), /outside the signal/);
-  assert.throws(() => compile("module t(input [7:0] a, output b); assign b = a < 8'shff; endmodule"), /Signed literals/);
+  assert.doesNotThrow(() => compile("module t(input [7:0] a, output b); assign b = a < 8'shff; endmodule"), "mixed signed and unsigned operands compare unsigned");
 });
 
 test("signals named like object members compile", () => {
@@ -103,8 +103,8 @@ test("a replay check reads the outputs before the stimulus of the same instant",
 });
 
 test("review fixes: signed literals, clock from a bus, disjoint assignment kinds and limits", () => {
-  assert.throws(() => compile("module t(input [7:0] a, output [7:0] b); assign b = a + 8'sh01; endmodule"), /Model limit: Signed literals/);
-  assert.throws(() => compile("module t(input [7:0] a, output b); assign b = a < 8'shff; endmodule"), /Signed literals/);
+  assert.doesNotThrow(() => compile("module t(input [7:0] a, output [7:0] b); assign b = a + 8'sh01; endmodule"), "mixed operands are unsigned");
+  assert.doesNotThrow(() => compile("module t(input [7:0] a, output b); assign b = a < 8'shff; endmodule"), "mixed signed and unsigned operands compare unsigned");
   assert.equal(compile("module c(input k, output reg q); always @(posedge k) q <= ~q; endmodule module t(input [1:0] clks, output q); wire [1:0] w; assign w = clks; c u(.k(w[0]), .q(q)); endmodule").registers, 1);
   compile("module t(input clk, output reg [1:0] q); always @(posedge clk) begin q[0] <= ~q[0]; q[1] = q[0]; end endmodule");
   assert.throws(() => compile("module t(input [39:0] a, output [39:0] b); assign b = {65536{a}}; endmodule"), /between 1 and/);

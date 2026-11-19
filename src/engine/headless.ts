@@ -1,5 +1,5 @@
 import type { BoardDef } from "../core/board.ts";
-import type { ScenarioStep } from "../core/docs.ts";
+import { MAX_RUN, type ScenarioStep } from "../core/docs.ts";
 import type { ProjectPackage } from "../core/project.ts";
 import { evaluateExpectation, inputStates, levelsAt, readDisplay, validateTests, type CheckResult, type Expectation, type Probe, type TestScenario, type TestSuite } from "../core/tests.ts";
 import { Engine } from "./engine.ts";
@@ -73,7 +73,9 @@ function runReplay(engine: Engine, board: BoardDef, hz: number, suite: TestSuite
   const times = [...new Set([from, to, ...events.map(([t]) => t), ...checks.map(({ c }) => c.at)])].sort((a, b) => a - b);
   for (const t of times) {
     const target = Math.floor((t - from) * perMs);
-    engine.run(target - cycles);
+    let left = target - cycles;
+    if (engine.cycles + left > engine.cycleLimit) throw new Error(`The run needs more than ${engine.cycleLimit} clock cycles`);
+    while (left > 0) { const n = Math.min(left, MAX_RUN); engine.run(n); left -= n; }
     cycles = target;
     while (k < checks.length && checks[k].c.at === t) {
       const results = evaluate(engine, board, checks[k].c.expect);

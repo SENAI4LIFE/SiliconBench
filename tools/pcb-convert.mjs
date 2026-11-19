@@ -1,5 +1,5 @@
 // Usage: node tools/pcb-convert.mjs <directory containing the four official CAD files>
-// Only derived geometry is written; source files and their text remain outside the repository.
+// Only derived geometry and attribution notices are written; CAD files remain outside the repository.
 import { readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
 import { join, basename, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -197,6 +197,20 @@ const urls = [
   'https://github.com/icebreaker-fpga/icebreaker/blob/master/hardware/v1.0e/icebreaker.kicad_pcb'
 ];
 
+export function attribution(type, text) {
+  const copyright = type === 'icebreaker'
+    ? ks(k(sexpr(text), 'title_block'), 'comment').map(c => c[2]).filter(c => /\(C\)|copyright/i.test(c))
+    : [...new Set([...text.matchAll(/<description>(Copyright[^<]*)<\/description>/gi)].map(m => decode(m[1])))];
+  if (!copyright.length) throw Error(`Missing upstream copyright for ${type}`);
+  return {
+    creator: type === 'icebreaker' ? 'Piotr Esden-Tempski; 1BitSquared' : 'Arduino LLC',
+    copyright,
+    licence: 'CC BY-SA 4.0',
+    licenceUrl: 'https://creativecommons.org/licenses/by-sa/4.0/',
+    changes: 'PCB geometry was converted from the upstream CAD layout to compact simulator grid coordinates and SVG paths.'
+  };
+}
+
 function findFile(root, name) {
   for (const e of readdirSync(root, { withFileTypes: true })) {
     if (e.isFile() && e.name === name) return join(root, e.name);
@@ -215,12 +229,13 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   ];
   for (const [i, [type, name, revision]] of specs.entries()) {
     const file = findFile(root, name); if (!file) throw Error(`Missing ${name}`);
-    const raw = name.endsWith('.brd') ? parseEagle(readFileSync(file, 'utf8')) : parseKicad(readFileSync(file, 'utf8'));
+    const text = readFileSync(file, 'utf8');
+    const raw = name.endsWith('.brd') ? parseEagle(text) : parseKicad(text);
     if (process.argv.includes('--inspect')) {
       console.log(type, JSON.stringify({ parts: raw.parts, headers: raw.pads.filter(p => /^(JP|J|P|IO|AD|POWER|XIO)/.test(p.ref)), outline: polygon(raw.edges), tracks: raw.tracks.length, omitted: raw.omitted }));
       continue;
     }
-    convert(type, raw, { file: basename(file), url: urls[i], licence: 'CC BY-SA 4.0', revision });
+    convert(type, raw, { file: basename(file), url: urls[i], revision, ...attribution(type, text) });
   }
 }
 
@@ -339,8 +354,9 @@ function convert(type, raw, source) {
   const residual = Math.max(...Object.values(pinPads).map(i => dist(map(raw.pads[i].at), [raw.pads[i].at[0] / grid + ox, raw.pads[i].at[1] * flip / grid + oy])));
   if (residual >= 0.05) throw Error(`Header fit residual ${residual}`);
   const dest = join(dirname(fileURLToPath(import.meta.url)), '../src/circuit/pcb'); mkdirSync(dest, { recursive: true });
-  const text = `// Derived from ${source.file}. ${source.licence}; attribution and revision in source.\nimport type { BoardPcb } from './types.ts';\nexport const pcb: BoardPcb = ${JSON.stringify(pcb)};\n`;
-  if (Buffer.byteLength(text) > 80_000) throw Error(`${type}: ${Buffer.byteLength(text)} bytes exceeds compact-module budget`);
+  const notice = [source.creator, ...source.copyright, `${source.licence}: ${source.licenceUrl}`, `${source.file}: ${source.url}`, source.revision, source.changes].join('\n').replace(/\*\//g, '* /');
+  const text = `/*\n${notice}\n*/\nimport type { BoardPcb } from './types.ts';\nexport const pcb: BoardPcb = ${JSON.stringify(pcb)};\n`;
+  if (Buffer.byteLength(text) > 82_000) throw Error(`${type}: ${Buffer.byteLength(text)} bytes exceeds compact-module budget`);
   writeFileSync(join(dest, `${type}.ts`), text);
   console.log(`${type}: maximum pin fit residual ${residual.toFixed(6)} grid units; ${Buffer.byteLength(text)} bytes; ${raw.parts.length} parts, ${raw.tracks.length} tracks, ${raw.pads.length} pads`);
   console.log('Excluded:', [...new Set(raw.omitted)].join('; ') || 'none');

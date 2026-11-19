@@ -147,11 +147,10 @@ function parse(text: string): Record<string, Module> {
   function primary(): Node {
     const x = peek();
     if (x.k === "num") {
-      if (x.s) throw new NetlistError("Model limit: Signed literals are not supported");
       const value = numberValue(x);
       const digits = x.d.replace(/^0+/, "");
       if (x.implicitSigned && (digits.length > 10 || (digits.length === 10 && digits > "2147483647"))) throw new NetlistError("Model limit: large unsized signed literals are not supported; use an unsigned sized literal");
-      p++; return { t: "num", v: value, w: x.w, s: !!x.implicitSigned };
+      p++; return { t: "num", v: value, w: x.w, s: !!(x.s || x.implicitSigned) };
     }
     if (is("(")) { take("("); const r = expr(); take(")"); return r; }
     if (is("{")) {
@@ -174,7 +173,6 @@ function parse(text: string): Record<string, Module> {
   function unary(): Node {
     if (["~", "!", "-", "&", "|", "^", "~&", "~|", "~^"].some(is)) {
       const op = take().v, a = unary();
-      if (a.s && (op === "-" || op === "~")) throw new NetlistError("Model limit: Signed arithmetic is not supported; use unsigned sized operands");
       return { t: "un", op, a };
     }
     return primary();
@@ -185,8 +183,6 @@ function parse(text: string): Record<string, Module> {
     let a = binary(level + 1);
     while (peek().k === "op" && LEVELS[level].includes(peek().v as string)) {
       const op = take().v as string, b = binary(level + 1);
-      const signed = ["<<", ">>", "<<<", ">>>"].includes(op) ? a.s : a.s && b.s;
-      if (signed && !["&&", "||"].includes(op)) throw new NetlistError("Model limit: Signed arithmetic is not supported; use unsigned sized operands");
       a = { t: "bin", op, a, b };
     }
     return a;
@@ -417,7 +413,17 @@ export function compile(text: string, options: CompileOptions = {}): Simulation 
   const widths = [...d.assigns.map((a) => Math.max(maxWidth(a.v), maxWidth(a.target))), ...d.comb.map(maxWidth), ...d.seq.map((x) => maxWidth(x.c)), ...d.init.map(maxWidth)];
   if (!big) big = widths.some((w) => w > 32);
   const bool = (c: string) => `(${c})!==${zero()}`;
-  function gen(node: Node, ctx = 0): string {
+  const comparisons = ["==", "!=", "===", "!==", "<", "<=", ">", ">="];
+  const shifts = ["<<", ">>", "<<<", ">>>"];
+  function signed(node: Node): boolean {
+    if (node.t === "num") return !!node.s;
+    if (node.t === "un") return ["~", "-"].includes(node.op) && signed(node.a);
+    if (node.t === "bin") return ![...comparisons, "&&", "||"].includes(node.op) && signed(node.a) && (shifts.includes(node.op) || signed(node.b));
+    return node.t === "mux" && signed(node.a) && signed(node.b);
+  }
+  const signedLimit = () => { throw new NetlistError("Model limit: Signed extension, comparison and arithmetic right shift are not supported; use unsigned operands"); };
+  function gen(node: Node, ctx = 0, unsigned = false): string {
+    if (!unsigned && signed(node) && ctx > width(node)) signedLimit();
     switch (node.t) {
       case "num": return lit(node.v);
       case "id": return ref(node.n);
@@ -438,7 +444,7 @@ export function compile(text: string, options: CompileOptions = {}): Simulation 
       }
       case "rep": return gen({ t: "cat", a: Array(node.n).fill(node.a) });
       case "un": {
-        if (node.op === "~" || node.op === "-") { const wu = Math.max(width(node.a), ctx); return mask(`${node.op}${gen(node.a, wu)}`, wu); }
+        if (node.op === "~" || node.op === "-") { const wu = Math.max(width(node.a), ctx); return mask(`${node.op}${gen(node.a, wu, unsigned || !signed(node))}`, wu); }
         const a = gen(node.a), w = width(node.a);
         if (node.op === "!") return `((${a})===${zero()}?${one()}:${zero()})`;
         const all = big ? L(w) : w >= 32 ? "4294967295" : L(w);
@@ -455,7 +461,11 @@ export function compile(text: string, options: CompileOptions = {}): Simulation 
         const compare = ["==", "!=", "===", "!==", "<", "<=", ">", ">="].includes(node.op);
         const w = context || shift ? Math.max(width(node), ctx) : width(node);
         const wc = compare ? Math.max(width(node.a), width(node.b)) : 0;
-        const a = gen(node.a, context || shift ? w : wc), b = gen(node.b, context ? w : wc);
+        const operandUnsigned = compare ? !(signed(node.a) && signed(node.b)) : unsigned || !signed(node);
+        if (compare && !operandUnsigned && ["<", "<=", ">", ">="].includes(node.op)) signedLimit();
+        if (node.op === ">>>" && !operandUnsigned) signedLimit();
+        const a = gen(node.a, context || shift ? w : wc, (context || shift || compare) && operandUnsigned);
+        const b = gen(node.b, context ? w : wc, (context || compare) && operandUnsigned);
         switch (node.op) {
           case "&": case "|": case "^": return mask(`${a}${node.op}${b}`, w);
           case "~^": case "^~": return mask(`~(${a}^${b})`, w);
@@ -474,7 +484,7 @@ export function compile(text: string, options: CompileOptions = {}): Simulation 
         }
         throw new NetlistError(`Unsupported operator: ${node.op}`);
       }
-      case "mux": { const wm = Math.max(width(node), ctx); return `(${bool(gen(node.c))}?${gen(node.a, wm)}:${gen(node.b, wm)})`; }
+      case "mux": { const wm = Math.max(width(node), ctx), u = unsigned || !signed(node); return `(${bool(gen(node.c))}?${gen(node.a, wm, u)}:${gen(node.b, wm, u)})`; }
     }
     throw new NetlistError(`Unknown node ${node.t}`);
   }

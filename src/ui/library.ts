@@ -3,6 +3,11 @@ import { esc, h } from "./dom.ts";
 import { addTranslations, t } from "./i18n.ts";
 import { icon } from "./icons.ts";
 import { drawPart } from "./circuit-view.ts";
+import type { BoardPcb } from "../circuit/pcb/types.ts";
+
+export function pcbAttribution(source: BoardPcb["source"]): string {
+  return `<p class="sb-note lib-attribution">${esc(source.creator)}<br>${source.copyright.map(esc).join("<br>")}<br><a href="${esc(source.licenceUrl)}" target="_blank" rel="noopener noreferrer">${esc(source.licence)}</a> · <a href="${esc(source.url)}" target="_blank" rel="noopener noreferrer">${esc(source.file)}</a> (${esc(source.revision)})<br>${esc(source.changes)}</p>`;
+}
 
 addTranslations("pt", {
   "Library": "Biblioteca", "Boards and templates": "Placas e modelos",
@@ -43,6 +48,7 @@ export function buildLibrary(root: HTMLElement, base: string) {
       <div class="lib-thumb"><svg viewBox="-1.2 -1.2 ${d.w + 1.4} ${d.h + 1.4}" aria-hidden="true">${drawPart(d, { id: "x", type: d.type, x: 0, y: 0 })}</svg></div>
       <h3>${esc(t(d.name))}</h3>
       <dl>${d.mcu ? `<dt>${t("Processor")}</dt><dd>${esc(d.mcu)}</dd>` : ""}${d.run ? `<dt>${t("Simulation")}</dt><dd>${esc(t(d.run))}</dd>` : ""}${d.licence ? `<dt>${t("Licence")}</dt><dd>${esc(t(d.licence))}</dd>` : ""}</dl>
+      ${d.style?.pcb ? pcbAttribution(d.style.pcb.source) : ""}
       ${d.style?.components?.length ? `<p class="lib-parts">${d.style.components.filter((c) => c.kind !== "passive").map((c) => `<span title="${esc(t(c.detail))}">${esc(t(c.name))}</span>`).join("")}</p>` : ""}
       ${d.note ? `<p class="sb-note">${esc(t(d.note))}</p>` : ""}
       <div class="lib-actions"><button class="sb-btn" data-pinout="${esc(d.type)}" aria-expanded="false">${icon("pin")}<span>${t("Pinout")}</span></button>${(d.docs ?? []).map((x) => `<a class="sb-btn sb-ghost" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${icon("doc")}<span>${esc(t(x.label))}</span></a>`).join("")}</div>

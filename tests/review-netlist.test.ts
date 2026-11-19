@@ -30,8 +30,13 @@ test("5: X and Z never become driven zeroes", () => {
   for (const literal of ["1'bx", "4'hx"]) assert.doesNotThrow(() => compile(`module t(output y); assign y=${literal}; endmodule`), "X is a synthesis don't-care, taken as 0");
 });
 
-test("6: signed literals and declarations are rejected consistently", () => {
-  for (const expression of ["8'shff", "8'sh01 + 1", "{8'shff}", "1 ? 8'shff : 0", "(8'shff + 0) < 1"]) assert.throws(() => compile(`module t(output [15:0] y); assign y=${expression}; endmodule`), /Model limit: Signed literals/);
+test("6: signed semantics follow Verilog: mixed operands are unsigned, real sign extension is a model limit", () => {
+  for (const expression of ["8'shff", "(8'shff + 0) < 1", "8'sh80 >>> 1"]) assert.throws(() => compile(`module t(output [15:0] y); assign y=${expression}; endmodule`), /Model limit: Signed/);
+  const mixed = compile("module t(input [7:0] a, output [7:0] y, output z, output [7:0] c); assign y = a + 8'sh01; assign z = a < 8'shff; assign c = {8'shff}; endmodule");
+  mixed.write("a", 7); mixed.settle();
+  assert.equal(mixed.read("y"), 8);
+  assert.equal(mixed.read("z"), 1);
+  assert.equal(mixed.read("c"), 255);
   assert.throws(() => compile("module t(input signed [7:0] a, output y); assign y=a; endmodule"), /Model limit: Signed ports/);
   for (const expression of ["-1", "~0", "1-2", "1 << 31", "-(1 ? 1 : 0)", "4294967295", "4294967296"]) assert.throws(() => compile(`module t(output [63:0] y); assign y=${expression}; endmodule`), /Model limit:.*[Ss]igned/);
   const unsigned = compile("module t(output [63:0] y); assign y=-64'd1; endmodule");

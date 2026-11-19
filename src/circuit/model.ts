@@ -5,14 +5,22 @@ export interface PartInst { id: string; type: string; x: number; y: number; rot?
 export interface WireInst { id: string; a: string; b: string; color?: string }
 export type JointQuality = "good" | "cold" | "bridge";
 export interface Joint { at: string; quality: JointQuality; bridge?: string; peak?: number }
-export interface CircuitDoc { format: "siliconbench-circuit"; version: 1; parts: PartInst[]; wires: WireInst[]; joints: Joint[]; firmware?: Record<string, string> }
+export interface CircuitDoc { format: "siliconbench-circuit"; version: 2; parts: PartInst[]; wires: WireInst[]; joints: Joint[]; firmware?: Record<string, string> }
 
-export const emptyCircuit = (): CircuitDoc => ({ format: "siliconbench-circuit", version: 1, parts: [], wires: [], joints: [] });
+export const emptyCircuit = (): CircuitDoc => ({ format: "siliconbench-circuit", version: 2, parts: [], wires: [], joints: [] });
+
+// Version 1 pin-1 offsets and body dimensions, needed for rotated origins.
+const V1_FOOTPRINTS: Record<string, { x: number; y: number; w: number; h: number }> = {
+  "arduino-nano": { x: 1, y: 1, w: 17, h: 8 },
+  "arduino-uno-r3": { x: 8, y: 1, w: 27, h: 21 },
+  "arduino-mega-2560": { x: 8, y: 1, w: 40, h: 21 },
+  "icebreaker": { x: 2, y: 12, w: 28, h: 15 }
+};
 
 export const pinKey = (part: string, pin: string) => `${part}:${pin}`;
 export const splitKey = (key: string): [string, string] => { const i = key.indexOf(":"); return [key.slice(0, i), key.slice(i + 1)]; };
 
-export function rotate(def: PartDef, p: { x: number; y: number }, rot: Rot = 0): [number, number] {
+export function rotate(def: Pick<PartDef, "w" | "h">, p: { x: number; y: number }, rot: Rot = 0): [number, number] {
   switch (rot) {
     case 90: return [def.h - 1 - p.y, p.x];
     case 180: return [def.w - 1 - p.x, def.h - 1 - p.y];
@@ -51,7 +59,7 @@ const num = (v: unknown, lo: number, hi: number) => typeof v === "number" && Num
 export function readCircuit(raw: unknown, extra: PartDef[] = []): CircuitDoc {
   const doc = emptyCircuit();
   if (!raw || typeof raw !== "object") return doc;
-  const r = raw as Partial<CircuitDoc>;
+  const r = raw as Partial<Omit<CircuitDoc, "version">> & { version?: number };
   for (const name of ["parts", "wires", "joints"] as const) {
     if (Array.isArray(r[name]) && r[name]!.length > CIRCUIT_LIMITS[name]) throw new Error("Circuit exceeds document limits");
   }
@@ -63,17 +71,33 @@ export function readCircuit(raw: unknown, extra: PartDef[] = []): CircuitDoc {
     const props: Record<string, string> = {};
     if (p.props && typeof p.props === "object") for (const [k, v] of Object.entries(p.props).slice(0, 16)) if (typeof v === "string") props[k.slice(0, 32)] = v.slice(0, 64);
     ids.add(p.id);
-    doc.parts.push({ id: p.id, type: p.type, x: p.x, y: p.y, rot, props, ...(p.pressed ? { pressed: true } : {}), ...(p.pos === 1 ? { pos: 1 as const } : {}) });
+    let x = p.x, y = p.y;
+    const old = r.version === 1 ? V1_FOOTPRINTS[p.type] : undefined;
+    if (old) {
+      const def = partDef(p.type, extra)!;
+      const [ox, oy] = rotate(old, old, rot), [nx, ny] = rotate(def, def.pins[0], rot);
+      x += ox - nx; y += oy - ny;
+    }
+    doc.parts.push({ id: p.id, type: p.type, x, y, rot, props, ...(p.pressed ? { pressed: true } : {}), ...(p.pos === 1 ? { pos: 1 as const } : {}) });
   }
   const pinSets = new Map(doc.parts.map((p) => [p.id, new Set(partDef(p.type, extra)?.pins.map((q) => q.id) ?? [])]));
   const solderable = new Set(doc.parts.filter((p) => partDef(p.type, extra)?.solder).map((p) => p.id));
   const validKey = (k: unknown): k is string => { if (typeof k !== "string" || k.length >= 100) return false; const [part, pin] = splitKey(k); return !!pinSets.get(part)?.has(pin); };
   const padKey = (k: unknown): k is string => validKey(k) && solderable.has(splitKey(k)[0]);
   const wids = new Set<string>();
+  const endpoint = (key: string): string => {
+    if (r.version !== 1 || typeof key !== "string") return key;
+    const [id, pin] = splitKey(key);
+    const part = doc.parts.find(p => p.id === id);
+    const rail = /^(tp|tn|bp|bn)(61|62|63)$/.exec(pin);
+    return part?.type === "breadboard-full" && rail ? pinKey(id, `${rail[1]}59`) : key;
+  };
   for (const w of Array.isArray(r.wires) ? r.wires.slice(0, 5000) : []) {
-    if (!w || typeof w.id !== "string" || !ID.test(w.id) || wids.has(w.id) || !validKey(w.a) || !validKey(w.b) || w.a === w.b) continue;
+    if (!w) continue;
+    const a = endpoint(w.a), b = endpoint(w.b);
+    if (typeof w.id !== "string" || !ID.test(w.id) || wids.has(w.id) || !validKey(a) || !validKey(b) || a === b) continue;
     wids.add(w.id);
-    doc.wires.push({ id: w.id, a: w.a, b: w.b, ...(typeof w.color === "string" && /^#[0-9a-f]{6}$/i.test(w.color) ? { color: w.color } : {}) });
+    doc.wires.push({ id: w.id, a, b, ...(typeof w.color === "string" && /^#[0-9a-f]{6}$/i.test(w.color) ? { color: w.color } : {}) });
   }
   const adjacent = (a: string, b: string) => {
     const part = doc.parts.find((p) => p.id === splitKey(a)[0])!, def = partDef(part.type, extra)!;

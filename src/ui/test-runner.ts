@@ -10,11 +10,12 @@ export class Cancelled extends Error {}
 
 export class TestRunner {
   private cancelled = false;
+  private wake: (() => void) | null = null;
   private readonly bench: Workbench;
   constructor(bench: Workbench) { this.bench = bench; }
 
   get wasCancelled() { return this.cancelled; }
-  cancel() { this.cancelled = true; }
+  cancel() { this.cancelled = true; this.wake?.(); }
 
   private guard() { if (this.cancelled) throw new Cancelled("Stopped"); }
 
@@ -48,6 +49,15 @@ export class TestRunner {
 
   private async pause() { await new Promise((r) => setTimeout(r, 0)); }
 
+  private wait(ms: number): Promise<void> {
+    this.guard();
+    return new Promise(resolve => {
+      const done = () => { clearTimeout(timer); this.wake = null; resolve(); };
+      const timer = setTimeout(done, ms);
+      this.wake = done;
+    });
+  }
+
   private finish() { busy = false; this.bench.testExecution = false; this.bench.circuit?.resumeAfterTest(); this.bench.redraw(); }
 
   private async runCycles(cycles: number, realTime: boolean) {
@@ -59,7 +69,7 @@ export class TestRunner {
       const start = performance.now();
       this.bench.host.send({ type: "run", cycles: n });
       await this.bench.settled(); this.guard();
-      if (realTime) { await new Promise(r => setTimeout(r, Math.max(0, n / hz / speed * 1000 - (performance.now() - start)))); this.guard(); }
+      if (realTime) { await this.wait(Math.max(0, n / hz / speed * 1000 - (performance.now() - start))); this.guard(); }
       else { await this.pause(); this.guard(); }
       left -= n;
     }
