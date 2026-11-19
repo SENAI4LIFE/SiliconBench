@@ -31,7 +31,7 @@ export class InstrumentPanel {
     root.innerHTML = `<div class="cv-instrument"><h4>${t("Logic probe / multimeter")}</h4>
       <label class="sb-field">${t("Probe pin")}<select class="sb-select" data-probe-pin></select></label>
       <p class="sb-note">${t("Click a pin or wire, or select a pin here.")}</p>
-      <dl class="cv-facts"><dt>${t("Net")}</dt><dd data-probe-net></dd><dt>${t("Logic level")}</dt><dd data-probe-level></dd><dt>${t("Nominal voltage")}</dt><dd data-probe-voltage></dd><dt>${t("Drivers")}</dt><dd data-probe-drivers></dd></dl></div>
+      <dl class="cv-facts"><dt>${t("Net")}</dt><dd data-probe-net></dd><dt>${t("Logic level")}</dt><dd data-probe-level></dd><dt>${t("DC voltage")}</dt><dd data-probe-voltage></dd><dt>${t("Branch current")}</dt><dd data-probe-current></dd><dt>${t("Part power")}</dt><dd data-probe-power></dd><dt>${t("Drivers")}</dt><dd data-probe-drivers></dd></dl><p class="sb-note">${t("DC estimates use heuristic source resistance and LED curves; see Circuit model sources. Current follows the component branch; power is the part total.")}</p></div>
       <div class="cv-instrument"><h4>${t("Serial plotter")}</h4><label class="sb-field">${t("Arduino board")}<select class="sb-select" data-plot-board></select></label>
       <p class="sb-note">${t("Numbers separated by commas, spaces or tabs; optional name:value. Last 300 samples, up to 8 series. Autoscale.")}</p>
       <button class="sb-btn" data-plot-pause aria-pressed="false">${t("Pause plot")}</button>
@@ -65,7 +65,9 @@ export class InstrumentPanel {
     const put = (field: string, value: string) => { this.root.querySelector(`[data-probe-${field}]`)!.textContent = value; };
     put("net", probe?.net ?? t("Choose a pin"));
     put("level", probe?.level === 1 ? t("High (1)") : probe?.level === 0 ? t("Low (0)") : t("not modelled"));
-    put("voltage", probe?.voltage == null ? t("not modelled") : `${probe.voltage} V`);
+    put("voltage", probe?.voltage == null ? t("not modelled") : `${Number(probe.voltage.toPrecision(5))} V`);
+    put("current", probe?.current == null ? t("not modelled") : `${(probe.current * 1000).toPrecision(5)} mA`);
+    put("power", probe?.power == null ? t("not modelled") : `${probe.power.toPrecision(5)} W`);
     put("drivers", probe ? [...probe.drivers.map(d => `${d.key} (${t(d.kind)})`), ...(!probe.driversKnown ? [t("not modelled")] : [])].join(", ") || t("No modelled drivers") : t("not modelled"));
     const boards = s.doc.parts.filter(p => p.type.startsWith("arduino-"));
     const boardSignature = JSON.stringify(boards.map(p => [p.id, p.type]));

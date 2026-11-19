@@ -2,6 +2,8 @@ import { diagnostic } from "./diagnostics.ts";
 import type { CircuitPacket, McuSnapshot } from "../circuit/runtime.ts";
 import type { createCircuitHost } from "./circuit-host.ts";
 import { createEvaluator } from "../circuit/incremental.ts";
+import { RATINGS, RATING_SOURCES, stresses, FailureTracker, replacePart } from "../circuit/ratings.ts";
+import type { Damage } from "../circuit/model.ts";
 import { loadBoardGeometry } from "../circuit/pcb-load.ts";
 import { pushHistory } from "./history.ts";
 import { resistanceBands } from "../circuit/resistance.ts";
@@ -22,6 +24,24 @@ import { InstrumentPanel, type InstrumentSnapshot } from "./instruments/panel.ts
 import { fitThumbnail, svgThumbnail } from "./thumbnail.ts";
 
 addTranslations("pt", {
+  "Electrolytic capacitor": "Capacitor eletrolítico", "Jumper": "Jumper", "State": "Estado", "closed": "fechado", "open": "aberto",
+  "DC open circuit. Reverse voltage above 1 V vents the capacitor (heuristic).": "Circuito aberto em CC. Tensão reversa acima de 1 V estufa o capacitor (heurística).",
+  "Replace": "Substituir", "Circuit model sources": "Fontes do modelo de circuito",
+  "DC operating point with heuristic source resistance and LED curves; digital levels remain the logic model. No AC or transient behaviour.": "Ponto de operação CC com resistência de fonte e curvas de LED heurísticas; os níveis digitais seguem o modelo lógico. Sem comportamento CA ou transitório.",
+  "Heuristics: rails 0.5 Ω; MCU outputs 25 Ω (typical ATmega328P curves at 5 V); FPGA LVTTL 3.3 V outputs 50 Ω; pull-ups 30 kΩ. LED knees: red 2.0 V, yellow 2.1 V, green 2.2 V, blue/white 3.2 V, plus 15 Ω. Numerical heuristics: off-diode conductance 1 pS, zero-ohm resistance 1 µΩ, 100 iterations, 10 nV tolerance, 512 unknowns per island; visual LED-on threshold 1 µA.": "Heurísticas: fontes 0,5 Ω; saídas MCU 25 Ω (curvas típicas do ATmega328P a 5 V); saídas FPGA LVTTL de 3,3 V com 50 Ω; pull-ups 30 kΩ. Joelhos dos LEDs: vermelho 2,0 V, amarelo 2,1 V, verde 2,2 V, azul/branco 3,2 V, mais 15 Ω. Heurísticas numéricas: condutância do diodo desligado 1 pS, resistência de zero ohm 1 µΩ, 100 iterações, tolerância de 10 nV, 512 incógnitas por ilha; limiar visual do LED aceso 1 µA.",
+  "Ratings: LED 20 mA operating target / 30 mA continuous absolute maximum (WP7113ID); resistor 0.25 W (CFR-25); MCU 40 mA per pin / 200 mA VCC or GND (ATmega328P §28.1); UNO USB fuse 500 mA hold (F1).": "Limites: LED alvo de operação 20 mA / máximo absoluto contínuo 30 mA (WP7113ID); resistor 0,25 W (CFR-25); MCU 40 mA por pino / 200 mA VCC ou GND (ATmega328P §28.1); fusível USB UNO retenção de 500 mA (F1).",
+  "Failure heuristics: continuously above a limit for 2 s, immediately above 2×; fuse resets after 5 s only if prospective current is safe. Capacitor reverse threshold 1 V. Glow starts at 80% of a rating. Pads lift after more than 5 s above 400 °C. No thermal model beyond these heuristics. Replace clears damage on the selected part.": "Heurísticas de falha: acima de um limite continuamente por 2 s, imediatamente acima de 2×; o fusível rearma após 5 s apenas se a corrente prevista for segura. Limiar reverso do capacitor 1 V. Brilho a partir de 80% de um limite. Pads descolam após mais de 5 s acima de 400 °C. Sem modelo térmico além dessas heurísticas. Substituir remove os danos do componente selecionado.",
+  "Solder heating parameters are heuristics: ambient 25 °C, time constant 1 s, neighbouring temperature coupling 0.45 and time-constant multiplier 2.2.": "Os parâmetros de aquecimento da solda são heurísticos: ambiente de 25 °C, constante de tempo de 1 s, acoplamento de temperatura vizinho de 0,45 e multiplicador da constante de tempo de 2,2.",
+  "DC: floating network; voltage and current are not modelled.": "CC: rede flutuante; tensão e corrente não modeladas.",
+  "DC: singular matrix; affected network is not modelled.": "CC: matriz singular; rede afetada não modelada.",
+  "DC: diode iteration did not converge; affected network is not modelled.": "CC: iteração dos diodos não convergiu; rede afetada não modelada.",
+  "DC: network exceeds the heuristic solver budget; not modelled.": "CC: rede excede o orçamento heurístico do solucionador; não modelada.",
+  "DC: invalid resistance value; branch is not modelled.": "CC: valor de resistência inválido; ramo não modelado.",
+  "Failures": "Falhas", "LED absolute maximum (WP7113ID)": "máximo absoluto do LED (WP7113ID)", "resistor rating (CFR-25)": "limite do resistor (CFR-25)",
+  "I/O absolute maximum (ATmega328P §28.1)": "máximo absoluto de E/S (ATmega328P §28.1)", "VCC/GND absolute maximum (ATmega328P §28.1)": "máximo absoluto VCC/GND (ATmega328P §28.1)",
+  "USB fuse hold current (UNO F1; heuristic trip)": "corrente de retenção do fusível USB (UNO F1; disparo heurístico)", "reverse voltage (heuristic)": "tensão reversa (heurística)", "above 400 °C (pad-lift heuristic)": "acima de 400 °C (heurística de descolamento do pad)",
+  "{part}: {value} {unit} > {limit} {unit} {cause}": "{part}: {value} {unit} > {limit} {unit} {cause}",
+  "{part}: {value} mA > 20 mA operating target (WP7113ID).": "{part}: {value} mA > alvo de operação de 20 mA (WP7113ID).",
   "Circuit worker unavailable; MCU execution stopped.": "Worker do circuito indisponível; execução do MCU interrompida.",
   "AVR SLEEP": "SLEEP do AVR", "external AREF": "AREF externo",
   "{part}: {feature} not emulated; execution stopped.": "{part}: {feature} não emulado; execução interrompida.",
@@ -78,6 +98,11 @@ const COLORS = ["#d93636", "#1f2937", "#2563eb", "#16a34a", "#e8a400", "#ffffff"
 const LED_RGB: Record<string, string> = { red: "#ff3b30", green: "#22d35a", yellow: "#ffd21f", blue: "#3b82ff", white: "#f4f7ff" };
 type Tool = "select" | "wire" | "solder" | "delete" | "probe";
 const BAND = ["#000", "#7a3f12", "#d42020", "#f07c00", "#f5d000", "#1f9d3a", "#1d4fd8", "#7c3aed", "#808080", "#fff"];
+
+function damageLabel(key: string, damage: Damage): string {
+  const causes = { led: "LED absolute maximum (WP7113ID)", resistor: "resistor rating (CFR-25)", pin: "I/O absolute maximum (ATmega328P §28.1)", mcu: "VCC/GND absolute maximum (ATmega328P §28.1)", polyfuse: "USB fuse hold current (UNO F1; heuristic trip)", reverse: "reverse voltage (heuristic)", pad: "above 400 °C (pad-lift heuristic)" };
+  return t("{part}: {value} {unit} > {limit} {unit} {cause}", { part: key, value: Number(damage.measured.toPrecision(4)), limit: damage.limit, unit: damage.unit, cause: t(causes[damage.cause]) });
+}
 
 function bands(value: string): string[] {
   const b = resistanceBands(value);
@@ -273,6 +298,10 @@ export function drawPart(def: PartDef, inst: PartInst): string {
     }
     case "button":
       return `<rect x="-0.3" y="-0.3" width="2.6" height="2.6" rx="0.2" class="cv-btn-body"/><circle cx="1" cy="1" r="0.75" class="cv-btn-cap${inst.pressed ? " cv-on" : ""}"/>` + label(1, -0.6, p.label ?? "", 0.55, "cv-tag");
+    case "capacitor":
+      return `<path d="M0 1v2M2 1v2" class="cv-lead"/><path d="M-.2 0Q1-.6 2.2 0V2Q1 2.6-.2 2z" fill="#344861" stroke="#96a4b5" stroke-width=".12"/><ellipse cx="1" cy="0" rx="1.2" ry=".45" fill="#b7c0cb"/><path d="M.4 0h1.2M1-.3v.6M1.8.6v1" stroke="#263448" stroke-width=".12"/>`;
+    case "jumper":
+      return `<path d="M0 0h2" class="cv-lead"/><rect x=".25" y="-.35" width="1.5" height=".7" rx=".15" fill="${(p.state ?? "closed") === "closed" ? "#e3bc32" : "#555"}"/>`;
     case "switch":
       return `<rect x="-0.4" y="-0.4" width="2.8" height="1.1" rx="0.15" class="cv-btn-body"/><rect x="${inst.pos === 1 ? 1.25 : 0}" y="-0.25" width="0.75" height="0.8" rx="0.1" class="cv-slider"/>` + label(1, -0.7, p.label ?? "", 0.55, "cv-tag");
     case "seg7": {
@@ -328,11 +357,14 @@ export class CircuitView {
   private readonly mcus = new Map<string, { hex: string; uno: AvrUno | null; error?: string }>();
   private raf = 0;
   private alloy: Alloy = (Object.hasOwn(ALLOYS, storage.get("solder-alloy") ?? "") ? storage.get("solder-alloy") : "Sn63Pb37") as Alloy;
-  private tipTemp = [300, 330, 350, 370, 400].includes(Number(storage.get("solder-tip"))) ? Number(storage.get("solder-tip")) : 350;
+  private tipTemp = [300, 330, 350, 370, 400, 450].includes(Number(storage.get("solder-tip"))) ? Number(storage.get("solder-tip")) : 350;
   private turn = 0;
   private readonly source: string;
   private readonly esp = new Map<string, Esp32Link>();
   private lastRun = 0;
+  private failures = new FailureTracker();
+  private lastElectrical = performance.now();
+  private animatedFailures = new Set<string>();
   private cancelGesture: () => void = () => {};
   private resolving = false;
   private touchReleases = new Map<string, ReturnType<typeof setTimeout>>();
@@ -353,6 +385,7 @@ export class CircuitView {
     }, doc => JSON.stringify({ source: this.source, doc }));
     const initial = saved ?? bench.project.circuit;
     this.doc = initial ? readCircuit(initial, this.extra) : this.starter();
+    this.animatedFailures = new Set(Object.keys(this.doc.damage ?? {}));
     this.workerRequired = true;
     if (typeof Worker !== "undefined") {
       this.remotePending = true;
@@ -412,11 +445,17 @@ export class CircuitView {
       return `<div class="cv-cat"><h4>${t(cat === "boards" ? "Boards" : cat === "prototyping" ? "Prototyping" : "Parts")}</h4>${items.map((d) => `<button class="cv-item" data-place="${esc(d.type)}" draggable="true" title="${esc(t(d.name))}"><svg viewBox="${-0.7} ${-0.9} ${d.w + 0.4} ${d.h + 0.6}" aria-hidden="true">${drawThumbnail(d)}</svg><span>${esc(t(d.name))}</span></button>`).join("")}</div>`;
     }).join("");
     const tool = (id: Tool, ic: string, name: string, key: string) => `<button class="sb-btn sb-icon-only" data-tool="${id}" aria-pressed="${id === this.tool}" title="${t(name)} (${key})" aria-label="${t(name)}">${icon(ic)}</button>`;
-    return `<div class="cv">
+    return `<div class="cv"><style>
+      .cv-dc-effects{pointer-events:none}.cv-dc-warm{fill:#ff8b29;opacity:var(--dc-warm,0);filter:blur(.25px)}
+      .cv-dc-label{font-size:.65px;fill:var(--sb-text);paint-order:stroke;stroke:var(--sb-bg);stroke-width:.12px}
+      .cv-dc-smoke{fill:none;stroke:#6b6461;stroke-width:.18;opacity:0;animation:cv-dc-wisp 1.4s ease-out 1}
+      @keyframes cv-dc-wisp{0%{opacity:0;transform:translateY(0)}20%{opacity:.4}100%{opacity:0;transform:translateY(-3px)}}
+      @media(prefers-reduced-motion:reduce){.cv-dc-smoke{animation:none;display:none}}
+      </style>
       <div class="cv-bar">
         <div class="sb-seg">${tool("select", "M5 3l13 8-6 1.5L9 19z", "Select and move", "V")}${tool("wire", "M4 18c4 0 4-12 8-12s4 12 8 12M4 18h.01M20 18h.01", "Wire", "W")}${tool("solder", "M14 3l7 7-3 3-7-7zM11 6l-7 7v3h3l7-7M5 21h4", "Solder", "S")}${tool("delete", "trash", "Delete", "X")}${tool("probe", "M4 20 16 8M14 6l4 4M16 4l4 4M3 21l3-1", "Probe", "P")}</div>
         <button class="sb-btn" data-act="instruments" aria-expanded="false">${t("Serial plotter")}</button>
-        <div class="cv-solder-set" data-solder-set hidden><label class="sb-field">${t("Solder")}<select class="sb-select" data-alloy>${Object.entries(ALLOYS).map(([k, a]) => `<option value="${k}"${k === this.alloy ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label><label class="sb-field">${t("Iron")}<select class="sb-select" data-tip>${[300, 330, 350, 370, 400].map((v) => `<option value="${v}"${v === this.tipTemp ? " selected" : ""}>${v} °C</option>`).join("")}</select></label><details class="cv-model"><summary>${icon("info")}<span>${t("Model")}</span></summary><p>${t("First-order heating of the pad toward the tip temperature (time constant {tau} s, ambient {amb} °C). As a teaching heuristic, the joint counts as wetted at the liquidus plus {wet} °C, and staying molten for more than {max} s bridges to a neighbouring joint when one is there. Liquidus: Sn63/Pb37 183 °C, Sn60/Pb40 190 °C, SAC305 220 °C. Real wetting and bridging depend on flux, solder amount, tip size, pad copper and lead mass.", { tau: TAU, amb: AMBIENT, wet: WETTING_MARGIN, max: MAX_MOLTEN })}</p></details></div>
+        <div class="cv-solder-set" data-solder-set hidden><label class="sb-field">${t("Solder")}<select class="sb-select" data-alloy>${Object.entries(ALLOYS).map(([k, a]) => `<option value="${k}"${k === this.alloy ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label><label class="sb-field">${t("Iron")}<select class="sb-select" data-tip>${[300, 330, 350, 370, 400, 450].map((v) => `<option value="${v}"${v === this.tipTemp ? " selected" : ""}>${v} °C</option>`).join("")}</select></label><details class="cv-model"><summary>${icon("info")}<span>${t("Model")}</span></summary><p>${t("First-order heating of the pad toward the tip temperature (time constant {tau} s, ambient {amb} °C). As a teaching heuristic, the joint counts as wetted at the liquidus plus {wet} °C, and staying molten for more than {max} s bridges to a neighbouring joint when one is there. Liquidus: Sn63/Pb37 183 °C, Sn60/Pb40 190 °C, SAC305 220 °C. Real wetting and bridging depend on flux, solder amount, tip size, pad copper and lead mass.", { tau: TAU, amb: AMBIENT, wet: WETTING_MARGIN, max: MAX_MOLTEN })}</p></details></div>
         <div class="cv-colors" title="${t("Wire colour")}">${COLORS.map((c, i) => `<button data-color="${c}" style="--c:${c}" aria-pressed="${i === 0}" aria-label="${t("Wire colour")} ${i + 1}"></button>`).join("")}</div>
         <button class="sb-btn sb-icon-only" data-act="rotate" title="${t("Rotate")} (R)" aria-label="${t("Rotate")}">${icon("restart")}</button>
         <button class="sb-btn sb-icon-only" data-act="undo" title="${t("Undo")} (Ctrl+Z)" aria-label="${t("Undo")}">${icon("M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3")}</button>
@@ -426,7 +465,14 @@ export class CircuitView {
         <span class="cv-status" data-status aria-live="polite"></span>
       </div>
       <p class="sb-error" data-save-warning${this.saveFailed ? "" : " hidden"}>${t("Circuit changes could not be saved in this browser. Save a .sbproj before closing.")}</p>
-      <p class="cv-limits">${t("Digital connectivity model: resistance values, currents and electrical ratings are ignored. Dividers, series LEDs and analog levels are not modelled.")} ${t("FPGA and MCU clocks are independent; cross-device pulses and feedback timing are not modelled. Speed applies to FPGA only.")} ${t("Keyboard: choose a library part, then Enter on the canvas places it at the centre. Full keyboard wiring is not supported.")}</p>
+      <p class="cv-limits">${t("DC operating point with heuristic source resistance and LED curves; digital levels remain the logic model. No AC or transient behaviour.")} ${t("FPGA and MCU clocks are independent; cross-device pulses and feedback timing are not modelled. Speed applies to FPGA only.")} ${t("Keyboard: choose a library part, then Enter on the canvas places it at the centre. Full keyboard wiring is not supported.")}</p>
+      <details class="cv-model"><summary>${t("Circuit model sources")}</summary>
+        <p>${t("Heuristics: rails 0.5 Ω; MCU outputs 25 Ω (typical ATmega328P curves at 5 V); FPGA LVTTL 3.3 V outputs 50 Ω; pull-ups 30 kΩ. LED knees: red 2.0 V, yellow 2.1 V, green 2.2 V, blue/white 3.2 V, plus 15 Ω. Numerical heuristics: off-diode conductance 1 pS, zero-ohm resistance 1 µΩ, 100 iterations, 10 nV tolerance, 512 unknowns per island; visual LED-on threshold 1 µA.")}</p>
+        <p>${t("Ratings: LED 20 mA operating target / 30 mA continuous absolute maximum (WP7113ID); resistor 0.25 W (CFR-25); MCU 40 mA per pin / 200 mA VCC or GND (ATmega328P §28.1); UNO USB fuse 500 mA hold (F1).")}</p>
+        <p>${t("Failure heuristics: continuously above a limit for 2 s, immediately above 2×; fuse resets after 5 s only if prospective current is safe. Capacitor reverse threshold 1 V. Glow starts at 80% of a rating. Pads lift after more than 5 s above 400 °C. No thermal model beyond these heuristics. Replace clears damage on the selected part.")}</p>
+        <p>${t("Solder heating parameters are heuristics: ambient 25 °C, time constant 1 s, neighbouring temperature coupling 0.45 and time-constant multiplier 2.2.")}</p>
+        ${Object.entries(RATING_SOURCES).map(([key, url]) => `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc({led:"Kingbright WP7113ID",resistor:"Yageo CFR-25",avr:"ATmega328P",uno:"UNO R3 F1"}[key as keyof typeof RATING_SOURCES])}</a>`).join(" | ")}
+      </details>
       <section class="cv-instruments" data-instruments aria-label="${t("Circuit instruments")}" hidden></section>
       <div class="cv-body">
         <aside class="cv-lib">${lib}</aside>
@@ -462,6 +508,7 @@ export class CircuitView {
   private changed() { this.persist(); this.rebuild(); }
 
   private rebuild() {
+    this.lastElectrical = performance.now(); this.failures = new FailureTracker(); this.localEvaluator = null;
     const ids = new Set(this.doc.parts.map(p => p.id));
     for (const id of this.partMarkup.keys()) if (!ids.has(id)) this.partMarkup.delete(id);
     this.nets = buildNets(this.doc, this.extra);
@@ -558,7 +605,7 @@ export class CircuitView {
     for (const p of [...this.doc.parts].sort((a, b) => order(a) - order(b))) {
       const d = this.def(p);
       if (!d) continue;
-      s += `<g class="cv-part cv-r-${d.role}${p.id === this.selected ? " cv-sel" : ""}" data-part="${esc(p.id)}" transform="translate(${p.x * G} ${p.y * G}) scale(${G})"><g transform="${matrix(d, p.rot)}">${this.markup(d, p)}</g>`;
+      s += `<g class="cv-part cv-r-${d.role}${p.id === this.selected ? " cv-sel" : ""}" data-part="${esc(p.id)}" transform="translate(${p.x * G} ${p.y * G}) scale(${G})"><g data-dc-under transform="${matrix(d, p.rot)}"></g><g transform="${matrix(d, p.rot)}">${this.markup(d, p)}</g><g class="cv-dc-effects" data-dc-effects transform="${matrix(d, p.rot)}"></g>`;
       if (d.role !== "breadboard" && d.role !== "perfboard") s += d.pins.map((pin) => { const [x, y] = pinWorld(d, { ...p, x: 0, y: 0 }, pin); return `<circle cx="${x}" cy="${y}" r="0.17" class="cv-pin"/>`; }).join("");
       s += "</g>";
     }
@@ -636,8 +683,11 @@ export class CircuitView {
 
   private receiveCircuit(packet: CircuitPacket) {
     if (!this.nets || this.disposed) return;
+    if (packet.damage && JSON.stringify(packet.damage) !== JSON.stringify(this.doc.damage ?? {})) {
+      this.doc.damage = packet.damage; this.persist(); if (this.mounted) this.renderProps();
+    }
     const levels = new Map(packet.levels), voltages = new Map(packet.voltages);
-    this.state = { level: key => levels.get(this.nets!.net(key)) ?? null, voltage: key => voltages.get(this.nets!.net(key)) ?? null, leds: new Map(packet.leds), segments: new Map(packet.segments), warnings: packet.warnings };
+    this.state = { dc: packet.dc, level: key => levels.get(this.nets!.net(key)) ?? null, voltage: key => voltages.get(this.nets!.net(key)) ?? null, leds: new Map(packet.leds), segments: new Map(packet.segments), warnings: packet.warnings };
     this.remoteMcus = new Map(packet.mcus);
     this.sendExternal(); this.paintState(this.state);
     const selected = this.selected && this.remoteMcus.get(this.selected);
@@ -659,7 +709,14 @@ export class CircuitView {
 
   private evaluateLocal(input: SimInput) {
     if (!this.localEvaluator || this.evaluatedNets !== this.nets) { this.localEvaluator = createEvaluator(this.doc, this.nets!); this.evaluatedNets = this.nets; }
-    return this.localEvaluator.update(input).state;
+    let state = this.localEvaluator.update(input).state;
+    const now = performance.now(), seconds = (now - (this.lastElectrical ?? now)) / 1000; this.lastElectrical = now;
+    this.failures ??= new FailureTracker();
+    if (state.dc && this.failures.update(this.doc, this.nets!, state.dc, seconds, input)) {
+      this.localEvaluator = createEvaluator(this.doc, this.nets!); state = this.localEvaluator.update(input).state;
+      this.persist(); if (this.mounted) this.renderProps();
+    }
+    return state;
   }
 
   simulate(paint = true) {
@@ -737,6 +794,7 @@ export class CircuitView {
     if (this.mounted === false) return;
     this.instruments?.update();
     this.highlightNet(this.hoverKey);
+    this.paintElectrical(st);
       this.world.querySelectorAll<SVGGElement>(".cv-r-led").forEach((g) => g.classList.toggle("cv-lit", !!st.leds.get(g.dataset.part!)));
       this.world.querySelectorAll<SVGGElement>(".cv-r-seg7").forEach((g) => { const seg = st.segments.get(g.dataset.part!); g.querySelectorAll<SVGElement>("[data-seg]").forEach((e) => e.classList.toggle("cv-on", !!seg?.[e.dataset.seg!])); });
       for (const p of this.doc.parts) {
@@ -746,9 +804,46 @@ export class CircuitView {
       this.status(st);
   }
 
+  /** Update only effect layers; CSS owns the brief smoke animation. */
+  private paintElectrical(st: CircuitState) {
+    const stress = st.dc && this.nets ? stresses(this.doc, this.nets, st.dc) : [];
+    const parts = new Map(this.doc.parts.map(p => [p.id, p])), ratios = new Map<string, number>(), damages = new Map<string, [string, Damage][]>();
+    for (const s of stress) { const id = s.key.includes(":") ? splitKey(s.key)[0] : s.key; ratios.set(id, Math.max(ratios.get(id) ?? 0, s.ratio)); }
+    for (const entry of Object.entries(this.doc.damage ?? {})) { const id = entry[0].includes(":") ? splitKey(entry[0])[0] : entry[0]; damages.set(id, [...(damages.get(id) ?? []), entry]); }
+    for (const group of this.world.querySelectorAll<SVGGElement>("[data-part]")) {
+      const id = group.dataset.part!, part = parts.get(id), def = part && this.def(part);
+      const layer = group.querySelector<SVGGElement>("[data-dc-effects]"); if (!def || !layer) continue;
+      const damage = damages.get(id) ?? [], ratio = ratios.get(id) ?? 0;
+      // Visual heuristics only: opacity and geometry do not imply a temperature.
+      layer.style.setProperty("--dc-warm", String(damage.length ? 0 : Math.max(0, Math.min(1, (ratio - RATINGS.glowStart) / (1 - RATINGS.glowStart))) * 0.35));
+      const signature = JSON.stringify(damage.map(([key, d]) => [key, damageLabel(key, d)]));
+      if (layer.dataset.effect === signature) continue;
+      layer.dataset.effect = signature;
+      const under = group.querySelector<SVGGElement>("[data-dc-under]");
+      if (under) under.innerHTML = damage.length && def.role === "resistor" ? `<ellipse cx="2" cy=".1" rx="2" ry=".85" fill="#251b16" opacity=".65"/>` : "";
+      let html = `<rect x="-.6" y="-.7" width="${def.w + .2}" height="${def.h + .2}" rx=".7" class="cv-dc-warm"/>`;
+      if (damage.length) {
+        const fresh = damage.some(([key]) => !this.animatedFailures.has(key));
+        if (def.role === "resistor") html += `<path d="M1-.2h2" stroke="#16100e" stroke-width=".35"/>`;
+        if (def.role === "led") html += `<path d="M.3-.7l.4.45-.35.3.5.6" fill="none" stroke="#221d1a" stroke-width=".12"/>`;
+        if (def.role === "capacitor") html += `<path d="M-.2 0Q1-1.1 2.2 0L2 1.9Q1 2.8 0 1.9z" fill="#677486"/><path d="M.4-.1L1-.4l.6.4M1-.4v.7" stroke="#231f1d" fill="none" stroke-width=".12"/>`;
+        for (const [key, d] of damage) if (d.kind === "pad") { const pin = def.pins.find(p => p.id === splitKey(key)[1]); if (pin) html += `<circle cx="${pin.x}" cy="${pin.y}" r=".4" fill="#281d14"/><path d="M${pin.x - .3} ${pin.y + .1}l.5-.5" stroke="#cd8b4f" stroke-width=".15"/>`; }
+        if (fresh) html += `<path d="M1 0q-1-1 0-2t0-2M2 .3q1-1 0-2t0-2" class="cv-dc-smoke"/>`;
+        html += damage.map(([key, d], i) => `<text x="0" y="${def.h + .5 + i * .85}" class="cv-dc-label">${esc(damageLabel(key, d))}</text>`).join("");
+        damage.forEach(([key]) => this.animatedFailures.add(key));
+      }
+      layer.innerHTML = html;
+    }
+  }
+
   private status(st: CircuitState) {
     if (this.mounted === false) return;
     const msgs: string[] = this.runtimeError ? [this.runtimeError] : [];
+    const failures = Object.entries(this.doc.damage ?? {});
+    if (failures.length) msgs.push(`${t("Failures")}: ${failures.map(([key, d]) => damageLabel(key, d)).join("; ")}`);
+    const dcWarnings = { floating: "DC: floating network; voltage and current are not modelled.", singular: "DC: singular matrix; affected network is not modelled.", "non-convergence": "DC: diode iteration did not converge; affected network is not modelled.", budget: "DC: network exceeds the heuristic solver budget; not modelled.", resistance: "DC: invalid resistance value; branch is not modelled." };
+    for (const [kind, message] of Object.entries(dcWarnings)) if (st.warnings.some(w => w.startsWith(`dc:${kind}:`))) msgs.push(t(message));
+    for (const [id, op] of Object.entries(st.dc?.parts ?? {})) if (this.doc.parts.some(p => p.id === id && this.def(p)?.role === "led") && (op.current ?? 0) > RATINGS.ledRecommended) msgs.push(t("{part}: {value} mA > 20 mA operating target (WP7113ID).", { part: id, value: Number((op.current! * 1000).toPrecision(4)) }));
     for (const [id, m] of this.mcuDisplay()) if (m.error) msgs.push(`${id}: ${diagnostic(m.error)}`);
     for (const [id, m] of this.mcuDisplay()) if (m.diagnostic) msgs.push(t("{part}: {feature} not emulated; execution stopped.", { part: id, feature: t(m.diagnostic) }));
     if (st.warnings.some(w => w.startsWith("supply-conflict:"))) msgs.push(t("Incompatible supply rails are joined (3.3 V / 5 V)."));
@@ -801,6 +896,8 @@ export class CircuitView {
     const d = p && this.def(p);
     if (!p || !d) { el.innerHTML = `<p class="sb-note">${t("Nothing selected. Pick a part from the library, then click the canvas to place it.")}</p>`; return; }
     el.innerHTML = `<h4>${esc(t(d.name))}</h4><p class="sb-note"><code>${esc(p.id)}</code></p>
+      ${Object.entries(this.doc.damage ?? {}).filter(([key]) => key === p.id || splitKey(key)[0] === p.id).map(([key, damage]) => `<p class="sb-error">${esc(damageLabel(key, damage))}</p>`).join("")}
+      <button class="sb-btn" data-replace>${t("Replace")}</button>
       ${Object.entries(d.props ?? {}).map(([k, pd]) => `<label class="cv-prop">${t(pd.label)}${pd.kind === "select" ? `<select class="sb-select" data-prop="${esc(k)}">${pd.options!.map((o) => `<option${(p.props?.[k] ?? pd.default) === o ? " selected" : ""} value="${esc(o)}">${esc(t(o))}</option>`).join("")}</select>` : `<input class="sb-input" data-prop="${esc(k)}" maxlength="24" value="${esc(p.props?.[k] ?? pd.default)}">`}</label>`).join("")}
       ${d.note ? `<p class="sb-note">${esc(t(d.note))}</p>` : ""}
       ${d.source ? `<p><a class="sb-btn sb-ghost" href="${esc(d.source.url)}" target="_blank" rel="noopener noreferrer">${icon("external")}<span>${esc(t(d.source.label))}</span></a></p>` : ""}
@@ -813,6 +910,11 @@ export class CircuitView {
         <h4>${t("Serial monitor")}</h4><pre class="cv-serial" data-serial>${esc(this.mcuDisplay().get(p.id)?.serial ?? "")}</pre></div>` : ""}
       ${d.role === "esp32-devkitc" ? this.espPanel(p.id) : ""}`;
     if (d.role === "esp32-devkitc") this.wireEsp(el, p.id);
+    el.querySelector<HTMLButtonElement>("[data-replace]")!.onclick = () => {
+      this.snapshot(); this.failures.replace(this.doc, p.id);
+      for (const key of this.animatedFailures) if (key === p.id || splitKey(key)[0] === p.id) this.animatedFailures.delete(key);
+      this.localEvaluator = null; this.lastElectrical = performance.now(); this.changed();
+    };
     el.querySelector<HTMLInputElement>("[data-hex]")?.addEventListener("change", async (e) => {
       const file = (e.target as HTMLInputElement).files?.[0];
       if (!file || file.size >= 400_000) return;
@@ -885,7 +987,7 @@ export class CircuitView {
     if (!d) return;
     if (this.doc.parts.length >= CIRCUIT_LIMITS.parts) { alert(t("Circuit exceeds document limits")); return; }
     this.snapshot();
-    const id = nextId(this.doc, type === "fpga-board" ? "board" : d.role === "breadboard" ? "bb" : d.role === "perfboard" ? "pcb" : d.role === "resistor" ? "R" : d.role === "led" ? "D" : d.role === "button" ? "SW" : d.role === "switch" ? "S" : d.role === "seg7" ? "HEX" : "U");
+    const id = nextId(this.doc, type === "fpga-board" ? "board" : d.role === "breadboard" ? "bb" : d.role === "perfboard" ? "pcb" : d.role === "resistor" ? "R" : d.role === "led" ? "D" : d.role === "button" ? "SW" : d.role === "switch" ? "S" : d.role === "seg7" ? "HEX" : d.role === "capacitor" ? "C" : d.role === "jumper" ? "J" : "U");
     const props: Record<string, string> = {};
     for (const [k, pd] of Object.entries(d.props ?? {})) props[k] = pd.default;
     const big = d.role === "breadboard" || d.role === "perfboard" || d.category === "boards";
@@ -908,6 +1010,7 @@ export class CircuitView {
       this.doc.joints = this.doc.joints.filter((j) => keep(j.at) && (!j.bridge || keep(j.bridge)));
       if (this.selected === part) this.selected = null;
       delete this.doc.firmware?.[part];
+      replacePart(this.doc, part);
     }
     this.changed();
   }
@@ -926,6 +1029,10 @@ export class CircuitView {
     const neighbours = this.pins.filter((q) => q.host && q.key !== hole.key && splitKey(q.key)[0] === splitKey(hole.key)[0] && Math.hypot(q.x - hole.x, q.y - hole.y) < 1.5);
     const draw = () => {
       const st = solderAt((performance.now() - start) / 1000, tip, alloy), cx = hole.x * G, cy = hole.y * G;
+      if (st.lifted && !this.doc.damage?.[hole.key]) {
+        (this.doc.damage ??= {})[hole.key] = { kind: "pad", cause: "pad", measured: st.above400For, limit: 5, unit: "s" };
+        this.changed();
+      }
       const glow = (id: string, temp: number) => `<radialGradient id="${id}"><stop offset="0" stop-color="${heatColor(temp)}" stop-opacity=".9"/><stop offset=".55" stop-color="${heatColor(temp)}" stop-opacity=".45"/><stop offset="1" stop-color="${heatColor(temp)}" stop-opacity="0"/></radialGradient>`;
       let s = `<defs>${glow("cv-heat-j", st.temp)}${glow("cv-heat-n", st.neighbour)}</defs><circle cx="${cx}" cy="${cy}" r="${10 + Math.min(10, st.t * 5)}" fill="url(#cv-heat-j)" class="cv-heat"/>`;
       for (const q of neighbours) s += `<circle cx="${q.x * G}" cy="${q.y * G}" r="5" fill="url(#cv-heat-n)" class="cv-heat"/>`;
@@ -956,6 +1063,7 @@ export class CircuitView {
     if (this.doc.joints.length >= CIRCUIT_LIMITS.joints && !this.doc.joints.some(j => j.at === s.hole.key)) { alert(t("Circuit exceeds document limits")); return; }
     this.snapshot();
     this.doc.joints = this.doc.joints.filter((j) => j.at !== s.hole.key);
+    if (st.lifted) (this.doc.damage ??= {})[s.hole.key] = { kind: "pad", cause: "pad", measured: st.above400For, limit: 5, unit: "s" };
     let bridge: string | undefined;
     if (quality === "bridge") {
       const [part] = splitKey(s.hole.key);
@@ -1165,12 +1273,13 @@ export class CircuitView {
     this.cancelGesture(); this.wireFrom = null; this.overlay.innerHTML = "";
     const s = this.undo.pop();
     if (!s) return;
-    this.doc = readCircuit(JSON.parse(s), this.extra);
+    const restored = JSON.parse(s) as CircuitDoc;
+    this.doc = readCircuit({ ...restored, damage: { ...restored.damage, ...this.doc.damage } }, this.extra);
     this.changed();
   }
 
   /** Replaces the circuit (for example from an opened project file). */
-  load(raw: unknown) { this.snapshot(); this.doc = readCircuit(raw, this.extra); this.selected = null; this.changed(); this.fit(); }
+  load(raw: unknown) { this.snapshot(); this.doc = readCircuit(raw, this.extra); this.animatedFailures = new Set(Object.keys(this.doc.damage ?? {})); this.selected = null; this.changed(); this.fit(); }
 
   frameChanged() { this.simulate(false); }
 

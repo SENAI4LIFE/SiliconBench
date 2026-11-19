@@ -6,7 +6,8 @@ export interface PartInst { id: string; type: string; x: number; y: number; rot?
 export interface WireInst { id: string; a: string; b: string; color?: string }
 export type JointQuality = "good" | "cold" | "bridge";
 export interface Joint { at: string; quality: JointQuality; bridge?: string; peak?: number }
-export interface CircuitDoc { format: "siliconbench-circuit"; version: 2; parts: PartInst[]; wires: WireInst[]; joints: Joint[]; firmware?: Record<string, string>; legacySeating?: Record<string, string | null> }
+export interface Damage { kind: "open" | "pin" | "polyfuse" | "vented" | "pad"; measured: number; limit: number; unit: "mA" | "W" | "V" | "s"; cause: "led" | "resistor" | "pin" | "mcu" | "polyfuse" | "reverse" | "pad" }
+export interface CircuitDoc { format: "siliconbench-circuit"; version: 2; parts: PartInst[]; wires: WireInst[]; joints: Joint[]; firmware?: Record<string, string>; legacySeating?: Record<string, string | null>; damage?: Record<string, Damage> }
 
 export const emptyCircuit = (): CircuitDoc => ({ format: "siliconbench-circuit", version: 2, parts: [], wires: [], joints: [] });
 
@@ -145,6 +146,17 @@ export function readCircuit(raw: unknown, extra: PartDef[] = []): CircuitDoc {
   }
   if (r.firmware && typeof r.firmware === "object") {
     for (const [id, hex] of Object.entries(r.firmware)) if (ids.has(id) && typeof hex === "string" && hex.length < 400_000 && /^[:0-9A-Fa-f\s]*$/.test(hex)) (doc.firmware ??= {})[id] = hex;
+  }
+  // Optional v2 extension: older documents migrate to an undamaged circuit.
+  if (r.damage && typeof r.damage === "object" && !Array.isArray(r.damage)) for (const [key, value] of Object.entries(r.damage).slice(0, CIRCUIT_LIMITS.joints)) {
+    if (!value || typeof value !== "object") continue;
+    const v = value as Damage, [id, pin] = splitKey(key), part = doc.parts.find(p => p.id === (key.includes(":") ? id : key)), role = part && partDef(part.type, extra)?.role;
+    const fits = v.kind === "pad" ? padKey(key) && v.cause === "pad" && v.unit === "s"
+      : v.kind === "pin" ? validKey(key) && role === "avr" && v.cause === "pin" && v.unit === "mA"
+      : v.kind === "polyfuse" ? part?.type === "arduino-uno-r3" && pin === "polyfuse" && v.cause === "polyfuse" && v.unit === "mA"
+      : v.kind === "vented" ? key === part?.id && role === "capacitor" && v.cause === "reverse" && v.unit === "V"
+      : v.kind === "open" && key === part?.id && ((role === "led" || role === "seg7") && v.cause === "led" && v.unit === "mA" || role === "resistor" && v.cause === "resistor" && v.unit === "W" || role === "avr" && v.cause === "mcu" && v.unit === "mA");
+    if (fits && num(v.measured, 0, 1e12) && num(v.limit, Number.MIN_VALUE, 1e12) && v.measured > v.limit) (doc.damage ??= {})[key] = { kind: v.kind, cause: v.cause, measured: v.measured, limit: v.limit, unit: v.unit };
   }
   return doc;
 }

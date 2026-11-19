@@ -1,9 +1,11 @@
 import { pinKey, type CircuitDoc } from "./model.ts";
 import type { Nets } from "./nets.ts";
 import type { PinDef } from "./catalog.ts";
+import type { DCResult } from "./dc.ts";
 
 export type Level = 0 | 1 | null;
 export interface CircuitState {
+  dc?: DCResult;
   level: (key: string) => Level;
   voltage: (key: string) => number | null;
   leds: Map<string, boolean | null>;
@@ -42,11 +44,12 @@ export function evaluate(doc: CircuitDoc, nets: Nets, input: SimInput = {}): Cir
   for (const p of doc.parts) for (const pin of nets.defs.get(p.id)?.pins ?? []) { const n = nets.net(pinKey(p.id, pin.id)); connected.set(n, (connected.get(n) ?? 0) + 1); }
   for (const p of doc.parts) {
     const d = nets.defs.get(p.id);
-    if (!d || input.unpowered?.has(p.id)) continue;
-    for (const pin of d.pins) if (pin.power !== undefined) put(pinKey(p.id, pin.id), pin.power, supplyVoltage(pin));
+    if (!d || input.unpowered?.has(p.id) || doc.damage?.[p.id] && d.role !== "avr") continue;
+    for (const pin of d.pins) if (pin.power !== undefined && !(doc.damage?.[`${p.id}:polyfuse`] && supplyVoltage(pin) === 5)) put(pinKey(p.id, pin.id), pin.power, supplyVoltage(pin));
   }
-  for (const [k, v] of input.drive ?? []) put(k, v, input.voltages?.get(k) ?? (v ? 5 : 0));
-  for (const [k, v] of input.weak ?? []) put(k, v, input.voltages?.get(k) ?? (v ? 5 : 0), true);
+  const canDrive = (k: string) => { const id = k.slice(0, k.indexOf(":")); return !doc.damage?.[k] && !doc.damage?.[id] && !doc.damage?.[`${id}:polyfuse`] && !input.unpowered?.has(id); };
+  for (const [k, v] of input.drive ?? []) if (canDrive(k)) put(k, v, input.voltages?.get(k) ?? (v ? 5 : 0));
+  for (const [k, v] of input.weak ?? []) if (canDrive(k)) put(k, v, input.voltages?.get(k) ?? (v ? 5 : 0), true);
   const level = new Map<string, Level>(), voltage = new Map<string, number | null>();
   for (const [n, s] of strong) {
     const domains = volts.get(n)!;
@@ -59,7 +62,7 @@ export function evaluate(doc: CircuitDoc, nets: Nets, input: SimInput = {}): Cir
   const edges = new Map<string, string[]>();
   const link = (a: string, b: string) => { if (!edges.has(a)) edges.set(a, []); edges.get(a)!.push(b); };
   for (const p of doc.parts) {
-    if (nets.defs.get(p.id)?.role !== "resistor") continue;
+    if (nets.defs.get(p.id)?.role !== "resistor" || doc.damage?.[p.id]) continue;
     const a = nets.net(pinKey(p.id, "1")), b = nets.net(pinKey(p.id, "2"));
     if (a !== b) { link(a, b); link(b, a); }
   }
@@ -119,7 +122,7 @@ export function evaluate(doc: CircuitDoc, nets: Nets, input: SimInput = {}): Cir
   };
   for (const p of doc.parts) {
     const d = nets.defs.get(p.id);
-    if (d?.role === "led") leds.set(p.id, branch(pinKey(p.id, "A"), pinKey(p.id, "K"), p.id));
+    if (d?.role === "led") leds.set(p.id, doc.damage?.[p.id] ? false : branch(pinKey(p.id, "A"), pinKey(p.id, "K"), p.id));
     else if (d?.role === "seg7") {
       const anode = p.props?.common === "anode", com = pinKey(p.id, "COM");
       const seg: Record<string, boolean | null> = {};

@@ -3,10 +3,14 @@ import { buildNets } from "./nets.ts";
 import { pinKey, type CircuitDoc } from "./model.ts";
 import { createEvaluator } from "./incremental.ts";
 import type { PartDef } from "./catalog.ts";
+import type { DCResult } from "./dc.ts";
+import { FailureTracker } from "./ratings.ts";
+import type { SimInput } from "./sim.ts";
 
 export interface CircuitInputs { powered: boolean; running: boolean; testing: boolean; pins: Record<string, number | null> }
 export interface McuSnapshot { serial: string; serialOffset?: number; serialStartsLine?: boolean; pendingCycles: number; speedRatio: number; diagnostic: string | null; error?: string }
 export interface CircuitPacket {
+  dc?: DCResult; damage?: CircuitDoc["damage"];
   levels: [string, 0 | 1 | null][]; voltages: [string, number | null][];
   leds: [string, boolean | null][]; segments: [string, Record<string, boolean | null>][]; warnings: string[];
   mcus: [string, McuSnapshot][];
@@ -20,8 +24,12 @@ export class CircuitRuntime {
   private inputs: CircuitInputs = { powered: true, running: false, testing: false, pins: {} };
   private resolving = false;
   private turn = 0;
+  private doc!: CircuitDoc;
+  private failures = new FailureTracker();
+  private electricalInput: SimInput = {};
   private mappings: { id: string; role: string; pins: { id: string; name: string; fpga?: string }[] }[] = [];
   configure(doc: CircuitDoc, extra: PartDef[] = []) {
+    this.doc = doc; this.failures = new FailureTracker();
     this.nets = buildNets(doc, extra); this.evaluator = createEvaluator(doc, this.nets);
     this.mappings = doc.parts.map(p => ({ id: p.id, role: this.nets.defs.get(p.id)?.role ?? "", pins: (this.nets.defs.get(p.id)?.pins ?? []).map(q => ({ id: q.id, name: q.label ?? q.id, fpga: q.fpga })) }));
     for (const [id, m] of this.mcus) if (doc.firmware?.[id] !== m.hex || !doc.parts.some(p => p.id === id)) this.mcus.delete(id);
@@ -35,8 +43,12 @@ export class CircuitRuntime {
   update(input: CircuitInputs) { this.inputs = input; if (!input.testing) this.resolve(); }
   reset(id: string) { this.mcus.get(id)?.uno?.reset(); this.resolve(); }
   advance(ms: number, budget = 12) {
-    if (!this.inputs.running || this.inputs.testing) return;
-    const stop = performance.now() + budget, list = [...this.mcus.values()], first = this.turn++ % Math.max(1, list.length);
+    if (this.inputs.testing) return;
+    if (this.evaluator?.state.dc && this.failures.update(this.doc, this.nets, this.evaluator.state.dc, ms / 1000, this.electricalInput)) {
+      this.evaluator = createEvaluator(this.doc, this.nets); this.resolve();
+    }
+    if (!this.inputs.running) return;
+    const stop = performance.now() + budget, list = [...this.mcus].filter(([id]) => !this.doc.damage?.[id] && !this.doc.damage?.[`${id}:polyfuse`]).map(([, m]) => m), first = this.turn++ % Math.max(1, list.length);
     for (let i = 0; i < list.length; i++) list[(first + i) % list.length].uno?.run(ms, Math.max(0, stop - performance.now()) / (list.length - i));
     this.resolve();
   }
@@ -61,7 +73,13 @@ export class CircuitRuntime {
           if (state === "pullup") weak.set(key, 1);
         }
       }
-      let st = this.evaluator.update({ drive, weak, voltages, unpowered }).state;
+      this.electricalInput = { drive, weak, voltages, unpowered };
+      let st = this.evaluator.update(this.electricalInput).state;
+      // Observe every GPIO transition: a safe interval breaks continuous exposure,
+      // and the heuristic catastrophic threshold acts without waiting for a frame.
+      if (st.dc && this.failures.update(this.doc, this.nets, st.dc, 0, this.electricalInput)) {
+        this.evaluator = createEvaluator(this.doc, this.nets); st = this.evaluator.update(this.electricalInput).state;
+      }
       let resetChanged = false;
       for (const p of this.mappings) {
         const uno = this.mcus.get(p.id)?.uno, reset = p.pins.find(q => q.name === "RESET");
@@ -86,7 +104,7 @@ export class CircuitRuntime {
   packet(): CircuitPacket {
     const state = this.evaluator.state, levels = new Map<string, 0 | 1 | null>(), voltages = new Map<string, number | null>();
     for (const p of this.mappings) for (const pin of p.pins) { const key = pinKey(p.id, pin.id), net = this.nets.net(key); if (!levels.has(net)) { levels.set(net, state.level(key)); voltages.set(net, state.voltage(key)); } }
-    return { levels: [...levels], voltages: [...voltages], leds: [...state.leds], segments: [...state.segments], warnings: state.warnings,
+    return { dc: state.dc, damage: this.doc.damage ?? {}, levels: [...levels], voltages: [...voltages], leds: [...state.leds], segments: [...state.segments], warnings: state.warnings,
       mcus: [...this.mcus].map(([id, m]) => [id, { serial: m.uno?.serial ?? "", serialOffset: m.uno?.serialOffset ?? 0, serialStartsLine: m.uno?.serialStartsLine ?? true, pendingCycles: m.uno?.pendingCycles ?? 0, speedRatio: m.uno?.speedRatio ?? 1, diagnostic: m.uno?.diagnostic ?? null, error: m.error }]) };
   }
 }

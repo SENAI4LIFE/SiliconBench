@@ -14,7 +14,7 @@ self.onmessage = (event: MessageEvent<{ type: string; doc: CircuitDoc; extra: Pa
 };
 const tick = () => {
   const now = performance.now(), elapsed = now - last; last = now;
-  try { if (configured && runtime.mcus.size) { runtime.advance(elapsed, 15); self.postMessage({ revision, packet: runtime.packet() }); } }
+  try { if (configured) { runtime.advance(elapsed, 15); self.postMessage({ revision, packet: runtime.packet() }); } }
   catch (error) { self.postMessage({ revision, error: String(error) }); }
   setTimeout(tick, Math.max(0, 16 - (performance.now() - now)));
 };

@@ -8,15 +8,17 @@ export const ALLOYS = {
 } as const;
 export type Alloy = keyof typeof ALLOYS;
 
-export const AMBIENT = 25;
-/** Thermal time constant of a through-hole pad and lead heated by the iron tip (s). */
+export const AMBIENT = 25; // Heuristic room ambient (°C), not a measured board temperature.
+/** Heuristic thermal time constant of a through-hole pad and lead heated by the iron tip (s). */
 export const TAU = 1.0;
 /** Teaching heuristic: the joint is taken as wetted once it passes the liquidus by this margin. Real wetting depends on flux and dwell. */
 export const WETTING_MARGIN = 40;
 /** Teaching heuristic: after this many seconds molten the flux is taken as spent, and solder can run to a neighbouring joint. */
 export const MAX_MOLTEN = 2.5;
 
-export interface SolderState { t: number; temp: number; neighbour: number; molten: boolean; wetted: boolean; moltenFor: number; quality: JointQuality }
+// Heuristic pad damage: continuous time strictly above 400 °C exceeding 5 s lifts copper.
+export const PAD_LIFT_C = 400, PAD_LIFT_SECONDS = 5;
+export interface SolderState { t: number; temp: number; neighbour: number; molten: boolean; wetted: boolean; moltenFor: number; quality: JointQuality; above400For: number; lifted: boolean }
 
 const heat = (tip: number, t: number, tau: number) => AMBIENT + (tip - AMBIENT) * (1 - Math.exp(-t / tau));
 
@@ -30,11 +32,12 @@ export function timeTo(target: number, tip: number, tau = TAU): number {
 /** Joint and neighbouring-pad temperatures after holding the iron for t seconds. */
 export function solderAt(t: number, tip: number, alloy: Alloy): SolderState {
   const a = ALLOYS[alloy];
-  const temp = heat(tip, t, TAU), neighbour = heat(AMBIENT + (tip - AMBIENT) * 0.45, t, TAU * 2.2);
+  const temp = heat(tip, t, TAU), neighbour = heat(AMBIENT + (tip - AMBIENT) * 0.45, t, TAU * 2.2); // Heuristic neighbouring thermal coupling and time-constant ratio.
   const molten = temp >= a.liquidus, wetted = temp >= a.liquidus + WETTING_MARGIN;
   const moltenFor = Math.max(0, t - timeTo(a.liquidus, tip));
   const quality: JointQuality = !wetted ? "cold" : moltenFor > MAX_MOLTEN ? "bridge" : "good";
-  return { t, temp, neighbour, molten, wetted, moltenFor, quality };
+  const above400For = Math.max(0, t - timeTo(PAD_LIFT_C, tip));
+  return { t, temp, neighbour, molten, wetted, moltenFor, quality, above400For, lifted: above400For > PAD_LIFT_SECONDS };
 }
 
 /** Heat-map colour for a temperature, as a thermal camera shows it. */

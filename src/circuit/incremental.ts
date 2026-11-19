@@ -2,6 +2,7 @@ import { evaluate, SEGMENTS, type CircuitState, type SimInput } from "./sim.ts";
 import { pinKey, type CircuitDoc } from "./model.ts";
 import type { Nets } from "./nets.ts";
 import type { PartDef } from "./catalog.ts";
+import { solveDC, type DCResult } from "./dc.ts";
 
 /** Partition independent electrical networks once per topology change. */
 export function createEvaluator(doc: CircuitDoc, nets: Nets) {
@@ -28,12 +29,20 @@ export function createEvaluator(doc: CircuitDoc, nets: Nets) {
     }
   }
   let previous: SimInput | undefined;
+  let dc: DCResult | undefined;
   const leds = new Map<string, boolean | null>(), segments = new Map<string, Record<string, boolean | null>>();
   const state: CircuitState = {
     level: key => byPin.get(key)?.state?.level(key) ?? null,
-    voltage: key => byPin.get(key)?.state?.voltage(key) ?? null,
+    voltage: key => dc?.nodeVoltages[nets.net(key)] ?? null,
+    get dc() { return dc; },
     leds, segments,
-    get warnings() { return [...groups.values()].flatMap(g => g.state?.warnings ?? []); }
+    get warnings() {
+      return [...groups.values()].flatMap(g => g.state?.warnings ?? []).filter(w => {
+        if (w.startsWith("not-modelled:divider:")) return dc?.nodeVoltages[w.slice("not-modelled:divider:".length)] == null;
+        if (w.startsWith("not-modelled:diodes:")) return dc?.branchCurrents[w.slice("not-modelled:diodes:".length)] == null;
+        return true;
+      }).concat(dc?.warnings ?? []);
+    }
   };
   return {
     state,
@@ -53,6 +62,15 @@ export function createEvaluator(doc: CircuitDoc, nets: Nets) {
         g.state = evaluate(g.doc, g.nets, { ...input, drive: select(input.drive), weak: select(input.weak), voltages: select(input.voltages) });
         for (const [id, value] of g.state.leds) leds.set(id, value);
         for (const [id, value] of g.state.segments) segments.set(id, value);
+      }
+      if (dirty.size || !dc) {
+        dc = solveDC(doc, nets, input);
+        for (const p of doc.parts) {
+          const role = nets.defs.get(p.id)?.role;
+          // Visual threshold is a heuristic (1 µA), not a photometric LED model.
+          if (role === "led") leds.set(p.id, doc.damage?.[p.id] ? false : dc.branchCurrents[p.id] == null ? null : dc.branchCurrents[p.id]! > 1e-6);
+          if (role === "seg7") segments.set(p.id, Object.fromEntries(SEGMENTS.map(s => [s, doc.damage?.[p.id] ? false : dc!.branchCurrents[`${p.id}.${s}`] == null ? null : dc!.branchCurrents[`${p.id}.${s}`]! > 1e-6])));
+        }
       }
       previous = { drive: new Map(input.drive), weak: new Map(input.weak), voltages: new Map(input.voltages), unpowered: new Set(input.unpowered) };
       return { state, evaluated: dirty.size };

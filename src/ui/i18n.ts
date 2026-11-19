@@ -234,6 +234,8 @@ const PT: Record<string, string> = {
   "Could not read VCD. Check its timescale and signal declarations.": "Não foi possível ler o VCD. Confira a escala de tempo e as declarações dos sinais.",
   "Reference removed": "Referência removida",
   "Enter a decimal, 0x hexadecimal or 0b binary value that fits the port width.": "Informe um valor decimal, hexadecimal com 0x ou binário com 0b que caiba na largura da porta.",
+  "DC voltage": "Tensão CC", "Branch current": "Corrente do ramo", "Part power": "Potência do componente",
+  "DC estimates use heuristic source resistance and LED curves; see Circuit model sources. Current follows the component branch; power is the part total.": "Estimativas CC usam resistência de fonte e curvas de LED heurísticas; consulte Fontes do modelo de circuito. A corrente segue o ramo do componente; a potência é o total do componente.",
   "Probe": "Sonda",
   "Circuit instruments": "Instrumentos do circuito",
   "Logic probe / multimeter": "Sonda lógica / multímetro",

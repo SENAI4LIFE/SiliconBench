@@ -2,7 +2,7 @@ import { PCB_METADATA } from "./pcb-metadata.ts";
 const unoPcb = PCB_METADATA["arduino-uno-r3"];
 import { EXTRA_BOARDS, pcbPins, pcbSize, pcbStyle, type BoardStyle } from "./boards.ts";
 
-export type Role = "breadboard" | "perfboard" | "avr" | "board" | "esp32-devkitc" | "fpga" | "led" | "resistor" | "button" | "switch" | "seg7";
+export type Role = "breadboard" | "perfboard" | "avr" | "board" | "esp32-devkitc" | "fpga" | "led" | "resistor" | "button" | "switch" | "seg7" | "capacitor" | "jumper";
 
 export interface PinDef {
   id: string;
@@ -131,7 +131,7 @@ const led: PartDef = {
 const resistor: PartDef = {
   type: "resistor", name: "Resistor", category: "components", role: "resistor", w: 5, h: 1,
   pins: [{ id: "1", x: 0, y: 0 }, { id: "2", x: 4, y: 0 }],
-  props: { value: { label: "Value", kind: "select", options: ["220 Ω", "330 Ω", "1 kΩ", "4.7 kΩ", "10 kΩ"], default: "330 Ω" }, label: { label: "Label", kind: "text", default: "" } }
+  props: { value: { label: "Value", kind: "text", default: "330 Ω" }, label: { label: "Label", kind: "text", default: "" } }
 };
 const button: PartDef = {
   type: "button", name: "Push button", category: "components", role: "button", w: 3, h: 3,
@@ -158,7 +158,13 @@ export const CATALOG: PartDef[] = [
   arduinoUno, ...EXTRA_BOARDS, esp32,
   breadboard("breadboard-full", "Breadboard, 830 points", 63), breadboard("breadboard-half", "Breadboard, 400 points", 30),
   perfboard("perfboard", "Perfboard (pads)", 30, 20, false), perfboard("stripboard", "Stripboard", 30, 20, true),
-  led, resistor, button, sw, seg7
+  led, resistor, button, sw, seg7,
+  { type: "capacitor", name: "Electrolytic capacitor", category: "components", role: "capacitor", w: 3, h: 4,
+    pins: [{ id: "+", x: 0, y: 3 }, { id: "-", x: 2, y: 3 }],
+    note: "DC open circuit. Reverse voltage above 1 V vents the capacitor (heuristic)." },
+  { type: "jumper", name: "Jumper", category: "components", role: "jumper", w: 3, h: 1,
+    pins: [{ id: "1", x: 0, y: 0 }, { id: "2", x: 2, y: 0 }],
+    props: { state: { label: "State", kind: "select", options: ["closed", "open"], default: "closed" } } }
 ];
 
 export const partDef = (type: string, extra: PartDef[] = []): PartDef | undefined => extra.find((d) => d.type === type) ?? CATALOG.find((d) => d.type === type);
