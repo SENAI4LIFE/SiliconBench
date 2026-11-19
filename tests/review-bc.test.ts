@@ -343,3 +343,16 @@ test("B21: startup socket closure and timeout terminate and clean up the ESP32 l
     link.start("ws://localhost:8765", new ArrayBuffer(1), 1); await delay(10); assert.equal(link.state, "error"); assert.match(link.message, /timed out/); assert.ok(sockets[1].closed);
   } finally { link.stop(); globalThis.WebSocket = old; }
 });
+
+test("HTML viewer export fills the data slot of the template and keeps the app", async () => {
+  const { buildViewer } = await import("../src/ui/viewer-export.ts");
+  const template = `<html><head><title>x</title></head><body><script type="application/gzip+base64" id="siliconbench-data"></script><script id="siliconbench-app">APP</script></body></html>`;
+  const html = await buildViewer(template, { def: { id: "b" } } as never, { name: "p" } as never, { title: "P <1>" });
+  const data = /id="siliconbench-data">([^<]+)</.exec(html)?.[1] ?? "";
+  const bin = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+  const json = JSON.parse(await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream("gzip"))).text());
+  assert.equal(json.project.name, "p");
+  assert.match(html, /<title>P &lt;1><\/title>/);
+  assert.match(html, /APP/);
+  await assert.rejects(buildViewer("<html></html>", {} as never, {} as never), /no data slot/);
+});

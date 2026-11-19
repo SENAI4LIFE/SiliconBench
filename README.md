@@ -244,6 +244,10 @@ On Windows it puts `SiliconBench.exe` and the installer `SiliconBench_<version>_
 
 The window grants only the narrowly scoped `opener:allow-open-url` native permission, used to open validated HTTPS links in the system browser. **Save project** and the exports go to the Downloads folder.
 
+## HTML viewer export
+
+**Export → HTML viewer of the project** writes one self-contained HTML file with the open project, its board, docs, tests and circuit, including any edits made in the app. It opens offline in any modern browser and can itself export again, so a project can be updated and re-shared from the page without rebuilding it with the tools. The desktop app and the web build ship the viewer template (`viewer.html`); a page made by the single-file build carries it within itself.
+
 ## Single-file build
 
 ```bash

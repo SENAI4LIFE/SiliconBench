@@ -18,6 +18,7 @@ const { values: a } = parseArgs({
     tests: { type: "string" },
     "legacy-api": { type: "boolean", default: false },
     "main-thread": { type: "boolean", default: false },
+    template: { type: "boolean", default: false },
     help: { type: "boolean", short: "h", default: false }
   }
 });
@@ -61,13 +62,13 @@ else if (boardId) {
 }
 if (a.title) html = html.replace(/<title>[^<]*<\/title>/, `<title>${escAttr(a.title)}</title>`);
 
-const boot = `<script>(function(){var el=document.getElementById("siliconbench-app");if(typeof DecompressionStream==="undefined"){document.body.insertAdjacentHTML("beforeend","<p style=\\"font:16px sans-serif;margin:2em\\">This page needs a newer browser: Chrome or Edge 80, Firefox 113 or Safari 16.4.</p>");return}var bin=Uint8Array.from(atob(el.textContent),function(c){return c.charCodeAt(0)});new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream("gzip"))).text().then(function(code){var s=document.createElement("script");s.textContent=code;document.body.appendChild(s)})})();</script>`;
+const boot = `<script id="siliconbench-boot">(function(){var el=document.getElementById("siliconbench-app");if(typeof DecompressionStream==="undefined"){document.body.insertAdjacentHTML("beforeend","<p style=\\"font:16px sans-serif;margin:2em\\">This page needs a newer browser: Chrome or Edge 80, Firefox 113 or Safari 16.4.</p>");return}var bin=Uint8Array.from(atob(el.textContent),function(c){return c.charCodeAt(0)});new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream("gzip"))).text().then(function(code){var s=document.createElement("script");s.textContent=code;document.body.appendChild(s)})})();</script>`;
 const extension = a.extension ? `<template id="siliconbench-extension">\n${readFileSync(a.extension, "utf8")}\n</template>\n` : "";
-const body = `${extension}<script type="application/gzip+base64" id="siliconbench-data">${pack(JSON.stringify(data))}</script>
+const body = `${extension}<script type="application/gzip+base64" id="siliconbench-data">${a.template ? "" : pack(JSON.stringify(data))}</script>
 <script type="application/gzip+base64" id="siliconbench-app">${pack(scripts.join("\n;\n"))}</script>
 ${boot}
 `;
-html = html.replace("</head>", `<style>\n${styles.join("\n")}\n</style>\n</head>`).replace("</body>", `${body}</body>`);
+html = html.replace("</head>", `<style id="siliconbench-style">\n${styles.join("\n")}\n</style>\n</head>`).replace("</body>", `${body}</body>`);
 const out = a.out ?? join(root, "dist-single", "siliconbench.html");
 writeFileSync(out, html);
 console.log(`Wrote ${out} (${(Buffer.byteLength(html) / 1024).toFixed(0)} KB${data.board ? `, board ${data.board.def.id}` : ""}${project ? `, project ${project.name ?? project.nome}` : ""})`);

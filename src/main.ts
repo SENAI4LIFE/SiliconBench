@@ -40,6 +40,7 @@ function shell(embedded: Embedded | null): HTMLElement {
           <button role="menuitem" data-export="svg">${icon("front")}${t("Board drawing (SVG)")}</button>
           <button role="menuitem" data-export="components">${icon("list")}${t("Component list (CSV)")}</button>
           <button role="menuitem" data-export="pins">${icon("pin")}${t("Pin table (CSV)")}</button>
+          <button role="menuitem" data-export="viewer">${icon("doc")}${t("HTML viewer of the project (single file)")}</button>
           <button role="menuitem" data-export="layout">${icon("layout")}${t("Workspace layout (JSON)")}</button>
         </div></div>
       <button class="sb-tool" data-top="theme" title="${t("Theme")}">${icon("contrast")}<span>${t("System")}</span></button>

@@ -731,7 +731,8 @@ export class Workbench {
     return c;
   }
 
-  async exportAs(kind: "png" | "svg" | "components" | "pins" | "layout") {
+  async exportAs(kind: "png" | "svg" | "components" | "pins" | "layout" | "viewer") {
+    if (kind === "viewer") { await this.exportViewer(); return; }
     const def = this.board.def, base = (this.project.name || def.id).replace(/[^\w.-]+/g, "_");
     const csv = (rows: (string | number)[][]) => rows.map((r) => r.map((x) => `"${String(x).replace(/"/g, '""')}"`).join(",")).join("\r\n") + "\r\n";
     const view = this.focusedView();
@@ -844,6 +845,18 @@ export class Workbench {
     const e = this.host.engine();
     if (e) this.apply(e.frame(true));
     else this.host.send({ type: "frame" });
+  }
+
+  /** Writes a self-contained HTML page that opens this project, with its docs, tests and circuit, on this board. */
+  async exportViewer() {
+    try {
+      const { viewerTemplate, buildViewer } = await import("./viewer-export.ts");
+      const template = await viewerTemplate(import.meta.env.BASE_URL);
+      const project = this.projectFile();
+      const title = document.querySelector("[data-title]")?.textContent?.trim(), subtitle = document.querySelector("[data-subtitle]")?.textContent?.trim();
+      const html = await buildViewer(template, this.board, project, { title: title && title !== "SiliconBench" ? title : `${project.name || "SiliconBench"} · SiliconBench`, subtitle: subtitle || `${project.name} · ${this.board.def.name}` });
+      download(`${(project.name || "project").replace(/[^\w.-]+/g, "_").slice(0, 60)}.html`, html, "text/html");
+    } catch (e) { this.toast(e instanceof Error ? e.message : String(e)); }
   }
 
   /** The project with the current docs, tests and circuit, ready to save as a .sbproj file. */

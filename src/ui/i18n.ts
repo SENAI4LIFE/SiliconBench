@@ -81,7 +81,7 @@ const PT: Record<string, string> = {
   "Signal": "Sinal", "Pin": "Pino", "Standard": "Padrão", "Shared with": "Compartilha", "Project port": "Porta do projeto",
   "Front": "Frente", "Back": "Trás", "Right": "Direita", "Left": "Esquerda", "Iso": "Iso", "Acrylic": "Acrílico", "Loading 3D view": "Carregando a vista 3D",
   "The 3D library could not be loaded.": "Não foi possível carregar a biblioteca 3D.", "Drag to orbit · wheel to zoom · click switches and buttons": "Arraste para girar · roda para aproximar · clique nas chaves e botões",
-  "Save project": "Salvar projeto", "Circuit": "Circuito",
+  "Save project": "Salvar projeto", "HTML viewer of the project (single file)": "Visualizador HTML do projeto (arquivo único)", "Circuit": "Circuito",
   "Simulator": "Simulador", "Import": "Importar", "Help": "Ajuda", "Language": "Idioma", "Theme": "Tema", "Export": "Exportar", "Capture": "Captura",
   "System": "Sistema", "Light": "Claro", "Dark": "Escuro",
   "PNG image of the focused view": "Imagem PNG da vista em foco", "Board drawing (SVG)": "Desenho da placa (SVG)", "Component list (CSV)": "Lista de componentes (CSV)", "Pin table (CSV)": "Tabela de pinos (CSV)", "Workspace layout (JSON)": "Layout dos painéis (JSON)",
