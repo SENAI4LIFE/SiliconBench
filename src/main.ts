@@ -15,6 +15,7 @@ import { buildLibrary } from "./ui/library.ts";
 import { routeExternalLinks } from "./ui/external.ts";
 import { loadThree } from "./ui/view3d.ts";
 import { Workbench } from "./ui/workbench.ts";
+import { editHdl } from "./ui/hdl-editor.ts";
 
 const BOARDS = `${import.meta.env.BASE_URL}boards`;
 const ICON_URL = `${import.meta.env.BASE_URL}icon.svg`;
@@ -117,16 +118,22 @@ async function start() {
     return b;
   };
   const error = (m: string) => { m = diagnostic(m); const el = welcome.querySelector<HTMLElement>("[data-error]"); if (el) { el.hidden = false; el.textContent = m; } else alert(m); };
-  const open = async (project: ProjectPackage) => {
+  const open = async (project: ProjectPackage, editing = false): Promise<boolean> => {
     welcome.querySelector<HTMLElement>("[data-error]")?.setAttribute("hidden", "");
     const status = welcome.querySelector<HTMLElement>("[data-loading]");
     if (status) status.hidden = false;
+    let candidate: Workbench | undefined;
+    const candidateRoot = h("div", { hidden: true });
     try {
       const board = await boardFor(project.board);
+      mount.appendChild(candidateRoot);
+      candidate = new Workbench(candidateRoot, board, project, { mainThread: !!embedded?.options?.mainThread || !!embedded?.options?.legacyApi, onError: editing ? undefined : error, onEditHdl: () => showEditor(bench!.projectFile()) });
+      await candidate.ready;
+      const previousRoot = bench?.root;
       bench?.dispose();
-      mount.hidden = true;
-      bench = new Workbench(mount, board, project, { mainThread: !!embedded?.options?.mainThread || !!embedded?.options?.legacyApi, onError: error });
-      await Promise.race([bench.ready, new Promise((_, fail) => bench!.host.onReply((r) => { if (r.type === "error") fail(new Error(r.message)); }))]);
+      previousRoot?.remove();
+      bench = candidate;
+      candidateRoot.hidden = false;
       welcome.hidden = true;
       boot.hidden = true;
       mount.hidden = false;
@@ -135,16 +142,22 @@ async function start() {
       if (embedded?.options?.legacyApi) installLegacyApi(bench, app);
       runExtension();
       document.dispatchEvent(new CustomEvent("siliconbench:ready", { detail: bench }));
+      return true;
     } catch (e) {
+      candidate?.dispose();
+      candidateRoot.remove();
+      if (editing) throw e;
       boot.hidden = true;
       welcome.hidden = false;
       error(`${t("Could not load the project:")}\n${diagnostic(e)}`);
+      return false;
     } finally { if (status) status.hidden = true; }
   };
 
   welcome.innerHTML = `<div class="sb-welcome">
     <div class="sb-hero"><h1>${t("Open a project")}</h1><p>${t("Simulate synthesised FPGA designs on a virtual board, cycle by cycle, in the browser.")}</p>
       <label class="sb-drop" data-drop tabindex="0">${icon("upload")}<b>${t("Drop a project package here")}</b><span>${t("or click to choose a .sbproj project or .json package, or a netlist (.v) with its constraints (.qsf, .xdc, .pcf)")}</span><input type="file" class="sb-visually-hidden" multiple accept=".sbproj,.json,.v,.qsf,.xdc,.pcf" data-file></label>
+      <p><button class="sb-btn sb-primary" data-write-verilog>${t("Write Verilog")}</button></p>
       <div class="sb-form">
         <label>${t("Board")}<select class="sb-select" data-board>${[...boards.values()].map((b) => `<option value="${esc(b.def.id)}">${esc(b.def.name)}</option>`).join("")}${index.map((b) => `<option value="${esc(b.id)}">${esc(b.name)}</option>`).join("")}</select></label>
         <label>${t("Clock (Hz)")}<input class="sb-input" type="number" min="1" value="1000" data-hz></label>
@@ -157,6 +170,15 @@ async function start() {
       <pre class="sb-cmd">python tools/package_project.py project.qsf -g CLK_HZ=1000 --clock-hz 1000</pre>
       <ol class="sb-steps"><li><kbd>Space</kbd> ${t("Run or pause")}</li><li>${t("Magnifier")} · ${t("Components")} · ${t("Wiring")} · ${t("Logic analyser")}</li></ol></div>
   </div>`;
+  const showEditor = (project?: ProjectPackage) => editHdl({
+    boards: [...new Map([...index.map(b => [b.id, { id: b.id, name: b.name }] as const), ...[...boards.values()].map(b => [b.def.id, { id: b.def.id, name: b.def.name }] as const)]).values()],
+    project,
+    board: $<HTMLSelectElement>(welcome, "[data-board]").value,
+    clockHz: Number($<HTMLInputElement>(welcome, "[data-hz]").value) || 1000,
+    top: $<HTMLInputElement>(welcome, "[data-top-entity]").value.trim() || undefined,
+    open: project => open(project, true)
+  });
+  $(welcome, "[data-write-verilog]").onclick = () => showEditor();
   const files = async (list: File[]) => {
     try {
       const pkg = list.find((f) => /\.(json|sbproj)$/i.test(f.name));

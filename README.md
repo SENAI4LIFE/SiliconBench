@@ -267,6 +267,12 @@ A browser runs a few million cycles per second, well below a 50 MHz board clock.
 
 A package (`format: "siliconbench-project"`) carries `name`, `board`, `top`, `clockHz`, the netlist, the constraints file (`name` and `text`), and optional `details`, `roles`, `roleLabel`, `docs`, `tests` and `circuit`. **Save project** in the toolbar writes all of it, with your edits, to a `.sbproj` file that opens again from the start page. Packages from the earlier Simulador C5G tools are converted when they load.
 
+### Compile Verilog in the app
+
+Choose **Write Verilog** beside the drop area on the start page. Add, rename, remove or upload `.v` / `.sv` sources, paste or upload `.qsf`, `.xdc` or `.pcf` constraints, select the board, top entity and clock, then choose **Compile and simulate**. Sources are limited to 32 files, 1 MiB each and 4 MiB total; their order is the compilation order.
+
+The first compile asks before downloading about 80 MB of YoWASP Yosys 0.70.1258 (ISC licence) from jsDelivr. Download progress is shown, and synthesis runs in a Web Worker. Later compiles reuse the browser cache, subject to its settings. Projects with sources show **Edit HDL** in the simulator toolbar; recompiling keeps the current docs, tests and circuit. The optional `sources` array (`{name,text}[]`) travels in saved `.sbproj` packages and HTML viewers.
+
 ## HTML viewer and single file
 
 **Export → HTML viewer of the project (single file)** writes one self-contained HTML file with the open project, its board, docs (images and PDFs embedded), tests and circuit, including the edits made in the app. It opens offline in a modern browser and can itself export again, so a project page is updated by opening it, editing and exporting, with no rebuild. The web build and the desktop app ship the viewer template (`viewer.html`); a single-file page carries it within itself.
@@ -386,6 +392,8 @@ src/ui/         workbench, board views, 3D, circuit view, analyser, instruments,
 ## Model limits
 
 SiliconBench states what it does not model rather than show a wrong result:
+
+In-app synthesis accepts Verilog and SystemVerilog supported by Yosys; VHDL still needs GHDL through `tools/package_project.py`. The first compile downloads Yosys from jsDelivr after confirmation. Synthesis does not remove the simulator's model limits; any remaining Yosys `$` cell instance is rejected with its cell name.
 
 | Area | Not modelled |
 |---|---|

@@ -35,7 +35,7 @@ const LAYERS: [string, string, boolean][] = [
   ["layer-nets", "Nets with live logic levels", false], ["layer-used", "Highlight parts used by the project", false], ["layer-cover", "Acrylic cover (3D)", true]
 ];
 
-export interface WorkbenchOptions { mainThread?: boolean; onError?: (m: string) => void }
+export interface WorkbenchOptions { mainThread?: boolean; onError?: (m: string) => void; onEditHdl?: () => void }
 
 export class Workbench {
   readonly root: HTMLElement;
@@ -102,6 +102,8 @@ export class Workbench {
     });
     this.host.send({ type: "init", board: def, project });
     this.wireControls();
+    const editHdl = root.querySelector<HTMLElement>("[data-act=edit-hdl]");
+    if (editHdl) editHdl.onclick = () => opt.onEditHdl?.();
     this.wireBoards();
     this.phone.addEventListener("change", () => { if (this.info) this.mount(); }, { signal: this.disposer.signal });
     this.onKeyDown = (e) => this.key(e, true);
@@ -130,6 +132,7 @@ export class Workbench {
       </div>
       <div class="sb-group">
         <button class="sb-btn" data-act="save-project" title="${t("Save project")} (.sbproj)">${icon("download")}<span>${t("Save project")}</span></button>
+        ${this.project.sources?.length ? `<button class="sb-btn" data-act="edit-hdl">${t("Edit HDL")}</button>` : ""}
       </div>
       <div class="sb-group">
         <label class="sb-field">${t("Speed")}<select class="sb-select" data-act="speed" data-acao="velocidade"><option value="0.25">0.25×</option><option value="1" selected>1×</option><option value="4">4×</option><option value="10">10×</option></select></label>

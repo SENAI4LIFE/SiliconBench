@@ -1,6 +1,7 @@
 import { assertCircuitLimits } from "../circuit/model.ts";
 import { validateDocs, type DocPage } from "./docs.ts";
 import { validateTests, type TestSuite } from "./tests.ts";
+import { validateSources, type SourceFile } from "./synth.ts";
 
 export const PROJECT_FORMAT = "siliconbench-project";
 export const PROJECT_FORMAT_VERSION = 1;
@@ -13,6 +14,7 @@ export interface ProjectPackage {
   top?: string;
   clockHz: number;
   netlist: string;
+  sources?: SourceFile[];
   constraints: { name: string; text: string };
   details?: [string, string][];
   roles?: Record<string, string>;
@@ -40,7 +42,7 @@ export function normalizeProject(raw: unknown): ProjectPackage {
     if (p.roles !== undefined && !(p.roles && typeof p.roles === "object" && !Array.isArray(p.roles) && Object.values(p.roles).every((v) => typeof v === "string"))) throw new Error("Project roles must map component ids to text");
     if (p.roleLabel !== undefined && typeof p.roleLabel !== "string") throw new Error("Project roleLabel must be a string");
     assertCircuitLimits(p.circuit);
-    return { ...p, clockHz: rate(p.clockHz), ...(p.docs !== undefined ? { docs: validateDocs(p.docs) } : {}), ...(p.tests !== undefined ? { tests: validateTests(p.tests) } : {}) };
+    return { ...p, clockHz: rate(p.clockHz), ...(p.sources !== undefined ? { sources: validateSources(p.sources) } : {}), ...(p.docs !== undefined ? { docs: validateDocs(p.docs) } : {}), ...(p.tests !== undefined ? { tests: validateTests(p.tests) } : {}) };
   }
   if (r.format !== undefined) throw new Error(`Unknown project format ${String(r.format)}`);
   if (typeof r.netlist === "string") {
@@ -58,7 +60,8 @@ export function normalizeProject(raw: unknown): ProjectPackage {
       roles: field("papeis", "roles"),
       roleLabel: field("rotuloPapel", "roleLabel"),
       docs: r.docs,
-      tests: r.tests
+      tests: r.tests,
+      sources: r.sources
     });
   }
   throw new Error("Not a SiliconBench project package");
