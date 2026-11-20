@@ -15,6 +15,7 @@ import { buildNets, type Nets } from "../circuit/nets.ts";
 import { assemblyIndex, assemblyChecks, autoArrange, connectRails, makeBreadboardJumper, previewSeating, railGroups, snapHole, KIT_LENGTHS, KIT_COLOURS, type AssemblyIndex, type Seating } from "../circuit/breadboard.ts";
 // Part and designer strings are registered eagerly: part names appear in the viewer too, in both languages.
 import "./part-translations.ts";
+import { ribbonWires, type RouteObstacle } from "../circuit/ribbon-routing.ts";
 import { coloursByNet, findCrossings, tidyWires, wireGeometry, wirePath, type Crossing, type Point, type WireGeometry } from "../circuit/wire-routing.ts";
 import { WIRE_ROUTE_LIMIT, type WireStyle } from "../circuit/model.ts";
 import { SEGMENTS, type CircuitState, type SimInput } from "../circuit/sim.ts";
@@ -539,6 +540,7 @@ export class CircuitView {
         <div class="cv-colors" title="${t("Wire colour")}">${COLORS.map((c, i) => `<button data-color="${c}" style="--c:${c}" aria-pressed="${i === 0}" aria-label="${t("Wire colour")} ${i + 1}"></button>`).join("")}</div>
         <label class="sb-field">${t("New jumper style")}<select class="sb-select" data-wire-default>${CircuitView.prototype.wireStyleOptions(this.wireStyle ?? "flexible")}</select></label>
         <button class="sb-btn" data-act="tidy">${t("Tidy jumpers")}</button>
+        <button class="sb-btn" data-act="ribbons" title="${t("Bundle jumpers between the same parts into right-angle ribbons that go around components")}">${t("Ribbon jumpers")}</button>
         <button class="sb-btn" data-act="net-colours">${t("Colour by net")}</button>
         <button class="sb-btn" data-act="arrange">${t("Auto-arrange on breadboard")}</button>
         <button class="sb-btn" data-act="rails">${t("Connect rails")}</button>
@@ -806,6 +808,18 @@ export class CircuitView {
   }
 
   private wireEndpoints(): Map<string, Point> { return new Map(this.pins.map(p => [p.key, [p.x, p.y]])); }
+  private endpointName(key: string): string {
+    const [id, pin] = splitKey(key), part = this.doc.parts.find(p => p.id === id), d = part && this.def(part);
+    return `${id}:${d?.pins.find(q => q.id === pin)?.label ?? pin}`;
+  }
+  /** Part bodies the ribbons go around; breadboards and perfboards only mildly, since jumpers lie on them. */
+  private routeObstacles(): RouteObstacle[] {
+    return this.doc.parts.flatMap(p => {
+      const d = this.def(p); if (!d) return [];
+      const [w, h] = sizeOf(d, p.rot), soft = d.role === "breadboard" || d.role === "perfboard";
+      return [{ x: p.x - 0.5, y: p.y - 0.5, w, h, cost: soft ? 8 : 30 }];
+    });
+  }
 
   private prepareWires() {
     const endpoints = this.wireEndpoints(), key = JSON.stringify(this.doc.wires.map(w => [w.id, w.a, w.b, w.route, w.style, w.z, endpoints.get(w.a), endpoints.get(w.b)]));
@@ -885,7 +899,7 @@ export class CircuitView {
     const wires = new Map(this.doc.wires.map(w => [w.id, w]));
     for (const g of [...this.wireGeometryCache].sort((a, b) => (a.wire.z ?? 0) - (b.wire.z ?? 0))) {
       const w = wires.get(g.wire.id)!, a = g.points[0], b = g.points.at(-1)!, selected = w.id === this.selected || this.selectedWires.has(w.id), d = wirePath(g, hops.get(w.id)), color = esc(w.color ?? COLORS[0]);
-      s += `<g class="cv-wire${selected ? " cv-sel" : ""}" data-wire="${esc(w.id)}" data-net="${esc(this.nets?.net(w.a) ?? "")}"${hops.has(w.id) ? ` data-hops data-base="${wirePath(g)}"` : ""} tabindex="0" role="button" aria-label="${t("Jumper")} ${esc(w.id)}" aria-pressed="${selected}"><path d="${d}" class="cv-wire-hit"/>${hops.has(w.id) ? `<path d="${d}" class="cv-wire-halo"/>` : ""}<path d="${d}" class="cv-wire-line" stroke="${color}"/><circle data-end="a" cx="${a[0] * G}" cy="${a[1] * G}" r="1.8" fill="${color}"/><circle data-end="b" cx="${b[0] * G}" cy="${b[1] * G}" r="1.8" fill="${color}"/>${selected ? (w.route ?? []).map((p, i) => `<circle class="cv-wire-bend" data-bend="${i}" cx="${p[0] * G}" cy="${p[1] * G}" r="4" tabindex="0" role="button" aria-label="${t("Bend")} ${i + 1}"/>`).join("") : ""}</g>`;
+      s += `<g class="cv-wire${selected ? " cv-sel" : ""}" data-wire="${esc(w.id)}" data-net="${esc(this.nets?.net(w.a) ?? "")}"${hops.has(w.id) ? ` data-hops data-base="${wirePath(g)}"` : ""} tabindex="0" role="button" aria-label="${t("Jumper")} ${esc(w.id)}" aria-pressed="${selected}"><title>${esc(this.endpointName(w.a))} → ${esc(this.endpointName(w.b))}</title><path d="${d}" class="cv-wire-hit"/>${hops.has(w.id) ? `<path d="${d}" class="cv-wire-halo"/>` : ""}<path d="${d}" class="cv-wire-line" stroke="${color}"/><circle data-end="a" cx="${a[0] * G}" cy="${a[1] * G}" r="1.8" fill="${color}"/><circle data-end="b" cx="${b[0] * G}" cy="${b[1] * G}" r="1.8" fill="${color}"/>${selected ? (w.route ?? []).map((p, i) => `<circle class="cv-wire-bend" data-bend="${i}" cx="${p[0] * G}" cy="${p[1] * G}" r="4" tabindex="0" role="button" aria-label="${t("Bend")} ${i + 1}"/>`).join("") : ""}</g>`;
     }
     // Reconcile direct children so existing board nodes and geometry survive movement.
     const fragment = document.createElementNS("http://www.w3.org/2000/svg", "g");
@@ -1527,6 +1541,14 @@ export class CircuitView {
       const targets = this.doc.wires.filter(w => w.style !== "breadboard" && (!selected.size || selected.has(w.id))); if (!targets.length) return;
       this.snapshot(); const tidied = new Map(tidyWires(targets, this.wireEndpoints()).map(w => [w.id, w]));
       this.doc.wires = this.doc.wires.map(w => tidied.get(w.id) ?? w); this.changed();
+    };
+    $(this.root, "[data-act=ribbons]").onclick = () => {
+      const selected = new Set(this.doc.wires.filter(w => this.selectedWires.has(w.id) || w.id === this.selected).map(w => w.id));
+      const targets = this.doc.wires.filter(w => w.style !== "breadboard" && (!selected.size || selected.has(w.id))); if (!targets.length) return;
+      try {
+        const routed = new Map(ribbonWires(targets, this.wireEndpoints(), this.routeObstacles(), key => splitKey(key)[0]).map(w => [w.id, w]));
+        this.snapshot(); this.doc.wires = this.doc.wires.map(w => routed.get(w.id) ?? w); this.changed();
+      } catch (error) { this.assemblyMessage(t((error as Error).message)); }
     };
     $(this.root, "[data-act=net-colours]").onclick = () => {
       if (!this.doc.wires.length || !this.nets) return;
