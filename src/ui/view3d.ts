@@ -45,6 +45,8 @@ export class View3D {
   private readonly blocks: THREE_NS.Object3D[] = [];
   private cables: THREE_NS.Group | null = null;
 
+  // three.js keeps its shared empty textures bound to the first GL context; aborting the canvas listeners stops that from retaining the workbench.
+  private readonly events = new AbortController();
   constructor(THREE: Three, host: HTMLElement, def: BoardDef, front: BoardView, back: BoardView | null, opt: View3DOptions) {
     const W = def.units.width, H = def.units.height, MM = def.units.mmPerUnit;
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
@@ -325,7 +327,7 @@ export class View3D {
       }
       drag = { x: e.clientX, y: e.clientY, orbit: this.orbit, point: p };
       this.canvas.style.cursor = "grabbing";
-    });
+    }, { signal: this.events.signal });
     const release = (e: PointerEvent) => {
       fingers.delete(e.pointerId);
       if (fingers.size < 2) pinch = null;
@@ -333,8 +335,8 @@ export class View3D {
       if (held) opt.press(held, false);
       held = null; drag = null; this.canvas.style.cursor = "";
     };
-    this.canvas.addEventListener("pointerup", release);
-    this.canvas.addEventListener("pointercancel", release);
+    this.canvas.addEventListener("pointerup", release, { signal: this.events.signal });
+    this.canvas.addEventListener("pointercancel", release, { signal: this.events.signal });
     this.canvas.addEventListener("pointermove", (e) => {
       if (fingers.has(e.pointerId)) fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pinch && fingers.size === 2) {
@@ -350,9 +352,9 @@ export class View3D {
       const p = pick(e);
       if (opt.magnifier()) { if (p) opt.hover(p, e); else opt.leave(); }
       this.canvas.style.cursor = opt.magnifier() && p ? "zoom-in" : p && touchAt(p) ? "pointer" : "grab";
-    });
-    this.canvas.addEventListener("pointerleave", () => opt.leave());
-    this.canvas.addEventListener("wheel", (e) => { e.preventDefault(); zoomed = true; this.radius = Math.min(40, Math.max(4, this.radius * (e.deltaY > 0 ? 1.08 : 0.92))); position(); }, { passive: false });
+    }, { signal: this.events.signal });
+    this.canvas.addEventListener("pointerleave", () => opt.leave(), { signal: this.events.signal });
+    this.canvas.addEventListener("wheel", (e) => { e.preventDefault(); zoomed = true; this.radius = Math.min(40, Math.max(4, this.radius * (e.deltaY > 0 ? 1.08 : 0.92))); position(); }, { passive: false, signal: this.events.signal });
 
     for (const [tex, view] of this.textures) { const mo = new MutationObserver(() => { tex.dirty = true; }); this.observers.push(mo); mo.observe(view.svg, { subtree: true, attributes: true, attributeFilter: ["fill", "x", "y", "y1", "y2", "r", "filter", "stroke", "stroke-dasharray", "display"] }); }
 
@@ -371,8 +373,8 @@ export class View3D {
     lost.hidden = true;
     lost.textContent = t("The graphics driver reset the 3D view. It comes back on its own.");
     host.appendChild(lost);
-    this.canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); lost.hidden = false; if (this.frame) cancelAnimationFrame(this.frame); this.frame = 0; });
-    this.canvas.addEventListener("webglcontextrestored", () => { lost.hidden = true; this.invalidate(); this.needsRender = true; if (this.visible) this.start(); });
+    this.canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); lost.hidden = false; if (this.frame) cancelAnimationFrame(this.frame); this.frame = 0; }, { signal: this.events.signal });
+    this.canvas.addEventListener("webglcontextrestored", () => { lost.hidden = true; this.invalidate(); this.needsRender = true; if (this.visible) this.start(); }, { signal: this.events.signal });
     resize();
   }
 
@@ -427,6 +429,7 @@ export class View3D {
   setBlocks(visible: boolean) { this.blocks.forEach((b) => { b.visible = visible; }); this.needsRender = true; }
   dispose() {
     this.show(false);
+    this.events.abort();
     this.observers.forEach((o) => o.disconnect());
     this.disposeRenderer();
   }
