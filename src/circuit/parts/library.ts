@@ -43,8 +43,8 @@ const bar = base("led-bar-10", "LED bar graph (10 segments)", "Indicators", dipP
 bar.role = "indicator"; bar.diodes = Array.from({ length: 10 }, (_, i) => ({ key: String(i + 1), a: String(i + 1), k: String(20 - i) }));
 indicators.push(bar);
 const matrixLabels = ["R5", "R7", "C2", "C3", "R8", "C5", "R6", "R3", "R1", "C4", "C6", "R4", "C1", "R2", "C7", "C8"];
-const matrix = base("led-matrix-8x8", "8×8 LED matrix (1088AS)", "Indicators", dipPins(matrixLabels, 9).map(pin => ({ ...pin, x: pin.x + 3, y: pin.y + 2 })), 13, 13, "https://www.xlitx.com/datasheet/1088AS.pdf", true);
-matrix.role = "indicator"; matrix.diodes = Array.from({ length: 64 }, (_, i) => ({ key: `${Math.floor(i / 8) + 1}.${i % 8 + 1}`, a: String(matrixLabels.indexOf(`R${Math.floor(i / 8) + 1}`) + 1), k: String(matrixLabels.indexOf(`C${i % 8 + 1}`) + 1) }));
+const matrix = base("led-matrix-8x8", "8×8 LED matrix (1088AS)", "Indicators", dipPins(matrixLabels, 9).map(pin => ({ ...pin, x: pin.x + 3, y: pin.y + 2 })), 13, 13, "https://www.makerslab.it/wp-content/uploads/datascheet/1088AS_datasheet.pdf", true);
+matrix.role = "indicator"; matrix.diodes = Array.from({ length: 64 }, (_, i) => ({ key: `${Math.floor(i / 8) + 1}.${i % 8 + 1}`, a: String(matrixLabels.indexOf(`C${i % 8 + 1}`) + 1), k: String(matrixLabels.indexOf(`R${Math.floor(i / 8) + 1}`) + 1) }));
 indicators.push(matrix);
 
 const contacts: PartDef[] = [];
@@ -99,23 +99,52 @@ passives.push({ ...base("ne555", "NE555 timer", "Analog ICs", dipPins(["GND", "T
 passives.push({ ...base("lm358", "LM358 amplifier", "Analog ICs", dipPins(["OUT1", "IN1-", "IN1+", "GND", "IN2+", "IN2-", "OUT2", "VCC"]), 4, 4, ti("lm358")) });
 
 const moduleSpecs: [string, string, string[], string][] = [
-  ["relay-srd", "Relay SRD-05VDC", ["COIL1", "COIL2", "COM", "NC", "NO"], "https://www.songlerelay.com/Public/Uploads/20161104/581c81ac16e36.pdf"],
   ["relay-module", "Relay module", ["VCC", "GND", "IN", "NC", "COM", "NO"], "https://www.handsontec.com/dataspecs/relay/1Ch-relay.pdf"],
   ["sg90", "SG90 servo", ["GND", "5V", "PWM"], "https://www.mpja.com/download/sg90%20data_sheet.pdf"],
-  ["l298n-module", "L298N motor module", ["12V", "GND", "5V", "ENA", "IN1", "IN2", "IN3", "IN4", "ENB", "OUT1", "OUT2", "OUT3", "OUT4"], "https://www.st.com/resource/en/datasheet/l298.pdf"],
   ["28byj-48", "28BYJ-48 stepper", ["A1", "B1", "A2", "B2", "COM"], "https://www.mouser.com/datasheet/2/758/28BYJ-48-5V-501759.pdf"],
-  ["uln2003-board", "ULN2003 stepper board", ["IN1", "IN2", "IN3", "IN4", "GND", "VCC", "A1", "B1", "A2", "B2", "COM"], ti("uln2003a")],
-  ["lcd-16x2", "HD44780 16×2 LCD", ["VSS", "VDD", "VO", "RS", "RW", "E", "D0", "D1", "D2", "D3", "D4", "D5", "D6", "D7", "A", "K"], "https://www.sparkfun.com/datasheets/LCD/HD44780.pdf"],
-  ["oled-ssd1306", "SSD1306 0.96 inch OLED (I2C)", ["GND", "VCC", "SCL", "SDA"], "https://cdn-shop.adafruit.com/datasheets/SSD1306.pdf"],
+  ["lcd-16x2", "Continental LCD 1602 (16×2)", ["VSS", "VDD", "VO", "RS", "RW", "E", "D0", "D1", "D2", "D3", "D4", "D5", "D6", "D7", "A", "K"], "https://continental.sg/product/lcd-1602/"],
+  ["oled-ssd1306", "SSD1306 P1 4-pin I2C OLED", ["GND", "VCC", "SCL", "SDA"], "https://ssd1306.readthedocs.io/en/latest/hardware.html#i2c"],
   ["dht22", "DHT22", ["VDD", "DATA", "NC", "GND"], "https://cdn-shop.adafruit.com/datasheets/Digital+humidity+and+temperature+sensor+AM2302.pdf"],
   ["hc-sr04", "HC-SR04 ultrasonic sensor", ["VCC", "TRIG", "ECHO", "GND"], "https://cdn.sparkfun.com/datasheets/Sensors/Proximity/HCSR04.pdf"],
   ["hc-sr501", "HC-SR501 PIR", ["VCC", "OUT", "GND"], "https://www.mpja.com/download/31227sc.pdf"],
   ["vs1838b", "VS1838B IR receiver", ["OUT", "GND", "VCC"], "https://www.mouser.com/datasheet/2/757/infrared-15273.pdf"],
-  ["ds3231-module", "DS3231 module", ["32K", "SQW", "SCL", "SDA", "VCC", "GND"], "https://www.analog.com/media/en/technical-documentation/data-sheets/DS3231.pdf"],
   ["microsd-module", "microSD module", ["CS", "SCK", "MOSI", "MISO", "VCC", "GND"], "https://cdn-shop.adafruit.com/datasheets/TS_1260.pdf"],
   ["usb-b-breakout", "USB-B breakout", ["VBUS", "D-", "D+", "GND", "SHIELD"], "https://www.assmann-wsw.com/fileadmin/datasheets/ASSMANN_AU-Y1006-2.pdf"],
   ["usb-c-breakout", "USB-C breakout", ["GND", "VBUS", "CC1", "CC2", "D-", "D+", "SBU1", "SBU2", "SHIELD"], "https://www.usb.org/document-library/usb-type-cr-cable-and-connector-specification-release-24"],
   ["dc-barrel-jack", "DC barrel jack", ["TIP", "SLEEVE", "SWITCH"], "https://www.cuidevices.com/product/resource/pj-102a.pdf"]
 ];
-const modules = moduleSpecs.map(([type, name, labels, url]) => ({ ...base(type, name, "Modules", inline(labels), Math.max(labels.length, 6), 6, url), note: MODULE_NOTE }));
+const connector = (name: string, labels: string[], ids: string[], x: number, y: number, dx = 1, dy = 0): PinDef[] =>
+  labels.map((label, i) => ({ id: ids[i], number: `${name}.${i + 1}`, label, x: x + i * dx, y: y + i * dy }));
+const relay = base("relay-srd", "Songle SRD-05VDC-SL-C (SPDT)", "Modules", [
+  { id: "1", label: "COIL1", x: 1, y: 1 }, { id: "2", label: "COIL2", x: 1, y: 5 },
+  { id: "3", label: "COM", x: 0, y: 3 }, { id: "4", label: "NC", x: 6, y: 1 }, { id: "5", label: "NO", x: 6, y: 5 }
+], 8, 7, "https://electronperdido.com/wp-content/uploads/2017/07/SRD-05VDC-SL-C.pdf");
+relay.note = `${APPROXIMATE} Top view, coil at left; Form C changeover contacts at right. Placement only.`;
+relay.physical = { unit: "mm", body: [19.1, 15.5], pad: [1.6, 1.6], pins: [
+  { id: "1", x: 3.4, y: 1.75 }, { id: "2", x: 3.4, y: 13.75 }, { id: "3", x: 1.4, y: 7.75 },
+  { id: "4", x: 15.6, y: 1.75 }, { id: "5", x: 15.6, y: 13.75 }
+] };
+const modules: PartDef[] = [
+  ...moduleSpecs.map(([type, name, labels, url]) => ({ ...base(type, name, "Modules", inline(labels), Math.max(labels.length, 6), 6, url), note: MODULE_NOTE })),
+  relay,
+  { ...base("l298n-module", "Handson MDU-1049 L298N driver", "Modules", [
+    ...connector("PWR", ["5V", "GND", "12V"], ["3", "2", "1"], 1, 1, 0, 2),
+    ...connector("CTRL", ["ENA", "IN1", "IN2", "IN3", "IN4", "ENB"], ["4", "5", "6", "7", "8", "9"], 1, 8, 0, 1),
+    ...connector("MOTOR_A", ["OUT1", "OUT2"], ["10", "11"], 7, 1, 2),
+    ...connector("MOTOR_B", ["OUT3", "OUT4"], ["12", "13"], 7, 15, 2)
+  ], 17, 17, "https://www.handsontec.com/dataspecs/module/L298N%20Motor%20Driver.pdf"),
+    note: `${MODULE_NOTE} MDU-1049 top view: power and control at left, motor A at top, motor B at bottom. Enable and regulator jumper mates are omitted; configure jumpers on the physical board.` },
+  { ...base("uln2003-board", "Hadex M513 ULN2003 stepper board", "Modules", [
+    ...connector("IN", ["IN1", "IN2", "IN3", "IN4", "IN5", "IN6", "IN7"], ["1", "2", "3", "4", "12", "13", "14"], 1, 2, 0, 1),
+    ...connector("PWR", ["GND", "VCC"], ["5", "6"], 3, 11),
+    ...connector("MOTOR", ["A1", "B1", "A2", "B2", "COM"], ["7", "8", "9", "10", "11"], 8, 1)
+  ], 14, 13, "https://www.hadex.cz/spec/m513.pdf"),
+    note: `${MODULE_NOTE} M513 top view: input header at left, power at bottom, keyed motor socket at top. IN1–IN4 are used for the motor; IN5–IN7 are spare. Motor power isolation jumper is omitted.` },
+  { ...base("ds3231-module", "Adafruit DS3231 breakout (original)", "Modules", [
+    // Keep existing signal IDs when arranging the documented eight-pin header.
+    ...["VIN", "GND", "SCL", "SDA", "VBAT", "32K", "SQW", "RST"].map((label, i) => ({
+      id: ["5", "6", "3", "4", "7", "1", "2", "8"][i], number: String(i + 1), label, x: i, y: 1
+    }))
+  ], 9, 6, "https://www.mouser.com/datasheet/2/737/adafruit_ds3231_precision_rtc_breakout-1396544.pdf"), note: MODULE_NOTE }
+];
 export const PROFESSIONAL_PARTS: PartDef[] = [...logic, ...indicators, ...contacts, ...connectors, ...networks, ...passives, ...modules];

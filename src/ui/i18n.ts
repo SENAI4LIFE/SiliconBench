@@ -432,3 +432,26 @@ export function translateDocument(root: Element) {
   };
   walk(root);
 }
+
+// Importer names and notes, needed before the PCB view module loads.
+addTranslations("pt", {
+  "SiliconBench PCB board package": "Pacote de placa PCI do SiliconBench",
+  "Reopen a downloaded PCB board package.": "Reabra um pacote de placa PCI baixado.",
+  "KiCad PCB": "Placa KiCad (PCB)",
+  "All copper layers, pads, vias, zone outlines, silkscreen and Edge.Cuts.": "Todas as camadas de cobre, ilhas, vias, contornos de zonas, serigrafia e Edge.Cuts.",
+  "Eagle / Fusion PCB": "PCI Eagle / Fusion",
+  "XML board layout with copper, components, nets and drills.": "Leiaute de placa em XML com cobre, componentes, redes e furos.",
+  "Gerber / Excellon / fabrication ZIP": "Gerber / Excellon / ZIP de fabricação",
+  "Select fabrication layers and drills together, or a ZIP. X2 attributes are retained.": "Selecione as camadas de fabricação e os furos juntos, ou um ZIP. Os atributos X2 são preservados.",
+  "glTF 2.0 models, binary or JSON with embedded buffers. Rendered with three.js; external .bin files are not resolved.": "Modelos glTF 2.0, binários ou JSON com buffers incorporados. Renderizados com three.js; arquivos .bin externos não são carregados.",
+  "Verilog netlist (GHDL or Yosys)": "Netlist Verilog (GHDL ou Yosys)",
+  "Synthesised structural Verilog, for example from ghdl --synth --out=verilog or yosys write_verilog.": "Verilog estrutural sintetizado, por exemplo, por ghdl --synth --out=verilog ou yosys write_verilog.",
+  "KiCad schematic": "Esquema elétrico KiCad",
+  "Symbols, nets and hierarchical sheets for the wiring window.": "Símbolos, redes e folhas hierárquicas para a janela de conexões.",
+  "STEP / VRML models": "Modelos STEP / VRML",
+  "Converted to meshes with occt-import-js, loaded on demand.": "Convertidos em malhas com occt-import-js, carregado sob demanda.",
+  "STL / OBJ meshes": "Malhas STL / OBJ",
+  "Plain meshes, for example Tinkercad exports (3D only, no circuit data).": "Malhas simples, como as exportadas pelo Tinkercad (apenas 3D, sem dados do circuito).",
+  "Yosys JSON netlist": "Netlist JSON do Yosys",
+  "write_json netlists, converted to the engine's structural form.": "Netlists de write_json, convertidas para a representação estrutural do simulador."
+});

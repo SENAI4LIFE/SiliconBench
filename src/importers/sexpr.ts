@@ -1,11 +1,15 @@
+import { checkPcbText, PCB_LIMITS } from "../core/pcb.ts";
 export type SExpr = string | SExpr[];
 
 export function parseSExpr(text: string): SExpr[] {
+  checkPcbText(text);
+  let tokens = 0;
   const root: SExpr[] = [];
   const stack: SExpr[][] = [root];
   let i = 0;
   const n = text.length;
   while (i < n) {
+    if (++tokens > PCB_LIMITS.points * 4 || stack.length > PCB_LIMITS.depth) throw Error("PCB parsing limit exceeded");
     const c = text[i];
     if (c === "(") { const list: SExpr[] = []; stack[stack.length - 1].push(list); stack.push(list); i++; continue; }
     if (c === ")") { if (stack.length === 1) throw new Error(`Unbalanced ")" at ${i}`); stack.pop(); i++; continue; }

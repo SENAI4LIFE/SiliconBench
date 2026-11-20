@@ -347,7 +347,7 @@ export class CircuitView {
   doc: CircuitDoc;
   private readonly fpga: PartDef;
   private readonly extra: PartDef[];
-  private get definitions(): PartDef[] { return [...(this.extra ?? []), ...(this.doc?.customParts ?? [])]; }
+  private get definitions(): PartDef[] { return [...(this.extra ?? []), ...CATALOG.filter(p=>p.family==="Imported PCBs"), ...(this.doc?.customParts ?? [])]; }
   private svgEl!: SVGSVGElement;
   private world!: SVGGElement;
   private overlay!: SVGGElement;
@@ -394,11 +394,13 @@ export class CircuitView {
   private animatedFailures = new Set<string>();
   private cancelGesture: () => void = () => {};
   private resolving = false;
+  private importedEvents = new AbortController();
   private touchReleases = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(root: HTMLElement, bench: Workbench) {
     this.root = root;
     this.bench = bench;
+    if(typeof document!=="undefined") document.addEventListener("siliconbench:pcbs-changed", () => { if(this.mounted)this.refreshLibrary(); this.remote?.configure(this.doc,this.definitions); }, {signal:this.importedEvents.signal});
     const def = bench.board.def;
     const table = def.wiring?.tables["GPIO 2x20"] ?? [];
     this.fpga = fpgaTemplate(def.name, Object.fromEntries(table.map((r) => [String(r[0]), String(r[1])])));
@@ -1400,7 +1402,7 @@ export class CircuitView {
   }
 
   /** Replaces the circuit (for example from an opened project file). */
-  load(raw: unknown) { this.snapshot(); this.doc = readCircuit(raw, [this.fpga]); this.animatedFailures = new Set(Object.keys(this.doc.damage ?? {})); this.selected = null; this.changed(); if (this.mounted) this.refreshLibrary(); this.fit(); }
+  load(raw: unknown) { this.snapshot(); this.doc = readCircuit(raw, this.definitions); this.animatedFailures = new Set(Object.keys(this.doc.damage ?? {})); this.selected = null; this.changed(); if (this.mounted) this.refreshLibrary(); this.fit(); }
 
   frameChanged() { this.simulate(false); }
 
@@ -1409,6 +1411,7 @@ export class CircuitView {
   shown() { this.mountEditor(); if (!this.fitted) { this.fitted = true; requestAnimationFrame(() => this.fit()); } this.simulate(); }
 
   dispose() {
+    this.importedEvents.abort();
     this.instruments?.dispose();
     this.disposed = true; if (this.movementFrame) cancelAnimationFrame(this.movementFrame); this.remote?.close();
     this.touchReleases.forEach(clearTimeout); this.touchReleases.clear();

@@ -95,7 +95,7 @@ npm run build:single
 | write documentation for a project | [Project documentation](#project-documentation) |
 | share a project as one HTML file | [HTML viewer and single file](#html-viewer-and-single-file) and [Single-file build](#single-file-build) |
 | add a new board | [Board format](#board-format) |
-| import a KiCad PCB or a 3D model | [Importers](#importers) |
+| inspect and trace any PCB, save a board package, or import a 3D model | [Importers](#importers) |
 | drive SiliconBench from an AI client | [MCP server](#mcp-server) |
 | know what the simulation does not model | [Model limits](#model-limits) |
 | fix a problem | [Troubleshooting](#troubleshooting) |
@@ -366,16 +366,20 @@ The workbench drives the static SVG art through attributes:
 
 ## Importers
 
-Each importer implements `Importer` from `src/importers/types.ts` and appears in the **Import** tab.
+The **Import** tab accepts arbitrary PCB designs, including motherboards and appliance or power-tool controllers:
 
-| Format | Status |
+| Format | Contents |
 |---|---|
-| KiCad PCB (`.kicad_pcb`): outline, footprints, pads, nets, tracks and text, turned into a draft board package | ready |
-| glTF / GLB models, with the bounding box and a 3D preview (size and allocation limits checked before loading) | ready |
-| Verilog netlists (GHDL or Yosys) | ready |
-| KiCad schematic, STEP / VRML, Gerber and drill, STL / OBJ, Yosys JSON | planned |
+| KiCad `.kicad_pcb` | All copper layers, pads and nets, vias, zone outlines, footprints, silkscreen and Edge.Cuts with cutouts |
+| Eagle / Fusion XML `.brd` | Shared parser with `tools/pcb-convert.mjs`; copper, components, pad nets, drills and outline |
+| Gerber RS-274X / X2 + Excellon | Select layers and drills together, or a fabrication ZIP (stored/deflate via browser `DecompressionStream`). X2 FileFunction and object/aperture attributes and common KiCad, Eagle/Fusion and Altium layer names are detected. Flashes, draws, arcs, regions and step-and-repeat become vectors. |
+| glTF / GLB; structural Verilog | 3D preview with allocation checks; netlists from GHDL or Yosys |
 
-The circuit boards drawn from vendor PCBs are produced by `tools/pcb-convert.mjs` from Eagle `.brd` and KiCad `.kicad_pcb` files.
+The canvas **PCB** view and Import preview provide pan/zoom, top/bottom flip, layer visibility/colour/opacity, mask and silkscreen toggles, whole-net highlighting, part search, grouped BOM, mm/mil/inch measurements and layer stack information. A worker infers copper connectivity when nets are missing. Zone outlines are retained without computing fills.
+
+**Save as board package** stores the PCB in this browser's IndexedDB; JSON download is also available. Saved boards appear under **Imported PCBs** in Library and Circuit, with connector pads exposed as pins and power/ground identified from net names. Imported boards are for inspection and tracing: only digital logic would be simulated after parts are mapped; analog and power circuits are not simulated.
+
+Input limits: 32 MiB per file, 64 MiB total, 128 files, 250,000 primitives and 2,000,000 points. ZIP expansion, coordinate magnitude, parser nesting and connectivity work are bounded. Unsupported fabrication constructs produce an import error rather than incomplete geometry. KiCad schematics, STEP/VRML, STL/OBJ and Yosys JSON remain planned.
 
 ## MCP server
 
@@ -425,6 +429,7 @@ In-app synthesis accepts Verilog and SystemVerilog supported by Yosys; VHDL stil
 
 | Area | Not modelled |
 |---|---|
+| Imported PCB | Inspection and tracing; only mapped digital logic would be simulated. Analog and power circuits are not simulated. Zone fills are not computed; geometric connectivity cannot recover missing fabrication data. |
 | HDL | X and Z states (X literals from synthesis are taken as 0; Z is rejected), signed extension and comparison, multiple clocks |
 | Circuit | No transient or AC behaviour, capacitance/inductance dynamics, diode reverse breakdown, transistor circuits, full nonlinear semiconductor curves, parasitics or regulator behaviour. Placement-only parts have accessible terminals but no behaviour model. Floating/singular/non-convergent or oversized DC islands show **not modelled**. Logic ICs use ideal function tables and a heuristic output resistance; no propagation/setup/hold times, metastability or supply-current model. Sequential power-up state is unknown until reset or loaded. Unstable combinational feedback is not modelled. Custom behaviour is combinational only. No temperature model except the documented soldering and failure heuristics; no resistor derating, LED photometry, MCU core consumption or cumulative damage. |
 | Timing | FPGA and MCU clocks run independently; cross-device pulses and feedback timing are not modelled, and the speed control scales the FPGA only |

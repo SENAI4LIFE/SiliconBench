@@ -4,29 +4,13 @@ import { readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
 import { join, basename, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { parseEagle, xml } from '../src/importers/eagle-brd.ts';
+export { parseEagle, xml };
 const grid = 2.54, rad = Math.PI / 180;
 const round = n => Math.round(n * 100) / 100;
 const point = (x, y) => [Number(x), Number(y)];
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const decode = s => s.replace(/&(?:quot|apos|lt|gt|amp);/g, s => ({ '&quot;': '"', '&apos;': "'", '&lt;': '<', '&gt;': '>', '&amp;': '&' })[s]);
-
-// Eagle's XML contains no mixed-content geometry. Ignore the DTD and never resolve entities.
-export function xml(text) {
-  const root = { tag: '', a: {}, children: [] }, stack = [root];
-  for (const m of text.matchAll(/<([^>]+)>/g)) {
-    const t = m[1];
-    if (/^[!?]/.test(t)) continue;
-    if (t[0] === '/') { stack.pop(); continue; }
-    const tag = t.match(/^\S+/)[0], a = {};
-    for (const p of t.matchAll(/([\w:-]+)="([^"]*)"/g)) a[p[1]] = decode(p[2]);
-    const n = { tag, a, children: [] }; stack.at(-1).children.push(n);
-    if (!t.endsWith('/')) stack.push(n);
-  }
-  return root;
-}
-const kids = (n, tag) => n.children.filter(c => c.tag === tag);
-const child = (n, tag) => kids(n, tag)[0];
-const descendants = (n, tag) => [...kids(n, tag), ...n.children.flatMap(c => descendants(c, tag))];
 
 export function sexpr(text) {
   const root = [], stack = [root];
@@ -67,66 +51,6 @@ function sample(e) {
   if (!e.c) return [e.a, e.b];
   const n = Math.ceil(Math.abs(e.sweep) / 2), a = Math.atan2(e.a[1] - e.c[1], e.a[0] - e.c[0]);
   return Array.from({ length: n + 1 }, (_, i) => [e.c[0] + e.r * Math.cos(a + e.sweep * rad * i / n), e.c[1] + e.r * Math.sin(a + e.sweep * rad * i / n)]);
-}
-const eagleWire = a => curved(point(a.x1, a.y1), point(a.x2, a.y2), Number(a.curve ?? 0));
-
-export function parseEagle(text) {
-  const doc = xml(text), board = descendants(doc, 'board')[0], plain = child(board, 'plain');
-  const out = { tracks: [], vias: [], pads: [], parts: [], edges: [], silk: [], holes: [], omitted: [] };
-  const params = Object.fromEntries(descendants(board, 'param').map(n => [n.a.name, n.a.value]));
-  const length = (key, fallback) => params[key] ? parseFloat(params[key]) * (params[key].endsWith('mil') ? 0.0254 : 1) : fallback;
-  const diameter = (a, via = false) => Number(a.diameter) || Number(a.drill) + 2 * Math.max(length(via ? 'rlMinViaOuter' : 'rlMinPadTop', 0.254), Math.min(length(via ? 'rlMaxViaOuter' : 'rlMaxPadTop', 0.508), Number(a.drill) * Number(params[via ? 'rvViaOuter' : 'rvPadTop'] ?? 0.25)));
-  for (const n of kids(plain, 'wire')) if (n.a.layer === '20') out.edges.push(eagleWire(n.a));
-  for (const n of kids(plain, 'hole')) out.holes.push([+n.a.x, +n.a.y, +n.a.drill / 2]);
-  const packages = new Map();
-  for (const lib of kids(child(board, 'libraries'), 'library')) for (const pkg of kids(child(lib, 'packages'), 'package')) packages.set(`${lib.a.name}:${pkg.a.name}`, pkg);
-  for (const el of kids(child(board, 'elements'), 'element')) {
-    const a = el.a, pkg = packages.get(`${a.library}:${a.package}`);
-    if (!pkg) throw Error(`Missing package ${a.package}`);
-    const mirror = (a.rot ?? '').includes('M'), rot = Number((a.rot ?? '').match(/R([\d.-]+)/)?.[1] ?? 0), side = mirror ? 'bottom' : 'top';
-    const local = p => { const q = rotate([p[0] * (mirror ? -1 : 1), p[1]], rot); return [q[0] + +a.x, q[1] + +a.y]; };
-    const lines = kids(pkg, 'wire').filter(n => n.a.layer === '21').map(n => eagleWire(n.a));
-    // tDocu supplies complete body outlines when tPlace only has pad-clearance fragments.
-    const docLines = kids(pkg, 'wire').filter(n => n.a.layer === '51').map(n => eagleWire(n.a));
-    const geometry = layer => {
-      const points = kids(pkg, 'wire').filter(n => n.a.layer === layer).flatMap(n => sample(eagleWire(n.a)));
-      for (const n of kids(pkg, 'rectangle').filter(n => n.a.layer === layer)) points.push(point(n.a.x1, n.a.y1), point(n.a.x2, n.a.y2));
-      for (const n of kids(pkg, 'circle').filter(n => n.a.layer === layer)) { const { x, y, radius } = n.a; points.push([+x - +radius, +y - +radius], [+x + +radius, +y + +radius]); }
-      return points;
-    };
-    const extent = pts => pts.length ? [Math.max(...pts.map(p => p[0])) - Math.min(...pts.map(p => p[0])), Math.max(...pts.map(p => p[1])) - Math.min(...pts.map(p => p[1]))] : [0, 0];
-    const placeBody = geometry('21'), docBody = geometry('51'), placeSize = extent(placeBody), docSize = extent(docBody);
-    const useDoc = docBody.length && (Math.min(...placeSize) < 0.4 || docSize[0] * docSize[1] < placeSize[0] * placeSize[1]);
-    const body = useDoc ? docBody : placeBody;
-    const padBounds = [];
-    for (const n of pkg.children.filter(n => n.tag === 'pad' || n.tag === 'smd')) {
-      const p = n.a, through = n.tag === 'pad', size = diameter(p), elongation = Number(params[p.shape === 'offset' ? 'psElongationOffset' : 'psElongationLong'] ?? 100) / 100;
-      const w = through ? size * (p.shape === 'long' || p.shape === 'offset' ? 1 + elongation : 1) : +p.dx, h = through ? size : +p.dy;
-      const pp = point(p.x, p.y), pr = Number((p.rot ?? '').match(/R([\d.-]+)/)?.[1] ?? 0);
-      for (const dx of [-w / 2, w / 2]) for (const dy of [-h / 2, h / 2]) { const q = rotate([dx, dy], pr); padBounds.push([pp[0] + q[0], pp[1] + q[1]]); }
-      out.pads.push({ ref: a.name, num: p.name, at: local(pp), w, h, rot: rot + (mirror ? -pr : pr), shape: through ? p.shape === 'square' ? 'rect' : p.shape === 'long' || p.shape === 'offset' ? 'oblong' : 'circle' : +p.roundness === 100 ? 'oblong' : 'rect', side: through ? 'both' : (+p.layer === 1) !== mirror ? 'top' : 'bottom', drill: through ? +p.drill : 0, radius: through ? 0 : Math.min(w, h) * Number(p.roundness ?? 0) / 200, octagon: p.shape === 'octagon' });
-    }
-    if (!body.length && !padBounds.length) { out.omitted.push(`${a.name} (${a.package}: documentation only)`); continue; }
-    const bounds = body.length ? body : padBounds;
-    const xs = bounds.map(p => p[0]), ys = bounds.map(p => p[1]);
-    const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
-    out.parts.push({ ref: a.name, value: a.value, package: a.package, at: local([(minX + maxX) / 2, (minY + maxY) / 2]), w: maxX - minX, h: maxY - minY, rot, side });
-    for (const line of lines) out.silk.push({ ...line, a: local(line.a), b: local(line.b), c: line.c && local(line.c), sweep: line.sweep * (mirror ? -1 : 1), side });
-    for (const n of kids(pkg, 'rectangle').filter(n => n.a.layer === '21')) {
-      const a = n.a, pts = [point(a.x1, a.y1), point(a.x2, a.y1), point(a.x2, a.y2), point(a.x1, a.y2)];
-      pts.forEach((p, i) => out.silk.push({ a: local(p), b: local(pts[(i + 1) % 4]), side }));
-    }
-    for (const n of kids(pkg, 'circle').filter(n => n.a.layer === '21')) {
-      const a = n.a, c = point(a.x, a.y), r = +a.radius, p = [+a.x - r, +a.y], q = [+a.x + r, +a.y];
-      for (const [start, end] of [[p, q], [q, p]]) out.silk.push({ a: local(start), b: local(end), c: local(c), r, sweep: mirror ? -180 : 180, side });
-    }
-    for (const n of kids(pkg, 'hole')) out.holes.push([...local(point(n.a.x, n.a.y)), +n.a.drill / 2]);
-  }
-  for (const sig of kids(child(board, 'signals'), 'signal')) {
-    for (const n of kids(sig, 'wire')) if (n.a.layer === '1' || n.a.layer === '16') out.tracks.push({ ...eagleWire(n.a), width: +n.a.width, side: n.a.layer === '1' ? 'top' : 'bottom' });
-    for (const n of kids(sig, 'via')) out.vias.push([+n.a.x, +n.a.y, diameter(n.a, true) / 2, +n.a.drill / 2]);
-  }
-  return out;
 }
 
 export function parseKicad(text) {

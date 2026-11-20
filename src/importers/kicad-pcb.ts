@@ -1,3 +1,4 @@
+import { stitchPcbOutline, assertPcb, emptyPcb, indexPcbNets, pcbLayer, type PcbPoint, type PcbDocument } from "../core/pcb.ts";
 import { BOARD_FORMAT, BOARD_FORMAT_VERSION, type BoardDef, type BoardPackage, type ComponentDef } from "../core/board.ts";
 import { child, children, num, parseSExpr, str, type SExpr } from "./sexpr.ts";
 import type { BoardGeometry, Footprint, Importer, Pad, Track } from "./types.ts";
@@ -82,7 +83,7 @@ function stitchOutline(edges: Pt[][]): Pt[][] {
 export function parseKicadPcb(text: string): BoardGeometry {
   const root = parseSExpr(text).find((e) => Array.isArray(e) && e[0] === "kicad_pcb") as SExpr[] | undefined;
   if (!root) throw new Error("Not a KiCad PCB file: no (kicad_pcb ...) root");
-  const netNames: Record<string, string> = {};
+  const netNames: Record<string, string> = Object.create(null);
   for (const n of children(root, "net")) netNames[String(n[1])] = String(n[2] ?? n[1]);
   const netOf = (e: SExpr[]): string | undefined => {
     const n = child(e, "net");
@@ -178,7 +179,7 @@ export function geometryToBoard(g: BoardGeometry, meta: { id: string; name: stri
     const category = CATEGORY.find(([re]) => re.test(ref))?.[1] ?? (/^(R|C|L|FB|RN)\d/.test(ref) ? "passive" : "chip");
     const x = Math.max(0, X(f.bbox[0])), y = Math.max(0, Y(f.bbox[1]));
     const w = Math.max(1, Math.min(width - x, f.bbox[2] * k)), h = Math.max(1, Math.min(height - y, f.bbox[3] * k));
-    return { id: ref.toLowerCase().replace(/[^a-z0-9]+/g, "_"), name: f.value ? `${ref} ${f.value}` : ref, category, rect: [x, y, +w.toFixed(2), +h.toFixed(2)], description: `${f.library || "Footprint"} with ${f.pads.length} pads, imported from KiCad.`, passive: category === "passive" };
+    return { id: ref.toLowerCase().replace(/[^a-z0-9]+/g, "_"), name: f.value ? `${ref} ${f.value}` : ref, category, rect: [x, y, +w.toFixed(2), +h.toFixed(2)], description: `${f.library} | ${f.pads.length}`, passive: category === "passive" };
   };
   const side = (s: "front" | "back") => {
     const parts: string[] = [];
@@ -227,8 +228,48 @@ export const kicadPcbImporter: Importer = {
   label: "KiCad PCB",
   extensions: [".kicad_pcb"],
   status: "ready",
-  notes: "Board outline (Edge.Cuts), footprints with pads and nets, tracks and board text. KiCad 5 to 9 files.",
+  notes: "All copper layers, pads, vias, zone outlines, silkscreen and Edge.Cuts.",
   async import(file) {
-    return { kind: "board-geometry", geometry: parseKicadPcb(new TextDecoder().decode(file.data)) };
+    return { kind: "pcb-document", document: parseKicadDocument(new TextDecoder().decode(file.data), file.name) };
   }
 };
+
+export function parseKicadDocument(text: string, name = "PCB"): PcbDocument {
+  const g = parseKicadPcb(text), d = emptyPcb(name);
+  d.thickness = g.thickness; d.outline = g.outline;
+  const root = parseSExpr(text).find(e => Array.isArray(e) && e[0] === "kicad_pcb") as SExpr[];
+  const names = new Map(children(root,"net").map(n => [String(n[1]), String(n[2] ?? "")]));
+  const net = (e: SExpr[]) => { const n = child(e,"net"); return n ? (str(n,2) ?? names.get(String(n[1])) ?? str(n,1)) || undefined : undefined; };
+  const layers = child(root,"layers") ?? [];
+  for (const l of layers) if (Array.isArray(l) && typeof l[1] === "string") { const layer = pcbLayer(d,l[1]); layer.order = Number(l[0]); }
+  if (!d.layers.some(l => l.kind === "copper")) { pcbLayer(d,"F.Cu"); pcbLayer(d,"B.Cu"); }
+  const layerNames = (e: SExpr[], fallback: string) => {
+    const ls = child(e,"layers")?.slice(1).filter((s): s is string => typeof s === "string") ?? [fallback];
+    return [...new Set(ls.flatMap(l => l === "*.Cu" ? d.layers.filter(l => l.kind === "copper").map(l=>l.id) : l === "F&B.Cu" ? ["F.Cu","B.Cu"] : [l]).filter(l => l.endsWith(".Cu")))];
+  };
+  let seq = 0;
+  const path = (e: SExpr[], transform: (p: PcbPoint)=>PcbPoint = p=>p) => {
+    const layer = layerOf(e); if (!layer) return;
+    const pts = shapePoints(e[0] === "arc" ? ["gr_arc",...e.slice(1)] : e);
+    if (pts) { const p = { id: `k${seq++}`, points: pts.map(transform), width: num(child(e,"width"),1,num(child(child(e,"stroke") ?? [],"width"),1,0.15)), net: net(e) }; pcbLayer(d,layer).paths.push(p); }
+  };
+  const textItem = (e: SExpr[], transform: (p:PcbPoint)=>PcbPoint = p=>p, rotation = 0) => { const l = layerOf(e); if(!/SilkS$/.test(l)) return; const at = child(e,"at"), size = child(child(child(e,"effects") ?? [],"font") ?? [],"size"); pcbLayer(d,l).texts.push({ at: transform(xy(at)), text: String(e[e[0] === "fp_text" ? 2 : 1]), size: num(size,1,1), rotation: num(at,3)+rotation }); };
+  for (const e of root) if (Array.isArray(e)) {
+    if (/^gr_/.test(String(e[0])) || e[0] === "arc") { path(e); if(e[0] === "gr_text") textItem(e); }
+    if(e[0] === "segment") { pcbLayer(d,layerOf(e)).paths.push({ id:`k${seq++}`, points:[xy(child(e,"start")),xy(child(e,"end"))],width:num(child(e,"width"),1),net:net(e) }); }
+    if(e[0] === "via") { const at = xy(child(e,"at")), diameter = num(child(e,"size"),1), drill = num(child(e,"drill"),1); let ls = layerNames(e,"F.Cu"); const copper = d.layers.filter(l=>l.kind === "copper").sort((a,b)=>a.order-b.order); if(ls.length === 2) { const a=copper.findIndex(l=>l.id===ls[0]),b=copper.findIndex(l=>l.id===ls[1]); if(a>=0&&b>=0) ls=copper.slice(Math.min(a,b),Math.max(a,b)+1).map(l=>l.id); } ls.forEach(l=>pcbLayer(d,l)); d.vias.push({ id:`k${seq++}`,at,diameter,drill,layers:ls,net:net(e) }); d.drills.push({id:`k${seq++}`,at,diameter:drill,plated:true}); }
+    if(e[0] === "zone") { const ls = child(e,"layers")?.slice(1).filter((l):l is string=>typeof l === "string") ?? [layerOf(e)]; for(const l of ls) for(const poly of children(e,"polygon")) { const pts=children(child(poly,"pts") ?? [],"xy").map(xy); if(pts.length) pcbLayer(d,l).paths.push({id:`k${seq++}`,points:[...pts,pts[0]],width:0.08,closed:true,filled:false,net:net(e)}); } }
+  }
+  const fps = root.filter((e): e is SExpr[]=>Array.isArray(e)&&(e[0]==="footprint"||e[0]==="module"));
+  fps.forEach((f,i)=>{
+    const fp=g.footprints[i], transform = ([x,y]:PcbPoint):PcbPoint=> { const p=rotate(x,y,fp.rotation); return [fp.x+p[0],fp.y+p[1]]; }, pins:string[]=[];
+    children(f,"pad").forEach((e,j)=> { const p=fp.pads[j], ls=layerNames(e,fp.side === "back" ? "B.Cu":"F.Cu"), id=`k${seq++}`, drill=child(e,"drill"); ls.forEach(l=>pcbLayer(d,l));
+      if(e[2] !== "np_thru_hole" && ls.length) { d.pads.push({id,number:p.number,part:fp.reference,at:[p.x,p.y],size:[p.width,p.height],rotation:-p.rotation,shape:p.shape,layers:ls,net:p.net}); pins.push(id); }
+      if(drill) { const oval = drill[1]==="oval", diameter=num(drill,oval?2:1), long=num(drill,3,diameter); const offset=child(drill,"offset"), at=transform([num(child(e,"at"),1)+num(offset,1),num(child(e,"at"),2)+num(offset,2)]); d.drills.push({id:`k${seq++}`,at,diameter:Math.min(diameter,long),...(oval&&long!==diameter?{end:transform([num(child(e,"at"),1)+(diameter>long?diameter-long:0),num(child(e,"at"),2)+(long>diameter?long-diameter:0)])}:{}),plated:e[2]!=="np_thru_hole"}); }
+    });
+    d.parts.push({ref:fp.reference,value:fp.value,footprint:fp.library,side:fp.side==="back"?"bottom":"top",position:[fp.x,fp.y],rotation:-fp.rotation,pins});
+    for(const e of f) if(Array.isArray(e)) { if(/^fp_(line|rect|circle|arc|poly)$/.test(String(e[0]))) { path(e,transform); if(layerOf(e)==="Edge.Cuts") { const pts=shapePoints(e); if(pts)d.outline.push(pts.map(transform)); } } if(e[0]==="fp_text")textItem(e,transform,-fp.rotation); }
+  });
+  if(d.drills.length)pcbLayer(d,"Drill","drill");
+  d.outline=stitchPcbOutline(d.outline);indexPcbNets(d); return assertPcb(d);
+}

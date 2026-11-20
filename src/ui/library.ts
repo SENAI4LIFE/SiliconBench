@@ -1,3 +1,5 @@
+import { importedPcbPackages } from "./pcb-view/packages.ts";
+import { PCB_SCOPE } from "./pcb-view/translations.ts";
 import { CATALOG, type PartDef } from "../circuit/catalog.ts";
 import { esc, h } from "./dom.ts";
 import { addTranslations, t } from "./i18n.ts";
@@ -40,7 +42,7 @@ function pinout(d: PartDef): string {
 }
 
 export function buildLibrary(root: HTMLElement, base: string) {
-  const boards = CATALOG.filter((d) => d.category === "boards");
+  const boards = CATALOG.filter((d) => d.category === "boards" && d.family !== "Imported PCBs");
   root.innerHTML = `<div class="lib">
     <header class="lib-head"><h1>${t("Boards and templates")}</h1><p>${t("Development boards with published schematics and pinouts. Add them in the Circuit view.")}</p></header>
     <h2>${icon("board")}${t("Boards")}</h2>
@@ -53,6 +55,7 @@ export function buildLibrary(root: HTMLElement, base: string) {
       ${d.note ? `<p class="sb-note">${esc(t(d.note))}</p>` : ""}
       <div class="lib-actions"><button class="sb-btn" data-pinout="${esc(d.type)}" aria-expanded="false">${icon("pin")}<span>${t("Pinout")}</span></button>${(d.docs ?? []).map((x) => `<a class="sb-btn sb-ghost" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${icon("doc")}<span>${esc(t(x.label))}</span></a>`).join("")}</div>
       <div class="lib-more" hidden></div></article>`).join("")}</div>
+    <section><h2>${t("Imported PCBs")}</h2><p class="sb-note">${t(PCB_SCOPE)}</p><div class="lib-grid">${[...importedPcbPackages.values()].map(b=>`<article class="lib-card"><h3>${esc(b.def.name)}</h3><p>${b.pcbDocument!.layers.length} ${t("Layers")} | ${b.pcbDocument!.parts.length} ${t("Components")}</p><button class="sb-btn" data-open-pcb="${esc(b.def.id)}">${t("Open PCB")}</button></article>`).join("") || `<p>${t("No imported PCBs saved.")}</p>`}</div></section>
     <h2>${icon("download")}${t("Open-source templates")}</h2>
     <p class="sb-note">${t("Example code from the official vendor repositories. Each card shows the licence as the repository states it; check the notice in each file before reuse. The links open GitHub, and the ZIP holds source code only.")}</p>
     <div class="lib-grid">${TEMPLATES.map((x) => `<article class="lib-card lib-tpl"${x.local ? " data-local" : ""}>
@@ -61,6 +64,7 @@ export function buildLibrary(root: HTMLElement, base: string) {
       <dl><dt>${t("Publisher")}</dt><dd>${esc(x.publisher)}</dd><dt>${t("Boards")}</dt><dd>${esc(x.boards)}</dd></dl>
       <div class="lib-actions">${x.local ? `<a class="sb-btn sb-primary" href="${esc(base + x.browse)}" download>${icon("download")}<span>${t("Download")}</span></a>` : `<a class="sb-btn" href="${esc(x.browse)}" target="_blank" rel="noopener noreferrer">${icon("external")}<span>${t("Browse")}</span></a>${x.zip ? `<a class="sb-btn sb-primary" href="${esc(x.zip)}" rel="noopener noreferrer">${icon("download")}<span>${t("Download ZIP")}</span></a>` : ""}`}</div></article>`).join("")}</div>
   </div>`;
+  root.querySelectorAll<HTMLElement>("[data-open-pcb]").forEach(button=>button.onclick=()=>document.dispatchEvent(new CustomEvent("siliconbench:open-pcb",{detail:button.dataset.openPcb})));
   const local = root.querySelector<HTMLElement>("[data-local]");
   if (local) fetch(base + "examples/counter/counter.json", { method: "HEAD" }).then((r) => { if (!r.ok) local.remove(); }, () => local.remove());
   root.querySelectorAll<HTMLButtonElement>("[data-pinout]").forEach((b) => {

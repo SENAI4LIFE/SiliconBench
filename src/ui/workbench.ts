@@ -1,3 +1,4 @@
+import { PcbView } from "./pcb-view/view.ts";
 import { diagnostic } from "./diagnostics.ts";
 import { assertCircuitLimits } from "../circuit/model.ts";
 import { pdfBlob } from "./resources.ts";
@@ -20,9 +21,9 @@ import { TestsView } from "./tests-view.ts";
 import { loadThree, View3D, type BoardPoint } from "./view3d.ts";
 import { boardDiagram, componentDiagram, connectionsOf, groupTable } from "./wiring.ts";
 
-export type ViewId = "top" | "bottom" | "3d" | "wiring" | "components" | "electronics" | "analyser" | "layers" | "notes" | "tests" | "circuit";
+export type ViewId = "pcb" | "top" | "bottom" | "3d" | "wiring" | "components" | "electronics" | "analyser" | "layers" | "notes" | "tests" | "circuit";
 const VIEWS: [ViewId, string, IconName][] = [
-  ["top", "Top", "front"], ["bottom", "Bottom", "back"], ["3d", "3D", "cube"], ["wiring", "Wiring", "wiring"], ["circuit", "Circuit", "breadboard"],
+  ["pcb", "PCB", "layers"], ["top", "Top", "front"], ["bottom", "Bottom", "back"], ["3d", "3D", "cube"], ["wiring", "Wiring", "wiring"], ["circuit", "Circuit", "breadboard"],
   ["components", "Components", "list"], ["electronics", "Electronics", "chip"], ["analyser", "Logic analyser", "wave"], ["layers", "Layers", "layers"], ["tests", "Tests", "check"], ["notes", "Docs", "doc"]
 ];
 type Tree = number | ["row" | "col", Tree, Tree];
@@ -49,6 +50,7 @@ export class Workbench {
   frame: Frame | null = null;
   private readonly front: BoardView;
   private readonly back: BoardView | null;
+  private pcbView: PcbView | null = null;
   private view3d: View3D | null = null;
   private loading3d: Promise<void> | null = null;
   private magnifier = false;
@@ -101,6 +103,9 @@ export class Workbench {
       if (r.ack !== undefined) this.acks.forEach((f) => f(r));
     });
     this.host.send({ type: "init", board: def, project });
+    const pcbRoot = $(root, "[data-pcb-view]");
+    if(board.pcbDocument) this.pcbView = new PcbView(pcbRoot, board.pcbDocument);
+    else pcbRoot.textContent = t("No PCB document on this board. Import a PCB to inspect its layers.");
     this.wireControls();
     const editHdl = root.querySelector<HTMLElement>("[data-act=edit-hdl]");
     if (editHdl) editHdl.onclick = () => opt.onEditHdl?.();
@@ -150,6 +155,7 @@ export class Workbench {
     <nav class="sb-viewbar" aria-label="${t("Views")}">${VIEWS.map(([id, name, ic]) => `<button data-view="${id}" title="${t("Show")} ${t(name)} ${t("in the focused pane")}">${icon(ic)}<span>${t(name)}</span></button>`).join("")}</nav>
     <div class="sb-area"></div>
     <div class="sb-stash">
+      <div class="sb-view" data-v="pcb"><div data-pcb-view></div></div>
       <div class="sb-view" data-v="top"><div class="sb-board-frame"></div></div>
       <div class="sb-view" data-v="bottom"><div class="sb-board-frame"></div></div>
       <div class="sb-view" data-v="3d"><div class="sb-3d"></div></div>
@@ -829,6 +835,7 @@ export class Workbench {
 
   dispose() {
     this.disposer.abort();
+    this.pcbView?.dispose();
     this.stopRecording();
     this.cancels.forEach((c) => c("The project was closed"));
     this.circuit?.dispose();

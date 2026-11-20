@@ -1,3 +1,8 @@
+import { PcbView } from "./ui/pcb-view/view.ts";
+import { importedPcbPackages, importedCircuitPart, loadImportedPcbs, pcbToBoard, saveImportedPcb } from "./ui/pcb-view/packages.ts";
+import { PCB_SCOPE } from "./ui/pcb-view/translations.ts";
+import { PCB_LIMITS, type PcbDocument } from "./core/pcb.ts";
+import { CATALOG } from "./circuit/catalog.ts";
 import { diagnostic } from "./ui/diagnostics.ts";
 import { validateGltfAllocations } from "./importers/gltf-limits.ts";
 import "./ui/viewer-export.ts";
@@ -66,6 +71,7 @@ function shell(embedded: Embedded | null): HTMLElement {
   const favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"][type="image/svg+xml"]')?.href ?? "";
   logo.src = favicon.startsWith("data:") ? favicon : ICON_URL;
   let libraryMounted = false;
+  document.addEventListener("siliconbench:pcbs-changed",()=>{libraryMounted=false;});
   const show = (tab: string) => {
     if (tab === "library" && !libraryMounted) { buildLibrary($(app, "[data-library]"), import.meta.env.BASE_URL); libraryMounted = true; }
     app.querySelectorAll<HTMLElement>("[data-tab]").forEach((b) => { const on = b.dataset.tab === tab; b.setAttribute("aria-selected", String(on)); b.classList.toggle("ativo", on); });
@@ -74,6 +80,7 @@ function shell(embedded: Embedded | null): HTMLElement {
     document.dispatchEvent(new CustomEvent("siliconbench:tab", { detail: tab }));
   };
   app.querySelectorAll<HTMLElement>("[data-tab]").forEach((b) => { b.onclick = () => show(b.dataset.tab!); });
+  document.addEventListener("siliconbench:open-pcb", () => show("import"));
   document.addEventListener("siliconbench:show-simulator", () => { if (!$(app, '[data-page="board"]').classList.contains("sb-visible")) show("board"); });
   const lang = $<HTMLSelectElement>(app, "[data-top=lang]");
   lang.value = getLang();
@@ -106,6 +113,7 @@ async function start() {
   let bench: Workbench | null = null;
   let index: BoardIndexEntry[] = [];
   const boards = new Map<string, BoardPackage>();
+  try { for (const b of await loadImportedPcbs()) { boards.set(b.def.id,b); if(!CATALOG.some(d=>d.type===b.def.id)) CATALOG.push(importedCircuitPart(b)); } } catch { /* Import and downloadable packages remain available without browser storage. */ }
   if (embedded?.board) boards.set(embedded.board.def.id, embedded.board);
   else { try { index = await fetchBoardIndex(BOARDS); } catch (e) { console.error(e); } }
 
@@ -207,7 +215,7 @@ ${diagnostic(e)}`); }
 
   app.querySelectorAll<HTMLElement>("[data-export]").forEach((b) => { b.onclick = () => bench && void bench.exportAs(b.dataset.export as "png"); });
   $(app, "[data-top=capture]").onclick = () => bench && void bench.capture(true);
-  buildImport($(app, "[data-import]"), (b) => { boards.set(b.def.id, b); const sel = welcome.querySelector<HTMLSelectElement>("[data-board]"); if (sel && ![...sel.options].some((o) => o.value === b.def.id)) sel.insertAdjacentHTML("afterbegin", `<option value="${esc(b.def.id)}">${esc(b.def.name)}</option>`); });
+  buildImport($(app, "[data-import]"), (b) => { boards.set(b.def.id, b); if(!CATALOG.some(d=>d.type===b.def.id)) CATALOG.push(importedCircuitPart(b)); document.dispatchEvent(new CustomEvent("siliconbench:pcbs-changed")); const sel = welcome.querySelector<HTMLSelectElement>("[data-board]"); if (sel && ![...sel.options].some((o) => o.value === b.def.id)) sel.insertAdjacentHTML("afterbegin", `<option value="${esc(b.def.id)}">${esc(b.def.name)}</option>`); });
   buildHelp($(app, "[data-help]"));
   if (embedded?.project) await open(normalizeProject(embedded.project));
 }
@@ -232,18 +240,36 @@ function runExtension() {
 
 function buildImport(el: HTMLElement, addBoard: (b: BoardPackage) => void) {
   el.innerHTML = `<div class="sb-doc"><h2>${t("Import")}</h2>
-    <label class="sb-drop" tabindex="0">${icon("import")}<b>${t("Choose a file to import")}</b><span>${importers.filter((i) => i.status === "ready").flatMap((i) => i.extensions).join(" · ")}</span><input type="file" class="sb-visually-hidden" data-import-file></label>
+    <label class="sb-drop" tabindex="0">${icon("import")}<b>${t("Choose a file to import")}</b><span>${importers.filter((i) => i.status === "ready").flatMap((i) => i.extensions).join(" · ")}</span><input type="file" multiple class="sb-visually-hidden" data-import-file></label>
+    <p class="sb-note">${t("Select PCB layers and drills together, or a fabrication ZIP.")} ${t(PCB_SCOPE)}</p><p class="sb-note">${t("PCB input limits")}: ${t("32 MiB per file, 64 MiB total, 128 files, 250,000 primitives, 2,000,000 points.")}</p>
     <div data-import-result></div>
     <h3>${t("Importers")}</h3><table class="sb-table sb-importers"><thead><tr><th>${t("Format")}</th><th>${t("Type")}</th><th>${t("Status")}</th></tr></thead><tbody>${importers.map((i) => `<tr><td>${esc(t(i.label))}<br><span class="sb-note">${esc(t(i.notes ?? ""))}</span></td><td><code>${esc(i.extensions.join(" "))}</code></td><td><span class="sb-tag${i.status === "ready" ? " sb-used" : ""}">${t(i.status)}</span></td></tr>`).join("")}</tbody></table></div>`;
   const out = $(el, "[data-import-result]");
+  let preview: PcbView | undefined;
+  const showPcb = (doc:PcbDocument,existing?:BoardPackage) => {
+    preview?.dispose();
+    out.innerHTML=`<div class="sb-links"><button class="sb-btn sb-primary" data-save-pcb>${t("Save as board package")}</button><button class="sb-btn" data-download-pcb>${t("Download board package")}</button><output data-save-status aria-live="polite"></output></div><div class="pcb-import-preview"></div>`;
+    preview=new PcbView($(out,".pcb-import-preview"),doc);
+    let board=existing;
+    $(out,"[data-download-pcb]").onclick=()=>{board??=pcbToBoard(doc);download(`${board.def.id}.board.json`,JSON.stringify(board),"application/json");};
+    $(out,"[data-save-pcb]").onclick=async()=>{board??=pcbToBoard(doc);try{await saveImportedPcb(board);addBoard(board);$(out,"[data-save-status]").textContent=t("Board package saved");}catch{$(out,"[data-save-status]").textContent=t("Storage is unavailable or full.");}};
+  };
+  document.addEventListener("siliconbench:open-pcb",event=>{const board=importedPcbPackages.get((event as CustomEvent<string>).detail);if(board?.pcbDocument)showPcb(board.pcbDocument,board);});
   $<HTMLInputElement>(el, "[data-import-file]").onchange = async (e) => {
-    const f = (e.target as HTMLInputElement).files?.[0];
+    const files = [...((e.target as HTMLInputElement).files ?? [])];
+    const f = files[0];
     if (!f) return;
     const imp = importerFor(f.name);
     try {
       if (!imp) throw new Error(`No importer for ${f.name}`);
-      const r: ImportResult = await imp.import({ name: f.name, data: await f.arrayBuffer() });
-      if (r.kind === "board-geometry") {
+      if(files.length>PCB_LIMITS.files || files.some(file=>file.size>PCB_LIMITS.bytes) || files.reduce((n,f)=>n+f.size,0)>PCB_LIMITS.totalBytes)throw Error(t("PCB import failed. Check the file format and input limits."));
+      if(files.length>1 && !imp.importFiles)throw Error(t("PCB import failed. Check the file format and input limits."));
+      const sources=await Promise.all(files.map(async file=>({name:file.name,data:await file.arrayBuffer()})));
+      const r: ImportResult = files.length>1 ? await imp.importFiles!(sources) : await imp.import(sources[0]);
+      preview?.dispose();preview=undefined;
+      if (r.kind === "pcb-document") { showPcb(r.document); }
+      else if (r.kind === "board-package" && r.board.pcbDocument) { showPcb(r.board.pcbDocument,r.board); }
+      else if (r.kind === "board-geometry") {
         const g = r.geometry, id = f.name.replace(/\.[^.]+$/, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "imported";
         const b = geometryToBoard(g, { id, name: f.name.replace(/\.[^.]+$/, "") });
         out.innerHTML = `<div class="sb-panel"><h3>${icon("board")}${t("Imported")} · ${esc(f.name)}</h3><p>${g.footprints.length} ${t("footprints")} · ${g.nets.length} ${t("nets")} · ${g.tracks.length} ${t("tracks")} · ${g.bbox[2].toFixed(1)} × ${g.bbox[3].toFixed(1)} mm</p><div class="sb-board-frame" style="position:relative;height:320px;border-radius:8px">${""}</div><div class="sb-links"><button class="sb-btn sb-primary" data-dl>${icon("download")}<span>board.json</span></button></div><ul class="sb-warnings">${validateBoard(b.def).map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`;
@@ -280,7 +306,7 @@ function buildImport(el: HTMLElement, addBoard: (b: BoardPackage) => void) {
       } else if (r.kind === "netlist") {
         out.innerHTML = `<div class="sb-panel"><h3>${icon("chip")}${esc(f.name)}</h3><p>${r.text.split("\n").length} lines. ${t("Choose the netlist and its constraints file together.")}</p></div>`;
       }
-    } catch (err) { out.innerHTML = `<div class="sb-error">${esc(diagnostic(err))}</div>`; }
+    } catch (err) { out.innerHTML = `<div class="sb-error">${esc(t("PCB import failed. Check the file format and input limits."))}</div>`; console.error(err); }
   };
 }
 

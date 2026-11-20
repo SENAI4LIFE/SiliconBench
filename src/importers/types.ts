@@ -58,6 +58,7 @@ export interface Model3D {
 }
 
 export type ImportResult =
+  | { kind: "pcb-document"; document: import("../core/pcb.ts").PcbDocument }
   | { kind: "board-geometry"; geometry: BoardGeometry }
   | { kind: "board-package"; board: BoardPackage }
   | { kind: "model3d"; model: Model3D }
@@ -70,6 +71,7 @@ export interface Importer {
   status: "ready" | "planned";
   notes?: string;
   import(file: SourceFile): Promise<ImportResult>;
+  importFiles?(files: SourceFile[]): Promise<ImportResult>;
 }
 
 export class NotImplementedImporter extends Error {

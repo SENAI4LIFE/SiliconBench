@@ -1,0 +1,438 @@
+import { assertPcb, pcbForScreen, convertDistance, groupBom, pcbBounds, type PcbDocument, type PcbPoint } from "../../core/pcb.ts";
+import { $, esc } from "../dom.ts";
+import { t } from "../i18n.ts";
+import { highlightedNet, hitPrimitive, pcbPrimitives, SpatialIndex, type Primitive } from "./geometry.ts";
+import { PCB_SCOPE } from "./translations.ts";
+export class PcbView {
+  private paintOrder=new WeakMap<Primitive,number>();
+  private pathCache=new WeakMap<Primitive,{
+    lod:number;
+    path:Path2D
+  }>();
+  private metadataPads=new Set<string>();
+  private canvas:HTMLCanvasElement;
+  private ctx:CanvasRenderingContext2D;
+  private index:SpatialIndex;
+  private primitives:Primitive[];
+  private visible=new Map<string,boolean>();
+  private colors=new Map<string,string>();
+  private opacity=new Map<string,number>();
+  private scale=1;
+  private cx=0;
+  private cy=0;
+  private flip=false;
+  private measure=false;
+  private measurePoints:PcbPoint[]=[];
+  private unit:"mm"|"mil"|"inch"="mm";
+  private highlighted=new Set<string>();
+  private selected?:string;
+  private groups:Record<string,string>={};
+  private worker?:Worker;
+  private resize:ResizeObserver;
+  private frame=0;
+  private disposed=false;
+  private pointers=new Map<number,{
+    x:number;
+    y:number
+  }>();
+  private start?:{
+    x:number;
+    y:number;
+    cx:number;
+    cy:number
+  };
+  private moved=false;
+  private layerCanvas=document.createElement("canvas");
+  private eventAbort=new AbortController();
+  readonly root:HTMLElement;
+  readonly doc:PcbDocument;
+  constructor(root:HTMLElement,doc:PcbDocument){
+    doc=pcbForScreen(assertPcb(doc));
+    this.root=root;
+    this.doc=doc;
+    root.classList.add("pcb-view");
+    root.innerHTML=`<p class="sb-note">${t(PCB_SCOPE)}</p><div class="pcb-controls"><button class="sb-btn" data-fit>${t("Fit board")}</button><button class="sb-btn" data-flip aria-pressed="false">${t("Flip board")}</button><button class="sb-btn" data-measure aria-pressed="false">${t("Measure")}</button><select class="sb-select" data-unit aria-label="${t("Distance unit")}"><option>mm</option><option>mil</option><option>inch</option></select><label><input type="checkbox" data-silk checked> ${t("Silkscreen")}</label><label><input type="checkbox" data-mask> ${t("Mask")}</label><input class="sb-input" data-search placeholder="${t("Search parts")}" aria-label="${t("Search parts")}"></div><p class="sb-note">${t("Pan with drag; pinch or scroll to zoom. Click copper to trace a net.")}</p><div class="pcb-stage"><canvas tabindex="0" role="img" aria-label="${t("PCB canvas")}"></canvas></div><output data-status aria-live="polite">${t("Select copper to highlight a net.")}</output><div data-search-results class="pcb-results"></div><details><summary>${t("Layer stack")} · ${doc.layers.length} · ${doc.thickness} mm</summary><div class="pcb-stack" aria-label="${t("PCB layers")}">${[...doc.layers].sort((a,b)=>a.order-b.order).map(l=>`<label><input type="checkbox" data-layer="${esc(l.id)}"${l.kind==="mask"||l.kind==="paste"?"":" checked"}> <span>${esc(l.name)} · ${t(l.kind)}${l.side?` · ${t(l.side)}`:""}</span><input type="color" aria-label="${t("Colour")} ${esc(l.name)}" data-color="${esc(l.id)}" value="${l.color}"><input type="range" aria-label="${t("Opacity")} ${esc(l.name)}" data-opacity="${esc(l.id)}" min="0" max="1" step="0.05" value="0.8"></label>`).join("")}</div></details><details><summary>${t("BOM")} · ${doc.parts.length}</summary><div class="pcb-table"><table class="sb-table"><thead><tr>${["Ref.","Value","Footprint","Side","Quantity"].map(s=>`<th>${t(s)}</th>`).join("")}</tr></thead><tbody>${groupBom(doc).map(r=>`<tr><td>${esc(r.refs.join(", "))}</td><td>${esc(r.value)}</td><td>${esc(r.footprint)}</td><td>${t(r.side)}</td><td>${r.quantity}</td></tr>`).join("")}</tbody></table></div></details><p class="sb-note">${t("Geometric connectivity is inferred from visible copper geometry, without zone fill computation.")}</p>`;
+    this.canvas=$(root,"canvas");
+    this.ctx=this.canvas.getContext("2d")!;
+    this.metadataPads=new Set(doc.pads.filter(p=>p.sourcePath).map(p=>p.id));
+    this.primitives=pcbPrimitives(doc);
+    this.primitives.forEach((p,i)=>this.paintOrder.set(p,i));
+    this.index=new SpatialIndex(this.primitives);
+    for(const l of doc.layers){
+      this.visible.set(l.id,l.kind!=="mask"&&l.kind!=="paste");
+      this.colors.set(l.id,l.color);
+      this.opacity.set(l.id,0.8);
+    }
+    this.visible.set("Drill",true);
+    $(root,"[data-fit]").onclick=()=>this.fit();
+    $(root,"[data-flip]").onclick=(e)=>{
+      this.flip=!this.flip;
+      (e.currentTarget as HTMLElement).setAttribute("aria-pressed",String(this.flip));
+      this.draw();
+    };
+    $(root,"[data-measure]").onclick=(e)=>{
+      this.measure=!this.measure;
+      this.measurePoints=[];
+      (e.currentTarget as HTMLElement).setAttribute("aria-pressed",String(this.measure));
+      this.status(t(this.measure?"Select two points to measure.":"Select copper to highlight a net."));
+      this.draw();
+    };
+    $<HTMLSelectElement>(root,"[data-unit]").onchange=e=>{
+      this.unit=(e.target as HTMLSelectElement).value as typeof this.unit;
+      this.measureStatus();
+    };
+    for(const el of root.querySelectorAll<HTMLInputElement>("[data-layer]"))el.onchange=()=>{
+      this.visible.set(el.dataset.layer!,el.checked);
+      this.draw();
+    };
+    for(const el of root.querySelectorAll<HTMLInputElement>("[data-color]"))el.oninput=()=>{
+      this.colors.set(el.dataset.color!,el.value);
+      this.draw();
+    };
+    for(const el of root.querySelectorAll<HTMLInputElement>("[data-opacity]"))el.oninput=()=>{
+      this.opacity.set(el.dataset.opacity!,+el.value);
+      this.draw();
+    };
+    const toggle=(key:string,kind:string)=>{
+      $<HTMLInputElement>(root,`[data-${key}]`).onchange=e=>{
+        const on=(e.target as HTMLInputElement).checked;
+        for(const l of doc.layers.filter(l=>l.kind===kind)){
+          this.visible.set(l.id,on);
+          const input=[...root.querySelectorAll<HTMLInputElement>("[data-layer]")].find(el=>el.dataset.layer===l.id);
+          if(input)input.checked=on;
+        }
+        this.draw();
+      };
+    };
+    toggle("silk","silk");
+    toggle("mask","mask");
+    $<HTMLInputElement>(root,"[data-search]").oninput=e=>{
+      const q=(e.target as HTMLInputElement).value.toLowerCase().trim(),results=$(root,"[data-search-results]");
+      results.replaceChildren();
+      if(!q)return;
+      const parts=doc.parts.filter(p=>`${p.ref} ${p.value} ${p.footprint}`.toLowerCase().includes(q)).slice(0,50);
+      for(const p of parts){
+        const b=document.createElement("button");
+        b.className="sb-btn";
+        b.textContent=`${p.ref} ${p.value}`;
+        b.onclick=()=>{
+          [this.cx,this.cy]=p.position;
+          this.scale=Math.max(this.scale,20);
+          this.highlighted=new Set(p.pins.flatMap(id=>[id,this.doc.pads.find(p=>p.id===id)?.sourcePath??id]));
+          this.draw();
+        };
+        results.append(b);
+      }
+      if(!parts.length)results.textContent=t("No parts found");
+    };
+    this.bindCanvas();
+    this.resize=new ResizeObserver(()=>{
+      if(this.canvas.clientWidth&&this.canvas.clientHeight){
+        if(this.scale===1)this.fit();
+        else this.draw();
+      }
+    });
+    this.resize.observe(this.canvas);
+    this.fit();
+    if(this.primitives.some(p=>doc.layers.find(l=>l.id===p.layer)?.kind==="copper"&&!p.net&&!p.clear)){
+      void this.computeConnectivity(doc);
+    }
+  }
+  private async computeConnectivity(doc:PcbDocument){
+    this.status(t("Computing copper connectivity..."));
+    try {
+      if(typeof Worker==="undefined")throw Error("Worker unavailable");
+      const {
+        default:ConnectivityWorker
+      }
+      =await import("./connectivity.worker.ts?worker&inline");
+      if(this.disposed)return;
+      this.worker=new ConnectivityWorker();
+      this.worker.onmessage=event=>{
+        if(event.data.groups){
+          this.groups=event.data.groups;
+          if(this.selected)this.highlighted=highlightedNet(this.doc,this.selected,this.groups);
+          this.status(t("Select copper to highlight a net."));
+          this.draw();
+        }
+        else this.status(t("Copper connectivity could not be computed."));
+        this.worker?.terminate();
+        this.worker=undefined;
+      };
+      this.worker.onerror=()=>{
+        this.status(t("Copper connectivity could not be computed."));
+        this.worker?.terminate();
+        this.worker=undefined;
+      };
+      this.worker.postMessage(doc);
+    } catch {
+      if(!this.disposed)this.status(t("Copper connectivity could not be computed."));
+    }
+  }
+  private status(message:string){
+    $(this.root,"[data-status]").textContent=message;
+  }
+  private fit(){
+    if(!this.canvas.clientWidth||!this.canvas.clientHeight){
+      this.scale=1;
+      return;
+    }
+    const [x,y,w,h]=pcbBounds(this.doc);
+    this.cx=x+w/2;
+    this.cy=y+h/2;
+    this.scale=Math.max(0.001,Math.min((this.canvas.clientWidth||400)/w,(this.canvas.clientHeight||360)/h)*0.9);
+    this.draw();
+  }
+  private world(x:number,y:number):PcbPoint{
+    return [this.cx+(x-this.canvas.clientWidth/2)/this.scale*(this.flip?-1:1),this.cy+(y-this.canvas.clientHeight/2)/this.scale];
+  }
+  private local(e:PointerEvent|WheelEvent){
+    const r=this.canvas.getBoundingClientRect();
+    return {
+      x:e.clientX-r.left,y:e.clientY-r.top
+    };
+  }
+  private zoom(factor:number,x:number,y:number){
+    const before=this.world(x,y);
+    this.scale=Math.max(0.001,Math.min(5000,this.scale*factor));
+    const after=this.world(x,y);
+    this.cx+=before[0]-after[0];
+    this.cy+=before[1]-after[1];
+    this.draw();
+  }
+  private bindCanvas(){
+    const signal=this.eventAbort.signal;
+    this.canvas.addEventListener("wheel",e=>{
+      e.preventDefault();
+      const p=this.local(e);
+      this.zoom(Math.exp(-e.deltaY*0.001),p.x,p.y);
+    },{
+      passive:false,signal
+    });
+    this.canvas.addEventListener("pointerdown",e=>{
+      const p=this.local(e);
+      this.canvas.setPointerCapture(e.pointerId);
+      this.pointers.set(e.pointerId,p);
+      this.start={
+        ...p,cx:this.cx,cy:this.cy
+      };
+      this.moved=this.pointers.size>1;
+    },{
+      signal
+    });
+    this.canvas.addEventListener("pointermove",e=>{
+      if(!this.pointers.has(e.pointerId))return;
+      const p=this.local(e),old=this.pointers.get(e.pointerId)!;
+      if(this.pointers.size===2){
+        const other=[...this.pointers.entries()].find(([id])=>id!==e.pointerId)![1],before=Math.hypot(old.x-other.x,old.y-other.y),after=Math.hypot(p.x-other.x,p.y-other.y);
+        if(before>0){
+          this.zoom(after/before,(old.x+other.x)/2,(old.y+other.y)/2);
+          this.cx-=(p.x-old.x)/2/this.scale*(this.flip?-1:1);
+          this.cy-=(p.y-old.y)/2/this.scale;
+          this.draw();
+        }
+        this.moved=true;
+        this.start=undefined;
+      }else if(this.start){
+        const dx=p.x-this.start.x,dy=p.y-this.start.y;
+        if(Math.hypot(dx,dy)>4)this.moved=true;
+        this.cx=this.start.cx-dx/this.scale*(this.flip?-1:1);
+        this.cy=this.start.cy-dy/this.scale;
+        this.draw();
+      }
+      this.pointers.set(e.pointerId,p);
+    },{
+      signal
+    });
+    const end=(e:PointerEvent)=>{
+      const p=this.local(e);
+      this.pointers.delete(e.pointerId);
+      if(!this.moved&&this.start&&e.type!=="pointercancel")this.select(this.world(p.x,p.y));
+      this.start=undefined;
+    };
+    this.canvas.addEventListener("pointerup",end,{
+      signal
+    });
+    this.canvas.addEventListener("pointercancel",end,{
+      signal
+    });
+    this.canvas.addEventListener("keydown",e=>{
+      const step=40/this.scale;
+      if(["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","+","-","0"].includes(e.key))e.preventDefault();
+      if(e.key==="ArrowLeft")this.cx-=step;
+      if(e.key==="ArrowRight")this.cx+=step;
+      if(e.key==="ArrowUp")this.cy-=step;
+      if(e.key==="ArrowDown")this.cy+=step;
+      if(e.key==="+")this.zoom(1.25,this.canvas.clientWidth/2,this.canvas.clientHeight/2);
+      if(e.key==="-")this.zoom(0.8,this.canvas.clientWidth/2,this.canvas.clientHeight/2);
+      if(e.key==="0")this.fit();
+      this.draw();
+    },{
+      signal
+    });
+  }
+  private select(point:PcbPoint){
+    if(this.measure){
+      if(this.measurePoints.length===2)this.measurePoints=[];
+      this.measurePoints.push(point);
+      this.measureStatus();
+      this.draw();
+      return;
+    }
+    const r=5/this.scale,candidates=this.index.query([point[0]-r,point[1]-r,point[0]+r,point[1]+r]),hit=candidates.filter(p=>this.visible.get(p.layer)&&!p.clear&&this.doc.layers.find(l=>l.id===p.layer)?.kind==="copper"&&hitPrimitive(p,point,r)&&!candidates.some(c=>c.layer===p.layer&&c.clear&&this.paintOrder.get(c)!>this.paintOrder.get(p)!&&hitPrimitive(c,point))).sort((a,b)=>(a.bounds[2]-a.bounds[0])*(a.bounds[3]-a.bounds[1])-(b.bounds[2]-b.bounds[0])*(b.bounds[3]-b.bounds[1]))[0];
+    this.selected=hit?.id;
+    this.highlighted=hit?highlightedNet(this.doc,hit.id,this.groups):new Set();
+    this.status(hit?.net??t(hit?"Connected copper":"Select copper to highlight a net."));
+    this.draw();
+  }
+  private measureStatus(){
+    if(this.measurePoints.length===2){
+      const [a,b]=this.measurePoints;
+      this.status(`${convertDistance(Math.hypot(a[0]-b[0],a[1]-b[1]),this.unit).toFixed(4)} ${this.unit}`);
+    }
+  }
+  private draw(){
+    if(!this.frame&&!this.disposed)this.frame=requestAnimationFrame(()=>{
+      this.frame=0;
+      this.render();
+    });
+  }
+  private render(){
+    const w=this.canvas.clientWidth,h=this.canvas.clientHeight;
+    if(!w||!h)return;
+    const ratio=Math.min(devicePixelRatio||1,2),pw=Math.ceil(w*ratio),ph=Math.ceil(h*ratio);
+    if(this.canvas.width!==pw||this.canvas.height!==ph){
+      this.canvas.width=pw;
+      this.canvas.height=ph;
+      this.layerCanvas.width=pw;
+      this.layerCanvas.height=ph;
+    }
+    const ctx=this.ctx;
+    ctx.setTransform(1,0,0,1,0,0);
+    ctx.fillStyle="#101c22";
+    ctx.fillRect(0,0,pw,ph);
+    const a=this.world(0,0),b=this.world(w,h),visible=this.index.query([Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])]).sort((a,b)=>this.paintOrder.get(a)!-this.paintOrder.get(b)!);
+    const transform=(c:CanvasRenderingContext2D)=>c.setTransform(this.scale*ratio*(this.flip?-1:1),0,0,this.scale*ratio,(w/2-this.cx*this.scale*(this.flip?-1:1))*ratio,(h/2-this.cy*this.scale)*ratio);
+    const paint=(c:CanvasRenderingContext2D,p:Primitive)=>{
+      const projected=Math.max(p.bounds[2]-p.bounds[0],p.bounds[3]-p.bounds[1])*this.scale;
+      if(projected<0.25)return;
+      if(p.filled&&projected<3){
+        c.fillRect(p.bounds[0],p.bounds[1],p.bounds[2]-p.bounds[0],p.bounds[3]-p.bounds[1]);
+        return;
+      }
+      const lod=Math.floor(Math.log2(this.scale)),cached=this.pathCache.get(p);
+      let path=cached?.lod===lod?cached.path:undefined;
+      if(!path){
+        path=new Path2D();
+        let last:PcbPoint|undefined;
+        const tolerance=0.6/(2**lod);
+        for(let i=0;i<p.points.length;i++){
+          const pt=p.points[i];
+          if(i>0&&i<p.points.length-1&&last&&Math.hypot(pt[0]-last[0],pt[1]-last[1])<tolerance)continue;
+          if(!last)path.moveTo(...pt);
+          else path.lineTo(...pt);
+          last=pt;
+        }
+        if(p.filled){
+          path.closePath();
+          for(const hole of p.holes??[]){
+            hole.forEach((p,i)=>i?path!.lineTo(...p):path!.moveTo(...p));
+            path.closePath();
+          }
+        }
+        if(p.points.length===1)path.arc(...p.points[0],p.width/2,0,Math.PI*2);
+        this.pathCache.set(p,{
+          lod,path
+        });
+      }
+      if(p.filled||p.points.length===1)c.fill(path,"evenodd");
+      else{
+        c.lineWidth=Math.max(p.width,0.6/this.scale);
+        c.lineCap="round";
+        c.lineJoin="round";
+        c.stroke(path);
+      }
+    };
+    transform(ctx);
+    ctx.fillStyle="#214331";
+    ctx.beginPath();
+    for(const outline of this.doc.outline){
+      outline.forEach((p,i)=>i?ctx.lineTo(...p):ctx.moveTo(...p));
+      ctx.closePath();
+    }
+    ctx.fill("evenodd");
+    const lc=this.layerCanvas.getContext("2d")!;
+    for(const l of [...this.doc.layers].sort((a,b)=>{
+      const rank=(kind:string)=>({
+        copper:0,mask:1,paste:2,silk:3,other:4,outline:5,drill:6
+      }
+      [kind]??4);
+      return rank(a.kind)-rank(b.kind)||(a.kind==="copper"&&!this.flip?b.order-a.order:a.order-b.order);
+    })){
+      if(!this.visible.get(l.id))continue;
+      lc.setTransform(1,0,0,1,0,0);
+      lc.clearRect(0,0,pw,ph);
+      transform(lc);
+      lc.fillStyle=lc.strokeStyle=this.colors.get(l.id)!;
+      const paths=visible.filter(p=>p.layer===l.id&&p.kind!=="drill"&&!this.metadataPads.has(p.id));
+      for(const p of paths){
+        lc.globalCompositeOperation=p.clear?"destination-out":"source-over";
+        paint(lc,p);
+      }
+      lc.globalCompositeOperation="source-over";
+      for(const text of l.texts){
+        if(text.size*this.scale<5)continue;
+        lc.save();
+        lc.translate(...text.at);
+        lc.rotate(text.rotation*Math.PI/180);
+        lc.font=`${text.size}px sans-serif`;
+        lc.fillText(text.text,0,0);
+        lc.restore();
+      }
+      ctx.setTransform(1,0,0,1,0,0);
+      ctx.globalAlpha=this.opacity.get(l.id)??1;
+      ctx.drawImage(this.layerCanvas,0,0);
+      ctx.globalAlpha=1;
+    }
+    for(const layer of this.doc.layers.filter(l=>this.visible.get(l.id))){
+      const paths=visible.filter(p=>p.layer===layer.id&&!this.metadataPads.has(p.id));
+      if(!paths.some(p=>this.highlighted.has(p.id)))continue;
+      lc.setTransform(1,0,0,1,0,0);
+      lc.clearRect(0,0,pw,ph);
+      transform(lc);
+      lc.strokeStyle=lc.fillStyle="#ffe56b";
+      for(const p of paths){
+        if(!p.clear&&!this.highlighted.has(p.id))continue;
+        lc.globalCompositeOperation=p.clear?"destination-out":"source-over";
+        paint(lc,p);
+      }
+      lc.globalCompositeOperation="source-over";
+      ctx.setTransform(1,0,0,1,0,0);
+      ctx.globalAlpha=0.85;
+      ctx.drawImage(this.layerCanvas,0,0);
+      ctx.globalAlpha=1;
+    }
+    transform(ctx);
+    ctx.fillStyle=ctx.strokeStyle="#101c22";
+    for(const p of visible)if(p.kind==="drill"&&this.visible.get(p.layer))paint(ctx,p);
+    ctx.strokeStyle=ctx.fillStyle="#6fe7ff";
+    ctx.lineWidth=2/this.scale;
+    if(this.measurePoints.length){
+      ctx.beginPath();
+      this.measurePoints.forEach((p,i)=>i?ctx.lineTo(...p):ctx.moveTo(...p));
+      ctx.stroke();
+      for(const p of this.measurePoints){
+        ctx.beginPath();
+        ctx.arc(...p,4/this.scale,0,2*Math.PI);
+        ctx.fill();
+      }
+    }
+  }
+  dispose(){
+    this.disposed=true;
+    this.eventAbort.abort();
+    this.worker?.terminate();
+    this.resize.disconnect();
+    cancelAnimationFrame(this.frame);
+  }
+}

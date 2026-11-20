@@ -1,3 +1,6 @@
+import { pcbPackageImporter } from "./pcb-package.ts";
+import { eagleBrdImporter } from "./eagle-brd.ts";
+import { gerberImporter } from "./gerber.ts";
 import { gltfImporter } from "./gltf.ts";
 import { kicadPcbImporter } from "./kicad-pcb.ts";
 import { NotImplementedImporter, type Importer } from "./types.ts";
@@ -17,18 +20,21 @@ const verilogImporter: Importer = {
 };
 
 export const importers: Importer[] = [
+  pcbPackageImporter,
   kicadPcbImporter,
+  eagleBrdImporter,
+  gerberImporter,
   gltfImporter,
   verilogImporter,
   planned("kicad-sch", "KiCad schematic", [".kicad_sch"], "Symbols, nets and hierarchical sheets for the wiring window."),
   planned("step", "STEP / VRML models", [".step", ".stp", ".wrl"], "Converted to meshes with occt-import-js, loaded on demand."),
-  planned("gerber", "Gerber and drill files", [".gbr", ".gtl", ".gbl", ".gto", ".gbo", ".gko", ".drl"], "Copper, silkscreen and outline layers rendered as board art."),
   planned("mesh", "STL / OBJ meshes", [".stl", ".obj"], "Plain meshes, for example Tinkercad exports (3D only, no circuit data)."),
   planned("yosys-json", "Yosys JSON netlist", [".json"], "write_json netlists, converted to the engine's structural form.")
 ];
 
 export function importerFor(name: string): Importer | undefined {
   const lower = name.toLowerCase();
+  if(/\.g\d+$/.test(lower))return gerberImporter;
   return importers.find((i) => i.status === "ready" && i.extensions.some((e) => lower.endsWith(e))) ?? importers.find((i) => i.extensions.some((e) => lower.endsWith(e)));
 }
 

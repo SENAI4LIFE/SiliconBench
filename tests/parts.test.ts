@@ -161,6 +161,46 @@ test("every indicator branch participates in digital and DC models with correct 
     assert.equal(d.diodes!.length, Object.keys(dc.branchCurrents).filter(k => k.startsWith("u.")).length);
   }
 });
+
+test("1088AS row cathodes light only when a column anode is positive", () => {
+  const doc = circuit("led-matrix-8x8"), nets = buildNets(doc);
+  // Package pin 13 is C1 (anode); pin 9 is R1 (cathode).
+  const forward = new Map<string, 0 | 1>([["u:13", 1], ["u:9", 0]]);
+  assert.equal(evaluate(doc, nets, { drive: forward }).segments.get("u")!["1.1"], true);
+  assert.ok(solveDC(doc, nets, { drive: forward }).branchCurrents["u.1.1"]! > 0);
+  const reverse = new Map<string, 0 | 1>([["u:13", 0], ["u:9", 1]]);
+  assert.equal(evaluate(doc, nets, { drive: reverse }).segments.get("u")!["1.1"], false);
+});
+
+test("SRD Form C relay and named driver boards retain separate physical terminal groups", () => {
+  const relay = partDef("relay-srd")!, pin = (d: PartDef, label: string) => d.pins.find(p => p.label === label)!;
+  assert.match(relay.name, /SRD-05VDC-SL-C/);
+  const physical = (label: string) => relay.physical!.pins.find(p => p.id === pin(relay,label).id)!;
+  assert.equal(physical("COIL2").y - physical("COIL1").y, 12);
+  assert.ok(Math.abs(physical("NC").x - physical("COIL1").x - 12.2) < 1e-9);
+  assert.ok(pin(relay,"COM").y > pin(relay,"COIL1").y && pin(relay,"COM").y < pin(relay,"COIL2").y);
+  const l298 = partDef("l298n-module")!;
+  assert.match(l298.name, /MDU-1049/);
+  assert.ok(pin(l298,"OUT1").y < pin(l298,"IN1").y);
+  assert.ok(pin(l298,"OUT3").y > pin(l298,"IN4").y);
+  assert.ok(pin(l298,"GND").x < pin(l298,"OUT1").x);
+  assert.deepEqual(new Set(l298.pins.map(p=>p.number!.split(".")[0])), new Set(["PWR","CTRL","MOTOR_A","MOTOR_B"]));
+  const uln = partDef("uln2003-board")!;
+  assert.match(uln.name, /M513/);
+  assert.ok(pin(uln,"GND").y > pin(uln,"IN4").y);
+  assert.ok(pin(uln,"COM").y < pin(uln,"IN1").y);
+  assert.deepEqual(new Set(uln.pins.map(p=>p.number!.split(".")[0])), new Set(["IN","PWR","MOTOR"]));
+  for(const d of [l298,uln])assert.match(d.note!,/module variants may differ/i);
+});
+
+test("display and RTC module headers follow the cited module variants", () => {
+  const lcd=partDef("lcd-16x2")!, oled=partDef("oled-ssd1306")!, rtc=partDef("ds3231-module")!;
+  assert.deepEqual(lcd.pins.filter(p=>["1","2","15","16"].includes(p.number!)).map(p=>p.label),["VSS","VDD","A","K"]);
+  assert.deepEqual(oled.pins.map(p=>p.label),["GND","VCC","SCL","SDA"]);
+  assert.deepEqual(rtc.pins.map(p=>p.label),["VIN","GND","SCL","SDA","VBAT","32K","SQW","RST"]);
+  assert.equal(rtc.pins.find(p=>p.label==="32K")!.id,"1");
+  for(const d of [lcd,oled,rtc])assert.match(d.note!,/module variants may differ/i);
+});
 test("bussed SIP networks provide eight resistive branches without becoming ideal wires", () => {
   const doc = circuit("resistor-network-up"), nets = buildNets(doc), drive = new Map<string, 0 | 1>([["u:1", 1], ["u:2", 0]]);
   assert.notEqual(nets.net("u:1"), nets.net("u:2")); assert.equal(evaluate(doc, nets, { drive }).level("u:3"), 1);

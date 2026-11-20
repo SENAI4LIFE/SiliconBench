@@ -98,6 +98,7 @@ export interface BoardDef {
 }
 
 export interface BoardPackage {
+  pcbDocument?: import("./pcb.ts").PcbDocument;
   def: BoardDef;
   front: string;
   back?: string;
