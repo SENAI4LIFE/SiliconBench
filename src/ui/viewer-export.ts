@@ -2,7 +2,14 @@ import { resourceDataUrl } from "./resources.ts";
 import type { BoardPackage } from "../core/board.ts";
 import type { ProjectPackage } from "../core/project.ts";
 
-export interface ViewerOptions { title?: string; subtitle?: string }
+import type { ViewId, ViewerLayout } from "./workbench.ts";
+export interface ViewerOptions { title?: string; subtitle?: string; views?: ViewId[]; layout?: ViewerLayout }
+
+/** True when the project's circuit has parts but does not place the FPGA board template. */
+export function isCircuitOnly(project: ProjectPackage): boolean {
+  const parts = (project.circuit as { parts?: { type?: string }[] } | undefined)?.parts;
+  return Array.isArray(parts) && parts.length > 0 && !parts.some((p) => p?.type === "fpga-board");
+}
 
 const DATA = /(<script type="application\/gzip\+base64" id="siliconbench-data">)[\s\S]*?(<\/script>)/;
 
@@ -55,7 +62,7 @@ export async function buildViewer(template: string, board: BoardPackage, project
     if (!resources.has(key)) resources.set(key, resourceDataUrl(block.src, block.type));
     block.src = await resources.get(key)!;
   }
-  const data = { options: { ...(opt.title ? { title: opt.title } : {}), ...(opt.subtitle ? { subtitle: opt.subtitle } : {}) }, board, project: embedded };
+  const data = { options: { ...(opt.title ? { title: opt.title } : {}), ...(opt.subtitle ? { subtitle: opt.subtitle } : {}), ...(opt.views ? { views: opt.views } : {}), ...(opt.layout ? { layout: opt.layout } : {}) }, board, project: embedded };
   const packed = await gzipBase64(JSON.stringify(data));
   let html = template.replace(DATA, (_, a: string, b: string) => `${a}${packed}${b}`);
   if (opt.title) html = html.replace(/<title>[^<]*<\/title>/, () => `<title>${escText(opt.title!)}</title>`);

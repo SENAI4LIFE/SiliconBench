@@ -135,7 +135,9 @@ async function start() {
     try {
       const board = await boardFor(project.board);
       mount.appendChild(candidateRoot);
-      candidate = new Workbench(candidateRoot, board, project, { mainThread: !!embedded?.options?.mainThread || !!embedded?.options?.legacyApi, onError: editing ? undefined : error, onEditHdl: () => showEditor(bench!.projectFile()) });
+      // Only the embedded project of an exported viewer carries a fixed arrangement and view set.
+      const fixed = embedded?.project && !editing ? { views: embedded.options?.views, layout: embedded.options?.layout } : {};
+      candidate = new Workbench(candidateRoot, board, project, { mainThread: !!embedded?.options?.mainThread || !!embedded?.options?.legacyApi, onError: editing ? undefined : error, onEditHdl: () => showEditor(bench!.projectFile()), ...fixed });
       await candidate.ready;
       const previousRoot = bench?.root;
       bench?.dispose();

@@ -3,7 +3,7 @@ import { validateBoard, type BoardDef, type BoardIndexEntry, type BoardPackage }
 export interface Embedded {
   board?: BoardPackage;
   project?: unknown;
-  options?: { title?: string; subtitle?: string; legacyApi?: boolean; mainThread?: boolean };
+  options?: { title?: string; subtitle?: string; legacyApi?: boolean; mainThread?: boolean; views?: import("../ui/workbench.ts").ViewId[]; layout?: import("../ui/workbench.ts").ViewerLayout };
 }
 
 const join = (base: string, path: string) => base.replace(/\/?$/, "/") + path.replace(/^\//, "");

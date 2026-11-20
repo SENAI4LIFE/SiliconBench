@@ -36,7 +36,16 @@ const LAYERS: [string, string, boolean][] = [
   ["layer-nets", "Nets with live logic levels", false], ["layer-used", "Highlight parts used by the project", false], ["layer-cover", "Acrylic cover (3D)", true]
 ];
 
-export interface WorkbenchOptions { mainThread?: boolean; onError?: (m: string) => void; onEditHdl?: () => void }
+/** A saved pane arrangement; exported viewers open with the author's arrangement. */
+export interface ViewerLayout { layout: string; views: ViewId[]; focus?: number; maximised?: number | null; ratios?: Record<string, number> }
+export interface WorkbenchOptions {
+  mainThread?: boolean; onError?: (m: string) => void; onEditHdl?: () => void;
+  /** Restricts the available views, e.g. a circuit-only viewer without the FPGA board views. */
+  views?: ViewId[];
+  layout?: ViewerLayout;
+}
+/** Views of a circuit-only viewer: the circuit, its documentation and its tests. */
+export const CIRCUIT_ONLY_VIEWS: ViewId[] = ["circuit", "notes", "tests"];
 
 export class Workbench {
   readonly root: HTMLElement;
@@ -72,12 +81,17 @@ export class Workbench {
   private nets: { pin: string; signal: string; el: SVGGElement; id: string }[] = [];
   private mini: { close(): void } | null = null;
   private readonly onKeyDown: (e: KeyboardEvent) => void;
+  private readonly allowed?: ReadonlySet<ViewId>;
   private readonly onKeyUp: (e: KeyboardEvent) => void;
 
   constructor(root: HTMLElement, board: BoardPackage, project: ProjectPackage, opt: WorkbenchOptions = {}) {
     this.root = root;
     this.board = board;
     this.project = project;
+    // Options embedded in an exported page are untrusted: keep only known views and a valid arrangement.
+    const known = (v: unknown): v is ViewId => typeof v === "string" && VIEWS.some((x) => x[0] === v) && (v !== "bottom" || !!board.back);
+    const allowed = Array.isArray(opt.views) ? opt.views.filter(known) : [];
+    if (allowed.length) this.allowed = new Set(allowed);
     const def = board.def;
     root.classList.add("sb-workbench");
     root.innerHTML = this.template();
@@ -89,10 +103,23 @@ export class Workbench {
     if (this.back) $(root, '[data-v="bottom"] .sb-board-frame').appendChild(this.back.svg);
     else root.querySelector('[data-view="bottom"]')?.remove();
     const saved = (() => { try { return JSON.parse(storage.get("layout:" + def.id) ?? "null") as Layout | null; } catch { return null; } })();
-    this.layout = saved && LAYOUTS[saved.layout] && Array.isArray(saved.views) ? saved : structuredClone(DEFAULT_LAYOUT);
-    this.layout.views = this.layout.views.map((v) => (this.views().includes(v) ? v : "top"));
+    const raw = opt.layout as Partial<ViewerLayout> | undefined, name = typeof raw?.layout === "string" && Object.hasOwn(LAYOUTS, raw.layout) ? raw.layout : null;
+    const index = (n: unknown, panes: number) => typeof n === "number" && Number.isInteger(n) && n >= 0 && n < panes ? n : null;
+    const ratios = Object.fromEntries(Object.entries(raw?.ratios && typeof raw.ratios === "object" ? raw.ratios : {})
+      .filter(([k, v]) => /^[0-9.-]{0,16}$/.test(k) && typeof v === "number" && Number.isFinite(v)).slice(0, 8).map(([k, v]) => [k, Math.min(0.9, Math.max(0.1, v))]));
+    const given = name && Array.isArray(raw!.views) ? { layout: name, views: raw!.views.filter(known).slice(0, 4), ratios, layers: {} } as Layout : null;
+    this.layout = given ?? (saved && LAYOUTS[saved.layout] && Array.isArray(saved.views) ? saved : structuredClone(DEFAULT_LAYOUT));
+    if (this.allowed && !given) this.layout = { layout: "1", views: [...this.allowed], ratios: {}, layers: {} };
+    this.layout.views = this.layout.views.map((v) => (this.views().includes(v) ? v : this.views()[0]));
+    if (given) { const panes = leaves(LAYOUTS[given.layout]); this.focus = index(raw!.focus, panes) ?? 0; this.maximised = index(raw!.maximised, panes); }
     while (this.layout.views.length < 4) this.layout.views.push(this.views()[this.layout.views.length % this.views().length]);
     this.layout.layers ??= {};
+    // With fewer views than panes some panes would stay empty: offer only arrangements the views can fill.
+    if (this.allowed) {
+      const count = this.allowed.size;
+      for (const o of root.querySelectorAll<HTMLOptionElement>("[data-act=layout] option")) if (leaves(LAYOUTS[o.value]) > count) o.remove();
+      if (leaves(LAYOUTS[this.layout.layout]) > count) { this.layout.layout = "1"; this.maximised = null; this.focus = 0; }
+    }
 
     this.ready = new Promise((ok, fail) => { this.resolveReady = ok; this.rejectReady = fail; });
     this.host = createHost(!opt.mainThread);
@@ -123,7 +150,10 @@ export class Workbench {
     }, { signal: this.disposer.signal });
   }
 
-  private views(): ViewId[] { return VIEWS.map((v) => v[0]).filter((v) => v !== "bottom" || !!this.back); }
+  /** A circuit-only viewer: the FPGA board views, its controls and its library entry are absent. */
+  get circuitOnly(): boolean { return !!this.allowed && !this.allowed.has("top") && !this.allowed.has("pcb"); }
+
+  private views(): ViewId[] { return VIEWS.map((v) => v[0]).filter((v) => (v !== "bottom" || !!this.back) && (!this.allowed || this.allowed.has(v))); }
 
   private template(): string {
     const def = this.board.def;
@@ -152,7 +182,7 @@ export class Workbench {
       </div>
       <div class="sb-status" aria-live="polite"><span class="sb-dot"></span><span data-field="status" data-campo="status">${t("Running")}</span><span>·</span><span data-field="time">0.000 s</span></div>
     </div>
-    <nav class="sb-viewbar" aria-label="${t("Views")}">${VIEWS.map(([id, name, ic]) => `<button data-view="${id}" title="${t("Show")} ${t(name)} ${t("in the focused pane")}">${icon(ic)}<span>${t(name)}</span></button>`).join("")}</nav>
+    <nav class="sb-viewbar" aria-label="${t("Views")}">${VIEWS.filter(([id]) => !this.allowed || this.allowed.has(id)).map(([id, name, ic]) => `<button data-view="${id}" title="${t("Show")} ${t(name)} ${t("in the focused pane")}">${icon(ic)}<span>${t(name)}</span></button>`).join("")}</nav>
     <div class="sb-area"></div>
     <div class="sb-stash">
       <div class="sb-view" data-v="pcb"><div data-pcb-view></div></div>
@@ -341,6 +371,8 @@ export class Workbench {
     $<HTMLSelectElement>(r, "[data-act=layout]").onchange = (e) => { this.layout.layout = (e.target as HTMLSelectElement).value; this.maximised = null; this.mount(); };
     $(r, "[data-act=default-layout]").onclick = () => {
       this.layout = structuredClone(DEFAULT_LAYOUT); this.maximised = null; this.focus = 0;
+      if (this.allowed) this.layout = { layout: "1", views: [...this.allowed], ratios: {}, layers: {} };
+      while (this.layout.views.length < 4) this.layout.views.push(this.views()[this.layout.views.length % this.views().length]);
       r.querySelectorAll<HTMLInputElement>("[data-layer]").forEach((c) => { const on = LAYERS.find((l) => l[0] === c.dataset.layer)![2]; c.checked = on; this.setLayer(c.dataset.layer!, on); });
       this.mount();
     };
@@ -420,6 +452,8 @@ export class Workbench {
     }
     if (e.ctrlKey || e.altKey || e.metaKey || !this.root.offsetParent) return;
     const active = document.activeElement as HTMLElement | null;
+    // Hidden FPGA controls must not react to their keys in a circuit-only viewer (Space still runs or pauses).
+    if (this.circuitOnly && e.key !== " ") return;
     if (active && active !== document.body && active.closest("input, select, textarea, button, a, [role=button], [role=switch], [role=menuitem], [contenteditable]")) return;
     if (k === " ") { e.preventDefault(); toggleRun(this); return; }
     for (const i of this.board.def.inputs) {
@@ -814,11 +848,19 @@ export class Workbench {
   /** Writes a self-contained HTML page that opens this project, with its docs, tests and circuit, on this board. */
   async exportViewer() {
     try {
-      const { viewerTemplate, buildViewer } = await import("./viewer-export.ts");
+      const { viewerTemplate, buildViewer, isCircuitOnly } = await import("./viewer-export.ts");
       const template = await viewerTemplate(import.meta.env.BASE_URL);
       const project = this.projectFile();
+      // A circuit that does not place the FPGA board exports as a circuit-only viewer; otherwise the
+      // viewer opens with the panes the author has open now, not a fixed FPGA board view.
+      const circuitOnly = isCircuitOnly(project);
       const title = document.querySelector("[data-title]")?.textContent?.trim(), subtitle = document.querySelector("[data-subtitle]")?.textContent?.trim();
-      const html = await buildViewer(template, this.board, project, { title: title && title !== "SiliconBench" ? title : `${project.name || "SiliconBench"} · SiliconBench`, subtitle: subtitle || `${project.name} · ${this.board.def.name}` });
+      const layout: ViewerLayout = circuitOnly ? { layout: "1", views: ["circuit", "notes", "tests"], focus: 0, maximised: null } : { layout: this.layout.layout, views: [...this.layout.views], focus: this.focus, maximised: this.maximised, ratios: { ...this.layout.ratios } };
+      const html = await buildViewer(template, this.board, project, {
+        title: title && title !== "SiliconBench" ? title : `${project.name || "SiliconBench"} · SiliconBench`,
+        subtitle: circuitOnly ? `${project.name} · ${t("Circuit")}` : subtitle || `${project.name} · ${this.board.def.name}`,
+        layout, ...(circuitOnly ? { views: CIRCUIT_ONLY_VIEWS } : {})
+      });
       download(`${(project.name || "project").replace(/[^\w.-]+/g, "_").slice(0, 60)}.html`, html, "text/html");
     } catch (e) { this.toast(diagnostic(e)); }
   }
