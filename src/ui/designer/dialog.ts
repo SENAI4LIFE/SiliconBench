@@ -3,7 +3,7 @@ import { CUSTOM_ERROR, readCustomParts } from "../../circuit/parts/custom.ts";
 import { esc } from "../dom.ts";
 import { t } from "../i18n.ts";
 import { dimensionBounds, fromMM, generatePart, parsePinTable, SMD_SIZES, toMM, type Generator, type Unit } from "./generators.ts";
-import "./translations.ts";
+import "../part-translations.ts";
 
 const generators: Generator[] = ["DIP", "SOIC", "QFP", "QFN", "Header", "Connector", "Through-hole passive", "SMD passive"];
 const pinTypes: PinType[] = ["input", "output", "bidirectional", "power", "ground", "passive"];

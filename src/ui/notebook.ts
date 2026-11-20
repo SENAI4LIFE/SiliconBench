@@ -19,6 +19,7 @@ const templates = (): Record<string, DocBlock> => ({
 });
 
 export class Notebook {
+  private readonly viewer: boolean;
   readonly root: HTMLElement;
   private pages: DocPage[];
   get docs(): DocPage[] { return structuredClone(this.pages); }
@@ -50,10 +51,11 @@ export class Notebook {
   constructor(root: HTMLElement, projectName: string, pages: DocPage[] | undefined, bench: () => Workbench | null, compact = false, legacyName = projectName) {
     this.root = root;
     this.bench = bench;
+    this.viewer = bench()?.viewer === true;
     this.original = structuredClone(pages ?? []);
     this.key = "docs:" + projectName + ":" + fingerprint(this.original);
     this.bench()?.onInteract(() => this.runner?.cancel());
-    const saved = readCache(this.key, "docs:" + legacyName, value => validateDocs(value));
+    const saved = this.viewer ? null : readCache(this.key, "docs:" + legacyName, value => validateDocs(value));
     this.pages = saved ?? structuredClone(this.original);
     root.classList.add("sb-notebook");
     if (compact) root.classList.add("sb-notebook-compact");
@@ -63,6 +65,7 @@ export class Notebook {
   tick() { this.live.forEach((f) => f()); }
 
   refresh() {
+    if (this.viewer) { this.render(); return; }
     if (this.saveFailed) { this.render(); return; }
     try { const raw = storage.get(this.key); this.pages = raw ? validateDocs(JSON.parse(raw)) : structuredClone(this.original); } catch { this.pages = structuredClone(this.original); }
     if (this.current >= this.pages.length) this.current = 0;
@@ -81,17 +84,18 @@ export class Notebook {
     const page = this.pages[this.current];
     this.root.innerHTML = `<div class="sb-nb-bar">
         <div class="sb-seg" role="tablist">${this.pages.map((p, i) => `<button class="sb-btn" role="tab" data-page="${i}" aria-pressed="${i === this.current}">${esc(p.title)}</button>`).join("")}</div>
-        <div class="sb-nb-tools">
+        ${this.viewer ? "" : `<div class="sb-nb-tools">
           <button class="sb-btn sb-ghost" data-act="new" title="${t("New page")}">${icon("M12 5v14M5 12h14")}<span>${t("New page")}</span></button>
           <button class="sb-btn${this.editing ? " sb-on" : ""}" data-act="edit" aria-pressed="${this.editing}">${icon("M4 20h4L19 9l-4-4L4 16zM14 6l4 4")}<span>${t("Edit")}</span></button>
           <label class="sb-btn sb-ghost" title="${t("Add a PDF page from a file on this device")}">${icon("doc")}<span>${t("Add PDF")}</span><input type="file" accept="application/pdf,.pdf" class="sb-visually-hidden" data-act="pdf"></label>
           <button class="sb-btn sb-ghost sb-icon-only" data-act="export" title="${t("Export documentation (JSON)")}">${icon("download")}</button>
           <label class="sb-btn sb-ghost sb-icon-only" title="${t("Import documentation (JSON)")}">${icon("upload")}<input type="file" accept=".json,application/json" class="sb-visually-hidden" data-act="import"></label>
-        </div>
+        </div>`}
       </div>
-      <div class="sb-nb-body">${page ? "" : `<div class="sb-nb-empty">${icon("doc")}<p>${t("No documentation yet. Create a page and add text, live signals, controls or test scenarios.")}</p></div>`}</div>
+      <div class="sb-nb-body">${page ? "" : `<div class="sb-nb-empty">${icon("doc")}<p>${t(this.viewer ? "This project has no documentation." : "No documentation yet. Create a page and add text, live signals, controls or test scenarios.")}</p></div>`}</div>
       <div class="sb-error" data-nb-error${this.saveFailed ? "" : " hidden"}>${this.saveFailed ? t("Changes are shown but could not be saved. Export documentation before closing.") : ""}</div>`;
     this.root.querySelectorAll<HTMLElement>("[data-page]").forEach((b) => { b.onclick = () => { this.current = Number(b.dataset.page); this.render(); }; });
+    if (!(typeof __VIEWER_BUILD__ !== "undefined" && __VIEWER_BUILD__) && !this.viewer) {
     $(this.root, "[data-act=new]").onclick = () => {
       const n = this.pages.length + 1;
       this.pages.push({ id: `page-${Date.now().toString(36)}`, title: `${t("Page")} ${n}`, blocks: [this.template("markdown")] });
@@ -115,15 +119,17 @@ export class Notebook {
       this.save();
       this.render();
     };
+    }
     if (!page) return;
     const body = $(this.root, ".sb-nb-body");
-    if (this.editing) this.renderEditor(body, page);
+    if (!this.viewer && this.editing) this.renderEditor(body, page);
     else page.blocks.forEach((b) => body.appendChild(this.block(b)));
   }
 
   private error(e: unknown) { const el = $(this.root, "[data-nb-error]"); el.hidden = false; el.textContent = diagnostic(e); }
 
   private renderEditor(body: HTMLElement, page: DocPage) {
+    if (typeof __VIEWER_BUILD__ !== "undefined" && __VIEWER_BUILD__) return;
     body.innerHTML = `<div class="sb-nb-editor">
       <div class="sb-nb-edit-head"><label class="sb-field">${t("Title")}<input class="sb-input" data-ed="title" value="${esc(page.title)}"></label>
         <label class="sb-field">${t("Add block")}<select class="sb-select" data-ed="add"><option value="">…</option>${Object.keys(templates()).map((k) => `<option value="${k}">${k}</option>`).join("")}</select></label>

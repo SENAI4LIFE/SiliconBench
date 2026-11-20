@@ -8,8 +8,8 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "vite build --mode single && node tools/build-single.mjs --template --out dist-single/viewer.html && vite build && node tools/copy-viewer.mjs",
-    "build:single": "vite build --mode single && node tools/build-single.mjs",
+    "build": "vite build --configLoader native --mode single && vite build --configLoader native --mode viewer && node tools/build-single.mjs --template --out dist-viewer/template.html && vite build --configLoader native && node tools/copy-viewer.mjs",
+    "build:single": "vite build --configLoader native --mode single && vite build --configLoader native --mode viewer && node tools/build-single.mjs --template --out dist-viewer/template.html && node tools/build-single.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "node --test tests/*.test.ts",

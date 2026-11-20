@@ -3,6 +3,18 @@ import { storage } from "./dom.ts";
 export type Lang = "en" | "pt";
 
 const PT: Record<string, string> = {
+  "Project viewer": "Visualizador do projeto",
+  "Invalid embedded project": "Projeto incorporado inválido",
+  "Invalid embedded options": "Opções incorporadas inválidas",
+  "Invalid embedded option: viewer": "Opção incorporada inválida: viewer",
+  "Invalid embedded option: legacyApi": "Opção incorporada inválida: legacyApi",
+  "Invalid embedded option: mainThread": "Opção incorporada inválida: mainThread",
+  "Invalid embedded option: title": "Opção incorporada inválida: title",
+  "Invalid embedded option: subtitle": "Opção incorporada inválida: subtitle",
+  "This project has no documentation.": "Este projeto não tem documentação.",
+  "This project has no tests.": "Este projeto não tem testes.",
+  "Pan and zoom to explore. Click buttons and switches to use them.": "Explore movendo a vista e ajustando o zoom. Clique nos botões e nas chaves para usá-los.",
+  "The viewer has no embedded project or board.": "O visualizador não contém um projeto ou uma placa incorporados.",
   "New jumper style": "Estilo dos novos jumpers",
   "Routing style": "Estilo do traçado",
   "Flexible": "Flexível",

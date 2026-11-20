@@ -1,6 +1,6 @@
-import { addTranslations } from "../i18n.ts";
-import { APPROXIMATE, MODULE_NOTE, PROFESSIONAL_PARTS } from "../../circuit/parts/library.ts";
-import { CUSTOM_ERROR } from "../../circuit/parts/custom.ts";
+import { addTranslations } from "./i18n.ts";
+import { APPROXIMATE, MODULE_NOTE, PROFESSIONAL_PARTS } from "../circuit/parts/library.ts";
+import { CUSTOM_ERROR } from "../circuit/parts/custom.ts";
 
 export const PART_TRANSLATIONS: Record<string, string> = {
   "Potentiometer": "Potenciômetro", "LDR": "LDR", "Ceramic capacitor": "Capacitor cerâmico", "Inductor": "Indutor", "Crystal (HC-49)": "Cristal (HC-49)",

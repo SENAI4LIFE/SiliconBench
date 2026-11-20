@@ -31,10 +31,11 @@ export class TestsView {
           <div class="sb-seg"><button class="sb-btn" data-mode="real" aria-pressed="${this.realTime}">${t("Real time")}</button><button class="sb-btn" data-mode="fast" aria-pressed="${!this.realTime}">${t("Fast")}</button></div>
           <button class="sb-btn sb-primary" data-all${this.suites.length ? "" : " disabled"}>${icon("play")}<span>${t("Run all")}</span></button>
           <button class="sb-btn" data-stop disabled>${icon("pause")}<span>${t("Stop")}</span></button>
-          <button class="sb-btn sb-ghost sb-icon-only" data-export title="${t("Export tests (JSON)")}">${icon("download")}</button>
+          ${this.bench.viewer ? "" : `<button class="sb-btn sb-ghost sb-icon-only" data-export title="${t("Export tests (JSON)")}">${icon("download")}</button>
           <label class="sb-btn sb-ghost sb-icon-only" title="${t("Import tests (JSON)")}">${icon("upload")}<input type="file" accept=".json,application/json" class="sb-visually-hidden" data-import></label>
+          `}
         </div></div>
-      <p class="sb-note" data-summary>${this.suites.length ? t("Each scenario powers the board off and on, then replays its inputs and checks the outputs.") : t("This project has no tests. Import a tests.json or add tests to the project package.")}</p>
+      <p class="sb-note" data-summary>${this.suites.length ? t("Each scenario powers the board off and on, then replays its inputs and checks the outputs.") : t(this.bench.viewer ? "This project has no tests." : "This project has no tests. Import a tests.json or add tests to the project package.")}</p>
       <p class="sb-note">${t("Tests isolate FPGA inputs from the circuit and suspend MCUs; connected-system tests are not supported.")}</p>
       <div class="sb-error" data-err hidden></div>
       ${this.suites.map((s, si) => `<section class="sb-panel sb-suite"><h3>${esc(s.name)}</h3>${s.description ? `<p class="sb-note">${esc(s.description)}</p>` : ""}
@@ -46,6 +47,7 @@ export class TestsView {
     r.querySelectorAll<HTMLElement>("[data-run]").forEach((b) => { b.onclick = () => { const [si, ci] = b.dataset.run!.split(":").map(Number); void this.run([[si, ci]]); }; });
     $(r, "[data-all]").onclick = () => void this.run(this.suites.flatMap((s, si) => s.scenarios.map((_, ci) => [si, ci] as [number, number])));
     $(r, "[data-stop]").onclick = () => this.runner?.cancel();
+    if (!this.bench.viewer) {
     $(r, "[data-export]").onclick = () => download("tests.json", JSON.stringify(this.suites, null, 2), "application/json");
     $<HTMLInputElement>(r, "[data-import]").onchange = async (e) => {
       const f = (e.target as HTMLInputElement).files?.[0];
@@ -54,6 +56,7 @@ export class TestsView {
       try { this.suites = validateTests(JSON.parse(await f.text()), this.bench.board.def); this.render(); }
       catch (err) { const el = $(r, "[data-err]"); el.hidden = false; el.textContent = diagnostic(err); }
     };
+    }
   }
 
   private items(sc: TestScenario): string[] {

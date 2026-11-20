@@ -51,7 +51,7 @@ test("synthesis reports stderr, missing output and named residual Yosys cells", 
   assert.equal(result.log, "");
 });
 
-test("sources are validated and round-trip through project packages and HTML viewers", async () => {
+test("sources round-trip through project packages and are omitted from HTML viewers", async () => {
   const pkg = normalizeProject(JSON.parse(JSON.stringify(project)));
   assert.deepEqual(pkg.sources, sources);
   assert.equal(normalizeProject({ ...project, sources: undefined }).sources, undefined);
@@ -60,7 +60,7 @@ test("sources are validated and round-trip through project packages and HTML vie
   const board = { def: { id: "c5g" }, front: "<svg/>" } as BoardPackage;
   const html = await buildViewer('<script type="application/gzip+base64" id="siliconbench-data"></script>', board, pkg);
   const packed = /id="siliconbench-data">([^<]+)/.exec(html)![1];
-  assert.deepEqual(JSON.parse(gunzipSync(Buffer.from(packed, "base64")).toString()).project.sources, sources);
+  assert.equal(JSON.parse(gunzipSync(Buffer.from(packed, "base64")).toString()).project.sources, undefined);
 });
 
 test("new interface and diagnostic strings have Brazilian Portuguese translations", () => {

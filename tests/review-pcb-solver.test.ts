@@ -230,13 +230,13 @@ test("SOLVER 9/10: converted browser bounds and failed regeneration cannot save 
     field("count").value="10";field("count").oninput!();submit();assert.equal(saved.length,1);assert.equal(saved[0].pins.length,10);assert.equal(saved[0].name,"Changed name");
   }finally{if(old)Object.defineProperty(globalThis,"document",old);else Reflect.deleteProperty(globalThis,"document");}
 });
-test("SOLVER 11: independent designer actions allocate distinct IDs through the actual library UI",()=>{
+test("SOLVER 11: independent designer actions allocate distinct IDs through the actual library UI",async()=>{
   const old=Object.getOwnPropertyDescriptor(globalThis,"document"),parts:ReturnType<typeof generatePart>[]=[];
   Object.defineProperty(globalThis,"document",{configurable:true,value:{createElement:()=>new DesignNode()}});
   try{
     for(let i=0;i<2;i++){
       const root=new DesignNode(),doc=emptyCircuit(),view={root,doc,snapshot(){},changed(){},refreshLibrary(){}};
-      Reflect.get(CircuitView.prototype,"wireLibrary").call(view);root.querySelector(".cv-lib").querySelector("[data-design]").onclick!();
+      Reflect.get(CircuitView.prototype,"wireLibrary").call(view);await root.querySelector(".cv-lib").querySelector("[data-design]").onclick!();
       root.children[0].querySelector("form").onsubmit!({preventDefault(){}});parts.push(doc.customParts![0]);
     }
     assert.notEqual(parts[0].type,parts[1].type);assert.equal(importPartLibrary(exportPartLibrary(parts)).length,2);

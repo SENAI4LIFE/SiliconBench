@@ -103,7 +103,8 @@ const readText = (f: File) => f.text();
 async function start() {
   routeExternalLinks();
   let embedded: Embedded | null = null;
-  try { embedded = await readEmbedded(); } catch (e) { console.error(e); }
+  try { embedded = await readEmbedded(); } catch (e) { document.body.textContent = diagnostic(e); return; }
+  if (embedded?.options?.viewer === true) { await (await import("./ui/viewer-boot.ts")).bootViewer(embedded); return; }
   const app = shell(embedded);
   const welcome = $(app, "[data-welcome]"), mount = $(app, "[data-app]");
   const boot = h("div", { class: "sb-loading sb-boot" }, `<div><div class="sb-spinner"></div>${t("Starting simulation")}</div>`);

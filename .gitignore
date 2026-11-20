@@ -1,6 +1,7 @@
 node_modules/
 dist/
 dist-single/
+dist-viewer/
 *.log
 
 # Desktop app copied to the root by tools/copy-desktop.mjs

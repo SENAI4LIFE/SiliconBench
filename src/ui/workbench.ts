@@ -1,4 +1,5 @@
 import { PcbView } from "./pcb-view/view.ts";
+import { VIEWER_BUILD } from "./build-mode.ts";
 import { diagnostic } from "./diagnostics.ts";
 import { assertCircuitLimits } from "../circuit/model.ts";
 import { pdfBlob } from "./resources.ts";
@@ -39,6 +40,7 @@ const LAYERS: [string, string, boolean][] = [
 /** A saved pane arrangement; exported viewers open with the author's arrangement. */
 export interface ViewerLayout { layout: string; views: ViewId[]; focus?: number; maximised?: number | null; ratios?: Record<string, number> }
 export interface WorkbenchOptions {
+  viewer?: boolean;
   mainThread?: boolean; onError?: (m: string) => void; onEditHdl?: () => void;
   /** Restricts the available views, e.g. a circuit-only viewer without the FPGA board views. */
   views?: ViewId[];
@@ -48,6 +50,7 @@ export interface WorkbenchOptions {
 export const CIRCUIT_ONLY_VIEWS: ViewId[] = ["circuit", "notes", "tests"];
 
 export class Workbench {
+  readonly viewer: boolean;
   readonly root: HTMLElement;
   readonly board: BoardPackage;
   readonly project: ProjectPackage;
@@ -88,6 +91,7 @@ export class Workbench {
     this.root = root;
     this.board = board;
     this.project = project;
+    this.viewer = VIEWER_BUILD || opt.viewer === true;
     // Options embedded in an exported page are untrusted: keep only known views and a valid arrangement.
     const known = (v: unknown): v is ViewId => typeof v === "string" && VIEWS.some((x) => x[0] === v) && (v !== "bottom" || !!board.back);
     const allowed = Array.isArray(opt.views) ? opt.views.filter(known) : [];
@@ -102,7 +106,7 @@ export class Workbench {
     $(root, '[data-v="top"] .sb-board-frame').appendChild(this.front.svg);
     if (this.back) $(root, '[data-v="bottom"] .sb-board-frame').appendChild(this.back.svg);
     else root.querySelector('[data-view="bottom"]')?.remove();
-    const saved = (() => { try { return JSON.parse(storage.get("layout:" + def.id) ?? "null") as Layout | null; } catch { return null; } })();
+    const saved = this.viewer ? null : (() => { try { return JSON.parse(storage.get("layout:" + def.id) ?? "null") as Layout | null; } catch { return null; } })();
     const raw = opt.layout as Partial<ViewerLayout> | undefined, name = typeof raw?.layout === "string" && Object.hasOwn(LAYOUTS, raw.layout) ? raw.layout : null;
     const index = (n: unknown, panes: number) => typeof n === "number" && Number.isInteger(n) && n >= 0 && n < panes ? n : null;
     const ratios = Object.fromEntries(Object.entries(raw?.ratios && typeof raw.ratios === "object" ? raw.ratios : {})
@@ -165,10 +169,10 @@ export class Workbench {
         <button class="sb-btn" data-act="reset" title="${t("Power cycle")}">${icon("restart")}<span>${t("Power cycle")}</span></button>
         <button class="sb-btn" data-act="power" aria-pressed="true" title="${t("Power")}">${icon("power")}<span>${t("Power")}</span></button>
       </div>
-      <div class="sb-group">
+      ${this.viewer ? "" : `<div class="sb-group">
         <button class="sb-btn" data-act="save-project" title="${t("Save project")} (.sbproj)">${icon("download")}<span>${t("Save project")}</span></button>
         ${this.project.sources?.length ? `<button class="sb-btn" data-act="edit-hdl">${t("Edit HDL")}</button>` : ""}
-      </div>
+      </div>`}
       <div class="sb-group">
         <label class="sb-field">${t("Speed")}<select class="sb-select" data-act="speed" data-acao="velocidade"><option value="0.25">0.25×</option><option value="1" selected>1×</option><option value="4">4×</option><option value="10">10×</option></select></label>
       </div>
@@ -178,7 +182,7 @@ export class Workbench {
       </div>
       <div class="sb-group">
         <label class="sb-field">${icon("layout")}<select class="sb-select" data-act="layout" aria-label="${t("Layout")}"><option value="1">${t("1 pane")}</option><option value="2v">${t("2 side by side")}</option><option value="2h">${t("2 stacked")}</option><option value="3">${t("3 panes")}</option><option value="4">${t("4 panes")}</option></select></label>
-        <button class="sb-btn sb-ghost sb-icon-only" data-act="default-layout" title="${t("Reset layout")}" aria-label="${t("Reset layout")}">${icon("restart")}</button>
+        ${this.viewer ? "" : `<button class="sb-btn sb-ghost sb-icon-only" data-act="default-layout" title="${t("Reset layout")}" aria-label="${t("Reset layout")}">${icon("restart")}</button>`}
       </div>
       <div class="sb-status" aria-live="polite"><span class="sb-dot"></span><span data-field="status" data-campo="status">${t("Running")}</span><span>·</span><span data-field="time">0.000 s</span></div>
     </div>
@@ -362,14 +366,14 @@ export class Workbench {
     $(r, "[data-act=run]").onclick = () => toggleRun(this);
     $(r, "[data-act=reset]").onclick = () => { this.fire(); this.powerCycle(); };
     $(r, "[data-act=power]").onclick = () => { this.fire(); this.host.send({ type: "power", value: !(this.frame?.powered ?? true) }); };
-    $(r, "[data-act=save-project]").onclick = () => this.saveProject();
+    if (!this.viewer) $(r, "[data-act=save-project]").onclick = () => this.saveProject();
     $<HTMLSelectElement>(r, "[data-act=speed]").onchange = (e) => this.host.send({ type: "speed", value: Number((e.target as HTMLSelectElement).value) });
     const zoom = $(r, "[data-act=zoom]");
     zoom.onclick = () => { this.magnifier = !this.magnifier; zoom.setAttribute("aria-pressed", String(this.magnifier)); for (const v of [this.front, this.back]) v?.svg.classList.toggle("sb-zoom", this.magnifier); if (!this.magnifier) $(r, ".sb-loupe").hidden = true; };
     const real = $(r, "[data-act=real]");
     real.onclick = () => { const on = r.classList.toggle("sb-real"); real.setAttribute("aria-pressed", String(on)); r.style.setProperty("--sb-real-width", `${(this.board.def.units.width * this.board.def.units.mmPerUnit).toFixed(1)}mm`); };
     $<HTMLSelectElement>(r, "[data-act=layout]").onchange = (e) => { this.layout.layout = (e.target as HTMLSelectElement).value; this.maximised = null; this.mount(); };
-    $(r, "[data-act=default-layout]").onclick = () => {
+    if (!this.viewer) $(r, "[data-act=default-layout]").onclick = () => {
       this.layout = structuredClone(DEFAULT_LAYOUT); this.maximised = null; this.focus = 0;
       if (this.allowed) this.layout = { layout: "1", views: [...this.allowed], ratios: {}, layers: {} };
       while (this.layout.views.length < 4) this.layout.views.push(this.views()[this.layout.views.length % this.views().length]);
@@ -564,7 +568,7 @@ export class Workbench {
     this.view3d?.invalidate();
   }
 
-  private save() { storage.set("layout:" + this.board.def.id, JSON.stringify(this.layout)); }
+  private save() { if (!this.viewer) storage.set("layout:" + this.board.def.id, JSON.stringify(this.layout)); }
 
   private mountedViews(): ViewId[] { return [...this.root.querySelectorAll<HTMLElement>(".sb-area .sb-view")].map((e) => e.dataset.v as ViewId); }
 
@@ -730,6 +734,7 @@ export class Workbench {
   }
 
   async exportAs(kind: "png" | "svg" | "components" | "pins" | "layout" | "viewer") {
+    if (this.viewer && kind !== "png" && kind !== "svg") return;
     if (kind === "viewer") { await this.exportViewer(); return; }
     const def = this.board.def, base = (this.project.name || def.id).replace(/[^\w.-]+/g, "_");
     const csv = (rows: (string | number)[][]) => rows.map((r) => r.map((x) => `"${String(x).replace(/"/g, '""')}"`).join(",")).join("\r\n") + "\r\n";
@@ -847,6 +852,8 @@ export class Workbench {
 
   /** Writes a self-contained HTML page that opens this project, with its docs, tests and circuit, on this board. */
   async exportViewer() {
+    if (typeof __VIEWER_BUILD__ !== "undefined" && __VIEWER_BUILD__) return;
+    if (this.viewer) return;
     try {
       const { viewerTemplate, buildViewer, isCircuitOnly } = await import("./viewer-export.ts");
       const template = await viewerTemplate(import.meta.env.BASE_URL);
@@ -871,6 +878,7 @@ export class Workbench {
   }
 
   saveProject() {
+    if (this.viewer) return;
     const name = (this.project.name || "project").replace(/[^\w.-]+/g, "_").slice(0, 60);
     download(`${name}.sbproj`, JSON.stringify(this.projectFile(), null, 1), "application/json");
   }

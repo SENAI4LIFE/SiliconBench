@@ -267,14 +267,7 @@ test("catalog coverage, bilingual collapsible library, simulation flags, footpri
   assert.ok(drawPart(d, { id: "p", type: d.type, x: 0, y: 0 }).includes("#dcb56b"));
 });
 
-class EditorSurface extends EventTarget {
-  dataset: Record<string, string> = {}; hidden = false; innerHTML = ""; textContent = "";
-  style = {}; classList = { add() {}, remove() {}, toggle() {} };
-  setAttribute() {} focus() {} setPointerCapture() {} closest(_selector: string): unknown { return null; }
-  querySelectorAll() { return []; }
-  getBoundingClientRect() { return { left: 0, top: 0, width: 500, height: 400 }; }
-  emit(type: string, data: Record<string, unknown>) { const event = new Event(type, { cancelable: true }); Object.assign(event, data); this.dispatchEvent(event); }
-}
+import { EditorSurface } from "./ui-surface.ts";
 test("library search matches both languages without accents, restores collapsed groups and imports transactionally", async () => {
   const buttons = ["Potentiometer Potenciômetro", "Female socket Conector fêmea"].map(searchText => ({ dataset: { searchText, place: "test" }, hidden: false, addEventListener() {} }));
   const groups = buttons.map(button => ({ dataset: {} as Record<string, string>, open: false, hidden: false, querySelectorAll: () => [button] }));
