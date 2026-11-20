@@ -9,6 +9,12 @@ export const LANE_SPACING = 0.4;
 
 /** All geometry uses board units: one unit is a 0.1 inch hole pitch. */
 export function wireGeometry(wire: WireInst, a: Point, b: Point): WireGeometry {
+  if (wire.style === "breadboard") {
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (!length) return { wire, points: [a], insertAt: [] };
+    const dx = (b[0] - a[0]) / length, dy = (b[1] - a[1]) / length;
+    return { wire, points: [a, [a[0] + dx * .2 + dy * .18, a[1] + dy * .2 - dx * .18], [b[0] - dx * .2 + dy * .18, b[1] - dy * .2 - dx * .18], b], insertAt: [0, 0, 0] };
+  }
   const anchors = [a, ...(wire.route ?? []), b], points: Point[] = [a], insertAt: number[] = [];
   const add = (p: Point, at: number) => { const last = points.at(-1)!; if (Math.hypot(last[0] - p[0], last[1] - p[1]) > EPS) { points.push(p); insertAt.push(at); } };
   for (let i = 1; i < anchors.length; i++) {
@@ -81,7 +87,7 @@ export function tidyWires(wires: WireInst[], endpoints: ReadonlyMap<string, Poin
     const bound = (n: number) => Math.max(CIRCUIT_LIMITS.min, Math.min(CIRCUIT_LIMITS.max, n));
     result.set(w.id, { ...w, style: "orthogonal", route: [at.vertical ? [bound(a[0]), ay] : [ax, bound(a[1])], [ax, ay], [x, ay], [x, y], [u, y], [u, by], [bx, by], bt.vertical ? [bound(b[0]), by] : [bx, bound(b[1])]] });
   }
-  return wires.map(w => result.get(w.id) ?? w);
+  return wires.map(w => w.style === "breadboard" ? w : result.get(w.id) ?? w);
 }
 
 interface Segment { wire: number; index: number; a: Point; b: Point }
@@ -145,7 +151,7 @@ export function wirePath(g: WireGeometry, hops: Crossing[] = [], scale = 10): st
   if (!hops.length) {
     const a = g.points[0], start = `M${a[0] * scale} ${a[1] * scale}`;
     if (g.points.length === 1) return start;
-    if (g.wire.style === "straight" || g.wire.style === "orthogonal") return start + g.points.slice(1).map(p => `L${p[0] * scale} ${p[1] * scale}`).join(" ");
+    if (g.wire.style === "straight" || g.wire.style === "orthogonal" || g.wire.style === "breadboard") return start + g.points.slice(1).map(p => `L${p[0] * scale} ${p[1] * scale}`).join(" ");
     const anchors = [a, ...(g.wire.route ?? []), g.points.at(-1)!];
     return start + anchors.slice(1).map((b, i) => { const p = anchors[i], sag = Math.min(4, Math.hypot(b[0] - p[0], b[1] - p[1]) * 0.15); return `Q${(p[0] + b[0]) / 2 * scale} ${((p[1] + b[1]) / 2 + sag) * scale} ${b[0] * scale} ${b[1] * scale}`; }).join(" ");
   }
