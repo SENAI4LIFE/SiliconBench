@@ -20,7 +20,13 @@ export function createEvaluator(doc: CircuitDoc, nets: Nets, memory: LogicMemory
           if (d?.role === "led") state.leds.set(p.id, doc.damage?.[p.id] ? false : state.dc.branchCurrents[p.id] == null ? null : state.dc.branchCurrents[p.id]! > 1e-6);
           if (d?.role === "seg7") state.segments.set(p.id, Object.fromEntries(SEGMENTS.map(s => [s, doc.damage?.[p.id] ? false : state.dc!.branchCurrents[`${p.id}.${s}`] == null ? null : state.dc!.branchCurrents[`${p.id}.${s}`]! > 1e-6])));
         }
-        state.warnings.push(...state.dc.warnings);
+        const dc = state.dc;
+        state.voltage = key => dc.nodeVoltages[nets.net(key)] ?? null;
+        state.warnings = state.warnings.filter(w => {
+          if (w.startsWith("not-modelled:divider:")) return dc.nodeVoltages[w.slice("not-modelled:divider:".length)] == null;
+          if (w.startsWith("not-modelled:diodes:")) return dc.branchCurrents[w.slice("not-modelled:diodes:".length)] == null;
+          return true;
+        }).concat(dc.warnings);
         return { state, evaluated: 1 };
       }
     };

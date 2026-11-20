@@ -2,7 +2,7 @@ import { pinKey, type CircuitDoc } from "./model.ts";
 import type { Nets } from "./nets.ts";
 import type { PinDef } from "./catalog.ts";
 import type { DCResult } from "./dc.ts";
-import { chipTable, logicMemory, type LogicMemory, type ChipState } from "./parts/logic.ts";
+import { chipTable, logicMemory, type LogicMemory } from "./parts/logic.ts";
 
 export type Level = 0 | 1 | null;
 export interface CircuitState {
@@ -142,31 +142,53 @@ function evaluatePassive(doc: CircuitDoc, nets: Nets, input: SimInput = {}): Cir
   return { level: lv, voltage: key => voltage.get(nets.net(key)) ?? null, leds, segments, warnings };
 }
 
-/** Settle combinational nets, then retain one edge transition per input-net change. */
+/** Settle old register outputs, sample every edge together, then settle the new outputs. */
 export function evaluate(doc: CircuitDoc, nets: Nets, input: SimInput = {}, memory: LogicMemory = logicMemory(doc)): CircuitState {
   const active = doc.parts.filter(p => { const d = nets.defs.get(p.id); return d?.logic || d?.truthTable; });
   if (!active.length) return evaluatePassive(doc, nets, input);
   let drive = new Map(input.drive), driveVoltages = new Map(input.voltages), state = evaluatePassive(doc, nets, input);
-  let nextStates = new Map<string, ChipState>();
-  for (let iteration = 0; iteration < 64; iteration++) {
-    const next = new Map(input.drive), nextVolts = new Map(input.voltages); nextStates = new Map();
+  const compute = (before: LogicMemory, edges: boolean) => {
+    const next = new Map(input.drive), volts = new Map(input.voltages), states: LogicMemory = new Map();
     for (const p of active) {
       const d = nets.defs.get(p.id)!, get = (id: string) => state.level(pinKey(p.id, id));
-      if (input.unpowered?.has(p.id) || doc.damage?.[p.id] || d.supply && (get(d.supply[0]) !== 1 || get(d.supply[1]) !== 0)) { nextStates.set(p.id, {}); continue; }
+      if (input.unpowered?.has(p.id) || doc.damage?.[p.id] || d.supply && (get(d.supply[0]) !== 1 || get(d.supply[1]) !== 0)) { states.set(p.id, {}); continue; }
       if (d.logic) {
-        const result = chipTable(d.logic, Object.fromEntries(d.pins.map(pin => [pin.label ?? pin.id, get(pin.id)])), memory.get(p.id));
-        nextStates.set(p.id, result.state);
-        for (const pin of d.pins) { const value = result.outputs[pin.label ?? pin.id]; if (value === 0 || value === 1) { next.set(pinKey(p.id, pin.id), value); nextVolts.set(pinKey(p.id, pin.id), value ? state.voltage(pinKey(p.id, d.supply![0])) ?? 5 : 0); } }
+        const result = chipTable(d.logic, Object.fromEntries(d.pins.map(pin => [pin.label ?? pin.id, get(pin.id)])), before.get(p.id), edges);
+        states.set(p.id, result.state);
+        for (const pin of d.pins) { const value = result.outputs[pin.label ?? pin.id]; if (value === 0 || value === 1) { next.set(pinKey(p.id, pin.id), value); volts.set(pinKey(p.id, pin.id), value ? state.voltage(pinKey(p.id, d.supply![0])) ?? 5 : 0); } }
       } else if (d.truthTable) {
         const table = d.truthTable, values = table.inputs.map(get), row = values.includes(null) ? undefined : table.rows.find(r => r.in === values.join(""));
-        table.outputs.forEach((id, i) => { const value = row?.out[i]; if (value === "0" || value === "1") { next.set(pinKey(p.id, id), Number(value) as 0 | 1); nextVolts.set(pinKey(p.id, id), value === "0" ? 0 : d.supply ? state.voltage(pinKey(p.id, d.supply[0])) ?? 5 : 5); } });
+        table.outputs.forEach((id, i) => { const value = row?.out[i]; if (value === "0" || value === "1") { next.set(pinKey(p.id, id), Number(value) as 0 | 1); volts.set(pinKey(p.id, id), value === "0" ? 0 : d.supply ? state.voltage(pinKey(p.id, d.supply[0])) ?? 5 : 5); } });
       }
     }
-    const same = next.size === drive.size && [...next].every(([k, v]) => drive.get(k) === v && nextVolts.get(k) === driveVoltages.get(k));
-    drive = next; driveVoltages = nextVolts; state = evaluatePassive(doc, nets, { ...input, drive, voltages: driveVoltages });
-    if (same) { for (const [id, value] of nextStates) memory.set(id, value); return { ...state, drive, driveVoltages }; }
+    return { next, volts, states };
+  };
+  const propagate = (result: ReturnType<typeof compute>) => {
+    drive = result.next; driveVoltages = result.volts;
+    state = evaluatePassive(doc, nets, { ...input, drive, voltages: driveVoltages });
+  };
+  const settle = (before: LogicMemory): LogicMemory | undefined => {
+    for (let iteration = 0; iteration < 64; iteration++) {
+      const result = compute(before, false), same = result.next.size === drive.size && [...result.next].every(([k, v]) => drive.get(k) === v && result.volts.get(k) === driveVoltages.get(k));
+      propagate(result);
+      if (same) return result.states;
+    }
+  };
+  const old = settle(memory);
+  if (old) {
+    // Keep the preceding observation of each clock until the atomic sampling phase.
+    for (const [id, value] of old) value.previous = memory.get(id)?.previous;
+    const sampled = compute(old, true); propagate(sampled);
+    const settled = settle(sampled.states);
+    if (settled) {
+      for (const [id, value] of settled) {
+        const type=nets.defs.get(id)?.logic,clocks=type==="74hc74"?["1CLK","2CLK"]:type==="74hc161"?["CLK"]:type==="74hc165"?["CP","CE"]:type==="74hc595"?["SRCLK","RCLK"]:[];
+        if(clocks.some(pin=>sampled.states.get(id)?.previous?.[pin]!==value.previous?.[pin]))state.warnings.push("Model limit: Logic-generated clock edges during settling are not modelled.");
+        memory.set(id, value);
+      }
+      return { ...state, drive, driveVoltages };
+    }
   }
-  // Unstable feedback has no well-defined combinational result.
   state = evaluatePassive(doc, nets, input); state.warnings.push("not-modelled:logic-feedback");
   return { ...state, drive: new Map(input.drive) };
 }

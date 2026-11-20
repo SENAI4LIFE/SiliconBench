@@ -11,7 +11,7 @@ export function dipPins(labels: string[], spacing = 3): PinDef[] {
   return labels.map((label, i) => ({ id: String(i + 1), number: String(i + 1), label, x: i < n ? i : labels.length - i - 1, y: i < n ? spacing : 0 }));
 }
 const inline = (labels: string[], pitch = 1): PinDef[] => labels.map((label, i) => ({ id: String(i + 1), number: String(i + 1), label, x: i * pitch, y: 1 }));
-const dip = (type: string, labels: string[], url: string): PartDef => ({ ...base(type, type.toUpperCase(), "Logic", dipPins(labels).map(pin => ({ ...pin, kind: pin.label === "VCC" ? "power" : pin.label === "GND" ? "ground" : "passive" })), labels.length / 2, 4, url, true), role: "logic", logic: type, supply: [String(labels.indexOf("VCC") + 1), String(labels.indexOf("GND") + 1)] });
+const dip = (type: string, labels: string[], url: string): PartDef => ({ ...base(type, type.toUpperCase(), "Logic", dipPins(labels).map(pin => ({ ...pin, kind: pin.label === "VCC" ? "power" : pin.label === "GND" ? "ground" : "passive" })), labels.length / 2, 4, url, true), role: "logic", logic: type, ratings: type==="cd4511"?{packageWatts:.5}:{outputAmps:type==="74hc595"?.035:.025,packageAmps:type==="74hc595"?.070:.050}, supply: [String(labels.indexOf("VCC") + 1), String(labels.indexOf("GND") + 1)] });
 const ti = (name: string) => `https://www.ti.com/lit/ds/symlink/${name}.pdf`;
 const gates = ["74hc00", "74hc08", "74hc32", "74hc86"].map(type => dip(type, ["1A", "1B", "1Y", "2A", "2B", "2Y", "GND", "3Y", "3A", "3B", "4Y", "4A", "4B", "VCC"], ti(`sn${type}`)));
 const logic: PartDef[] = [
@@ -27,20 +27,20 @@ const logic: PartDef[] = [
 ];
 const indicators: PartDef[] = [];
 for (const common of ["cathode", "anode"] as const) {
-  const rgb = base(`rgb-led-${common}`, `RGB LED (common ${common})`, "Indicators", inline(["R", "COM", "G", "B"]), 4, 3, "https://www.kingbrightusa.com/images/catalog/SPEC/WP154A4SUREQBFZGC.pdf", true);
+  const rgb = base(`rgb-led-${common}`, `RGB LED (common ${common})`, "Indicators", inline(["R", "COM", "B", "G"]), 4, 3, "https://www.kingbrightusa.com/images/catalog/SPEC/WP154A4SUREQBFZGC.pdf", true);
   rgb.role = "indicator";
-  rgb.diodes = ["R", "G", "B"].map((key, i) => ({ key, a: common === "cathode" ? ["1", "3", "4"][i] : "2", k: common === "cathode" ? "2" : ["1", "3", "4"][i], color: ["red", "green", "blue"][i] }));
+  rgb.diodes = ["R", "G", "B"].map((key, i) => ({ key, a: common === "cathode" ? ["1", "4", "3"][i] : "2", k: common === "cathode" ? "2" : ["1", "4", "3"][i], color: ["red", "green", "blue"][i],maxAmps:key==="G"?.025:.030,maxWatts:key==="R"?(common==="anode"?.084:.075):key==="G"?.1025:.120 }));
   // The anode variant uses the corresponding common-anode family drawing.
-  if (common === "anode") rgb.source = source("https://www.kingbrightusa.com/images/catalog/SPEC/WP154A4SEJ3VBDZGW.pdf");
+  if (common === "anode") rgb.source = source("https://www.kingbrightusa.com/images/catalog/SPEC/WP154A4SEJ3VBDZGW-CA.pdf");
   indicators.push(rgb);
   const labels = ["e", "d", "dp", "c", "g", "D4", "b", "D3", "D2", "f", "a", "D1"];
   const display = base(`seg7-4-${common}`, `4-digit display (common ${common})`, "Indicators", dipPins(labels, 6).map(pin => ({ ...pin, x: pin.x + 7 })), 20, 8, `https://www.kingbrightusa.com/images/catalog/SPEC/${common === "cathode" ? "CC56-12EWA" : "CA56-12EWA"}.pdf`, true);
   display.role = "indicator";
-  display.diodes = Array.from({ length: 4 }, (_, i) => ["a", "b", "c", "d", "e", "f", "g", "dp"].map(s => { const seg = String(labels.indexOf(s) + 1), com = String(labels.indexOf(`D${i + 1}`) + 1); return { key: `${i + 1}.${s}`, a: common === "cathode" ? seg : com, k: common === "cathode" ? com : seg }; })).flat();
+  display.diodes = Array.from({ length: 4 }, (_, i) => ["a", "b", "c", "d", "e", "f", "g", "dp"].map(s => { const seg = String(labels.indexOf(s) + 1), com = String(labels.indexOf(`D${i + 1}`) + 1); return { key: `${i + 1}.${s}`, a: common === "cathode" ? seg : com, k: common === "cathode" ? com : seg,maxAmps:.030,maxWatts:.075 }; })).flat();
   indicators.push(display);
 }
-const bar = base("led-bar-10", "LED bar graph (10 segments)", "Indicators", dipPins([...Array.from({ length: 10 }, (_, i) => `A${i + 1}`), ...Array.from({ length: 10 }, (_, i) => `K${10 - i}`)], 3), 10, 4, "https://www.kingbrightusa.com/images/catalog/SPEC/DC-10EWA.pdf", true);
-bar.role = "indicator"; bar.diodes = Array.from({ length: 10 }, (_, i) => ({ key: String(i + 1), a: String(i + 1), k: String(20 - i) }));
+const bar = base("led-bar-10", "LED bar graph (10 segments)", "Indicators", dipPins([...Array.from({ length: 10 }, (_, i) => `A${i + 1}`), ...Array.from({ length: 10 }, (_, i) => `K${10 - i}`)], 3), 10, 4, "https://www.kingbrightusa.com/images/catalog/SPEC/DC10EWA.pdf", true);
+bar.role = "indicator"; bar.diodes = Array.from({ length: 10 }, (_, i) => ({ key: String(i + 1), a: String(i + 1), k: String(20 - i),maxAmps:.030,maxWatts:.075 }));
 indicators.push(bar);
 const matrixLabels = ["R5", "R7", "C2", "C3", "R8", "C5", "R6", "R3", "R1", "C4", "C6", "R4", "C1", "R2", "C7", "C8"];
 const matrix = base("led-matrix-8x8", "8×8 LED matrix (1088AS)", "Indicators", dipPins(matrixLabels, 9).map(pin => ({ ...pin, x: pin.x + 3, y: pin.y + 2 })), 13, 13, "https://www.makerslab.it/wp-content/uploads/datascheet/1088AS_datasheet.pdf", true);
@@ -63,7 +63,7 @@ for (const rows of [1, 2]) for (let n = 1; n <= 20; n++) for (const female of [f
 for (let n = 2; n <= 6; n++) connectors.push(base(`jst-xh-${n}`, `JST-XH (${n} pins)`, "Connectors", inline(Array.from({ length: n }, (_, i) => String(i + 1))), n, 3, "https://www.jst-mfg.com/product/pdf/eng/eXH.pdf"));
 for (const n of [2, 3]) connectors.push(base(`screw-terminal-${n}`, `Screw terminal 5 mm (${n} pins)`, "Connectors", inline(Array.from({ length: n }, (_, i) => String(i + 1)), 2), n * 2, 4, "https://www.cuidevices.com/product/resource/tb001-500.pdf"));
 connectors.push(base("idc-2x5", "IDC ribbon header 2×5", "Connectors", Array.from({ length: 10 }, (_, i) => ({ id: String(i + 1), x: Math.floor(i / 2), y: i % 2 })), 6, 3, "https://suddendocs.samtec.com/catalog_english/tst.pdf"));
-const networks = ["up", "down"].map(direction => ({ ...base(`resistor-network-${direction}`, `Pull-${direction} resistor network (SIP-9)`, "Passives", inline(["COM", ...Array.from({ length: 8 }, (_, i) => `R${i + 1}`)]), 9, 2, "https://www.bourns.com/docs/product-datasheets/4600x.pdf", true), role: "network" as const, resistors: Array.from({ length: 8 }, (_, i): [string, string] => ["1", String(i + 2)]), props: { value: { label: "Value", kind: "text" as const, default: "10k" } } }));
+const networks = ["up", "down"].map(direction => ({ ...base(`resistor-network-${direction}`, `Pull-${direction} resistor network (SIP-9)`, "Passives", inline(["COM", ...Array.from({ length: 8 }, (_, i) => `R${i + 1}`)]), 9, 2, "https://www.bourns.com/docs/product-datasheets/4600x.pdf", true), role: "network" as const, ratings:{resistorWatts:.20,packageWatts:1.13}, resistors: Array.from({ length: 8 }, (_, i): [string, string] => ["1", String(i + 2)]), props: { value: { label: "Value", kind: "text" as const, default: "10k" } } }));
 
 const passiveSpecs: [string, string, string[], string][] = [
   ["potentiometer", "Potentiometer", ["CCW", "W", "CW"], "https://www.bourns.com/docs/product-datasheets/3386.pdf"],

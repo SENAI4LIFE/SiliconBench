@@ -6,6 +6,7 @@ export interface PcbPath {
   points: PcbPoint[];
   holes?: PcbPoint[][];
   width: number;
+  nonImaging?: boolean;
   closed?: boolean;
   filled?: boolean;
   polarity?: "dark" | "clear";
@@ -39,6 +40,8 @@ export interface PcbPad {
   size: PcbPoint;
   rotation: number;
   shape: string;
+  radius?: number;
+  contours?: PcbPoint[][];
   layers: string[];
   net?: string;
   apertureFunction?: string;
@@ -59,6 +62,8 @@ export interface PcbDrill {
   diameter: number;
   end?: PcbPoint;
   plated: boolean
+  layers?: string[];
+  span?: [number, number];
 }
 export interface PcbPart {
   ref: string;
@@ -138,6 +143,7 @@ export function validatePcbDocument(value: unknown): string[] {
     if (layerIds.size !== d.layers.length) throw Error("Duplicate PCB layer");
     for (const l of d.layers) {
       if (typeof l.id !== "string" || !/^#[0-9a-f]{6}$/i.test(l.color) || !["copper","silk","mask","paste","outline","drill","other"].includes(l.kind) || !Number.isFinite(l.order)) throw Error("Invalid PCB layer metadata");
+      if (l.side !== undefined && !["top","bottom","inner"].includes(l.side)) throw Error("Invalid PCB layer metadata");
       if (!Array.isArray(l.paths) || !Array.isArray(l.texts) || typeof l.name !== "string") throw Error("Invalid PCB layer");
       for (const p of l.paths) {
         id(p.id);
@@ -158,6 +164,8 @@ export function validatePcbDocument(value: unknown): string[] {
       point(p.at);
       point(p.size);
       p.size.forEach(size);
+      if(p.radius!==undefined){size(p.radius);if(p.radius>Math.min(...p.size)/2)throw Error("Invalid PCB pad");}
+      if(p.contours)p.contours.forEach(c=>c.forEach(point));
       if (!Number.isFinite(p.rotation) || typeof p.number !== "string" || typeof p.shape !== "string" || !Array.isArray(p.layers) || p.layers.some(l => !layerIds.has(l))) throw Error("Invalid PCB pad");
     }
     for (const v of d.vias) {
@@ -172,6 +180,7 @@ export function validatePcbDocument(value: unknown): string[] {
       point(h.at);
       if (h.end) point(h.end);
       size(h.diameter);
+      if(typeof h.plated!=="boolean" || h.layers!==undefined&&(!Array.isArray(h.layers)||h.layers.some(l=>!layerIds.has(l))) || h.span!==undefined&&(!Array.isArray(h.span)||h.span.length!==2||h.span.some(n=>!Number.isInteger(n)||n<1||n>128)||h.span[0]>h.span[1]))throw Error("Invalid PCB drill span");
     }
     d.outline.forEach(c => c.forEach(point));
     for (const p of d.parts) {
@@ -249,7 +258,7 @@ export function pcbForScreen(doc:PcbDocument):PcbDocument {
         ...t,at:map(t.at),rotation:-t.rotation
       }))
     })),pads:doc.pads.map(p=>({
-      ...p,at:map(p.at),rotation:-p.rotation
+      ...p,at:map(p.at),rotation:-p.rotation,contours:p.contours?.map(c=>c.map(map))
     })),vias:doc.vias.map(v=>({
       ...v,at:map(v.at)
     })),drills:doc.drills.map(d=>({

@@ -44,10 +44,11 @@ export interface PartDef {
   simulation?: "simulated" | "placement only";
   logic?: string;
   supply?: [string, string];
-  diodes?: { a: string; k: string; key: string; color?: string }[];
+  diodes?: { a: string; k: string; key: string; color?: string; maxAmps?: number; maxWatts?: number }[];
+  ratings?: { outputAmps?: number; packageAmps?: number; packageWatts?: number; resistorWatts?: number };
   resistors?: [string, string][];
   contacts?: "dip" | "keypad" | "encoder" | "shunt";
-  physical?: { unit: "mm"; body: [number, number]; origin?: [number, number]; pad: [number, number]; pins: { id: string; x: number; y: number }[]; color?: string; label?: string };
+  physical?: { unit: "mm"; body: [number, number]; origin?: [number, number]; pad: [number, number]; pins: { id: string; x: number; y: number; pad?: [number, number] }[]; color?: string; label?: string };
   truthTable?: { inputs: string[]; outputs: string[]; rows: { in: string; out: string }[] };
 }
 

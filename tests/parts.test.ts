@@ -211,7 +211,7 @@ const custom = () => generatePart({ type: "custom-test", name: "Test gate", gene
 test("designer units, every generator, exact off-grid pitch and pin table CSV/TSV", () => {
   assert.equal(toMM(300, "mil"), 7.62); assert.equal(toMM(1, "inch"), 25.4); assert.equal(fromMM(25.4, "inch"), 1);
   for (const generator of ["DIP", "SOIC", "QFP", "QFN", "Header", "Connector", "Through-hole passive", "SMD passive"] as Generator[]) {
-    const part = generatePart({ type: "custom-package", name: generator, generator, pins: 16, rows: 2, pitch: generator === "DIP" ? 2.54 : .5, spacing: 7.62, body: [10, 10], pad: [.3, .7] });
+    const part = generatePart({ type: "custom-package", name: generator, generator, pins: 16, rows: 2, pitch: generator === "DIP" ? 2.54 : .5, spacing: 7.62, body: [10, 10], pad: [.3, .3] });
     assert.equal(part.pins.length, generator.includes("passive") ? 2 : 16); assert.equal(part.physical!.unit, "mm");
     assert.ok(Math.abs(part.pins[1].x * 2.54 - part.physical!.pins[1].x) < 1e-12);
   }

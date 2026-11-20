@@ -25,7 +25,7 @@ export function readCustomParts(raw: unknown): PartDef[] {
     const pins = d.pins.map(pin => {
       if (!pin || typeof pin.id !== "string" || !/^[A-Za-z0-9_-]{1,16}$/.test(pin.id) || ids.has(pin.id) || !text(pin.number, 16) || !pin.number || numbers.has(pin.number) || !text(pin.label, 40) || !kinds.includes(pin.kind!)) return fail();
       const p = physical.pins.find(p => p?.id === pin.id);
-      if (!p || !finite(p.x, 0, 500) || !finite(p.y, 0, 500)) return fail();
+      if (!p || !finite(p.x, 0, 500) || !finite(p.y, 0, 500) || p.pad !== undefined && !pair(p.pad, .05, 25)) return fail();
       ids.add(pin.id); numbers.add(pin.number);
       return { id: pin.id, number: pin.number, label: pin.label, kind: pin.kind, x: p.x / 2.54, y: p.y / 2.54 };
     });
@@ -41,8 +41,8 @@ export function readCustomParts(raw: unknown): PartDef[] {
     }
     const power = pins.find(p => p.kind === "power"), ground = pins.find(p => p.kind === "ground");
     return { type: d.type, name: d.name, category: "components", family: "Custom parts", role: "custom", simulation: truthTable ? "simulated" : "placement only", pins,
-      w: Math.max(((physical.origin?.[0] ?? 0) + physical.body[0]) / 2.54, ...pins.map(p => p.x + Math.max(.5, physical.pad[0] / 5.08))), h: Math.max(((physical.origin?.[1] ?? 0) + physical.body[1]) / 2.54, ...pins.map(p => p.y + Math.max(.5, physical.pad[1] / 5.08))),
-      physical: { unit: "mm", body: [...physical.body], ...(physical.origin ? { origin: [...physical.origin] } : {}), pad: [...physical.pad], pins: pins.map(p => ({ id: p.id, x: physical.pins.find(q => q.id === p.id)!.x, y: physical.pins.find(q => q.id === p.id)!.y })), ...(physical.color ? { color: physical.color } : {}), ...(physical.label ? { label: physical.label } : {}) },
+      w: Math.max(((physical.origin?.[0] ?? 0) + physical.body[0]) / 2.54, ...pins.map(p => p.x + Math.max(.5, (physical.pins.find(q=>q.id===p.id)?.pad??physical.pad)[0] / 5.08))), h: Math.max(((physical.origin?.[1] ?? 0) + physical.body[1]) / 2.54, ...pins.map(p => p.y + Math.max(.5, (physical.pins.find(q=>q.id===p.id)?.pad??physical.pad)[1] / 5.08))),
+      physical: { unit: "mm", body: [...physical.body], ...(physical.origin ? { origin: [...physical.origin] } : {}), pad: [...physical.pad], pins: pins.map(p => ({ id: p.id, x: physical.pins.find(q => q.id === p.id)!.x, y: physical.pins.find(q => q.id === p.id)!.y, ...(physical.pins.find(q => q.id === p.id)!.pad ? { pad: [...physical.pins.find(q => q.id === p.id)!.pad!] as [number,number] } : {}) })), ...(physical.color ? { color: physical.color } : {}), ...(physical.label ? { label: physical.label } : {}) },
       ...(truthTable ? { truthTable } : {}), ...(power && ground ? { supply: [power.id, ground.id] as [string, string] } : {}) };
   });
 }
@@ -51,6 +51,6 @@ export function exportPartLibrary(parts: PartDef[]): string { return JSON.string
 export function importPartLibrary(json: string): PartDef[] {
   if (new TextEncoder().encode(json).length > CUSTOM_LIMITS.bytes + 1024) return fail();
   const raw = JSON.parse(json);
-  if (raw?.format !== "siliconbench-part-library" || raw.version !== 1) return fail();
+  if (raw?.format !== "siliconbench-part-library" || raw.version !== 1 || !Array.isArray(raw.parts)) return fail();
   return readCustomParts(raw.parts);
 }

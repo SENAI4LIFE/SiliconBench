@@ -1,6 +1,9 @@
-import { type PcbDocument, type PcbPoint, type PcbPath } from "../../core/pcb.ts";
+import { paintPolygons, strokePolygons, POLYGON_LIMIT, type PolygonPaint } from "../../core/pcb-polygons.ts";
+import { PCB_LIMITS, type PcbDocument, type PcbPoint, type PcbPath } from "../../core/pcb.ts";
 export interface Primitive {
   id:string;
+  sourceId?:string;
+  nonImaging?:boolean;
   layer:string;
   points:PcbPoint[];
   holes?:PcbPoint[][];
@@ -29,19 +32,31 @@ const circle=(at:PcbPoint,r:number):PcbPoint[]=>Array.from({
   length:33
 },(_,i)=>[at[0]+r*Math.cos(i*Math.PI/16),at[1]+r*Math.sin(i*Math.PI/16)]);
 export function pcbPrimitives(doc:PcbDocument):Primitive[]{
-  const out:Primitive[]=[];
+  const out:Primitive[]=[];let work=0,points=0;
+  const spend=(n=1)=>{if((work+=n)>2_000_000)throw Error(POLYGON_LIMIT);};
+  const add=(p:Primitive)=>{points+=p.points.length+(p.holes?.flat().length??0);if(points>PCB_LIMITS.points||out.length>=PCB_LIMITS.primitives)throw Error(POLYGON_LIMIT);out.push(p);};
   for(const l of doc.layers)for(const p of l.paths)if(p.points.length){
     const item=primitive(p.id,l.id,[...p.points,...(p.holes?.flat()??[])],p.width,!!p.filled,"path",p.net,p.polarity==="clear");
     item.points=p.points;
     item.holes=p.holes;
-    out.push(item);
+    item.nonImaging=p.nonImaging;
+    add(item);
   }
   for(const p of doc.pads){
     if(p.sourcePath)continue;
     const [w,h]=p.size,a=p.rotation*Math.PI/180;
     let pts:PcbPoint[];
     if(p.shape==="circle")pts=circle([0,0],w/2);
-    else if(p.shape==="oval"||p.shape==="oblong"||p.shape==="roundrect"){
+    else if(p.shape==="roundrect"){
+      const r=p.radius??Math.min(w,h)*.25;
+      pts=[];
+      for(let corner=0;corner<4;corner++)for(let i=0;i<=8;i++){
+        const angle=(corner+i/8)*Math.PI/2,cx=(corner===0||corner===3?1:-1)*(w/2-r),cy=(corner<2?1:-1)*(h/2-r);
+        pts.push([cx+r*Math.cos(angle),cy+r*Math.sin(angle)]);
+      }
+      pts.push(pts[0]);
+    }
+    else if(p.shape==="oval"||p.shape==="oblong"){
       const r=Math.min(w,h)/2;
       pts=Array.from({
         length:33
@@ -50,12 +65,18 @@ export function pcbPrimitives(doc:PcbDocument):Primitive[]{
         return [r*Math.cos(t)+Math.sign(Math.cos(t))*(w/2-r),r*Math.sin(t)+Math.sign(Math.sin(t))*(h/2-r)];
       });
     }else pts=[[-w/2,-h/2],[w/2,-h/2],[w/2,h/2],[-w/2,h/2],[-w/2,-h/2]];
-    pts=pts.map(([x,y])=>[p.at[0]+x*Math.cos(a)-y*Math.sin(a),p.at[1]+x*Math.sin(a)+y*Math.cos(a)]);
-    for(const l of p.layers)out.push(primitive(p.id,l,pts,0,true,"pad",p.net));
+    const map=([x,y]:PcbPoint):PcbPoint=>[p.at[0]+x*Math.cos(a)-y*Math.sin(a),p.at[1]+x*Math.sin(a)+y*Math.cos(a)];
+    if(p.contours){
+      const cells=paintPolygons(p.contours.map(points=>({rings:[points]})),spend),split=cells.some(c=>c.group>0);
+      for(const l of p.layers)for(const c of cells){const item=primitive(split?`${p.id}::fragment${c.group}`:p.id,l,c.points.map(map),0,true,"pad",p.net);item.sourceId=p.id;add(item);}
+    }else{
+      if(["custom","trapezoid","polygon"].includes(p.shape))throw Error("Model limit: PCB pad contours are missing");
+      pts=pts.map(map);for(const l of p.layers)add(primitive(p.id,l,pts,0,true,"pad",p.net));
+    }
   }
-  for(const v of doc.vias)for(const l of v.layers)out.push(primitive(v.id,l,circle(v.at,v.diameter/2),0,true,"via",v.net));
-  for(const h of doc.drills)out.push(primitive(h.id,"Drill",h.end?[h.at,h.end]:[h.at],h.diameter,false,"drill"));
-  return out;
+  for(const v of doc.vias)for(const l of v.layers)add(primitive(v.id,l,circle(v.at,v.diameter/2),0,true,"via",v.net));
+  for(const h of doc.drills)add(primitive(h.id,"Drill",h.end?[h.at,h.end]:[h.at],h.diameter,false,"drill"));
+  return subtractClears(out,spend);
 }
 interface Node {
   bounds:Bounds;
@@ -101,6 +122,23 @@ export class SpatialIndex {
     return out;
   }
 }
+/** Preserve one connectivity ID per surviving fragment, rather than per paint object. */
+function subtractClears(all:Primitive[],spend:(n?:number)=>void):Primitive[]{
+  const clears=all.filter(p=>p.clear);if(!clears.length)return all;
+  const order=new WeakMap(all.map((p,i)=>[p,i] as const)),index=new SpatialIndex(clears),out:Primitive[]=[];
+  let points=0;
+  const polygons=(p:Primitive):PolygonPaint[]=>{spend(p.points.length*(p.filled?1:40));return p.filled?[{rings:[p.points,...p.holes??[]]}]:strokePolygons(p.points,p.width).map(points=>({rings:[points]}));};
+  for(const p of all){
+    if(p.clear)continue;
+    const later=index.query(p.bounds).filter(c=>{spend();return c.layer===p.layer&&order.get(c)!>order.get(p)!;});
+    if(!later.length||p.nonImaging){out.push(p);continue;}
+    const shapes=polygons(p);
+    for(const c of later)for(const shape of polygons(c))shapes.push({...shape,clear:true});
+    const cells=paintPolygons(shapes,spend),split=cells.some(c=>c.group>0);
+    for(const c of cells){points+=c.points.length;if(points>PCB_LIMITS.points||out.length>=PCB_LIMITS.primitives)throw Error(POLYGON_LIMIT);const q=primitive(split?`${p.id}::fragment${c.group}`:p.id,p.layer,c.points,0,true,p.kind,p.net);q.sourceId=p.sourceId??p.id;out.push(q);}
+  }
+  return out;
+}
 export function segmentDistance(p:PcbPoint,a:PcbPoint,b:PcbPoint){
   const dx=b[0]-a[0],dy=b[1]-a[1],t=Math.max(0,Math.min(1,((p[0]-a[0])*dx+(p[1]-a[1])*dy)/(dx*dx+dy*dy||1)));
   return Math.hypot(p[0]-a[0]-t*dx,p[1]-a[1]-t*dy);
@@ -114,6 +152,7 @@ export function inside(point:PcbPoint,points:PcbPoint[]){
   return result;
 }
 export function hitPrimitive(p:Primitive,point:PcbPoint,tolerance=0){
+  if(p.nonImaging)return false;
   if(p.filled&&[p.points,...p.holes??[]].reduce((parity,ring)=>parity!==inside(point,ring),false))return true;
   if(p.points.length===1)return Math.hypot(point[0]-p.points[0][0],point[1]-p.points[0][1])<=p.width/2+tolerance;
   for(let i=1;i<p.points.length;i++)if(segmentDistance(point,p.points[i-1],p.points[i])<=p.width/2+tolerance)return true;
@@ -126,8 +165,12 @@ function crossing(a:PcbPoint,b:PcbPoint,c:PcbPoint,d:PcbPoint):PcbPoint|undefine
   if(t>=0&&t<=1&&u>=0&&u<=1)return [a[0]+t*ux,a[1]+t*uy];
 }
 export function inferCopperConnectivity(doc:PcbDocument):Record<string,string>{
-  const copper=new Set(doc.layers.filter(l=>l.kind==="copper").map(l=>l.id)),all=pcbPrimitives(doc).filter(p=>copper.has(p.layer)),items=all.filter(p=>!p.clear),index=new SpatialIndex(all),parent=new Map(items.map(p=>[p.id,p.id]));
+  const copper=new Set(doc.layers.filter(l=>l.kind==="copper").map(l=>l.id)),all=pcbPrimitives(doc).filter(p=>copper.has(p.layer)&&!p.nonImaging),items:Primitive[]=[],aliases=new Map<string,string>(),geometry=new Map<string,Primitive>();
+  // Collapse exact duplicates before spatial queries. Distinct nets remain distinct.
+  for(const p of all){const key=JSON.stringify([p.layer,p.net,p.width,p.filled,p.points,p.holes]),same=geometry.get(key);if(same){aliases.set(p.id,same.id);}else{geometry.set(key,p);items.push(p);}}
+  const index=new SpatialIndex(items),parent=new Map(all.map(p=>[p.id,p.id]));
   let comparisons=0;
+  const spend=(n=1)=>{if((comparisons+=n)>1_000_000)throw Error("Model limit: PCB connectivity complexity limit exceeded");};
   const find=(id:string):string=>{
     let root=id;
     while(parent.get(root)!==root)root=parent.get(root)!;
@@ -142,16 +185,13 @@ export function inferCopperConnectivity(doc:PcbDocument):Record<string,string>{
     const x=find(a),y=find(b);
     if(x!==y)parent.set(y,x);
   };
-  const paintOrder=new WeakMap(all.map((p,i)=>[p,i] as const));
-  const conductive=(p:PcbPoint,layer:string)=>{
-    let top:Primitive|undefined;
-    for(const candidate of index.query([p[0],p[1],p[0],p[1]]))if(candidate.layer===layer&&hitPrimitive(candidate,p)&&(!top||paintOrder.get(candidate)!>paintOrder.get(top)!))top=candidate;
-    return !!top&&!top.clear;
-  };
+  for(const [id,same] of aliases)join(id,same);
+  const conductive=(_p:PcbPoint,_layer:string)=>true;
   for(const a of items)for(const b of index.query(a.bounds)){
-    if(b.clear||a.id>=b.id||a.layer!==b.layer||find(a.id)===find(b.id))continue;
-    if(++comparisons>5_000_000)throw Error("PCB connectivity complexity limit exceeded");
+    spend();
+    if(a.id>=b.id||a.layer!==b.layer||find(a.id)===find(b.id))continue;
     if(a.net&&b.net&&a.net!==b.net)continue;
+    spend(a.points.length*b.points.length+(a.holes?.flat().length??0)+(b.holes?.flat().length??0));
     let touching=false;
     for(const p of a.points)if(hitPrimitive(b,p,a.width/2+0.0001)&&conductive(p,a.layer)){
       touching=true;
@@ -162,7 +202,7 @@ export function inferCopperConnectivity(doc:PcbDocument):Record<string,string>{
       break;
     }
     if(!touching)outer:for(let i=1;i<a.points.length;i++)for(let j=1;j<b.points.length;j++){
-      if(++comparisons>5_000_000)throw Error("PCB connectivity complexity limit exceeded");
+      spend();
       const p=crossing(a.points[i-1],a.points[i],b.points[j-1],b.points[j]);
       if(p&&conductive(p,a.layer)){
         touching=true;
@@ -172,10 +212,10 @@ export function inferCopperConnectivity(doc:PcbDocument):Record<string,string>{
     if(touching)join(a.id,b.id);
   }
   for(const drill of doc.drills.filter(d=>d.plated)){
-    const radius=drill.diameter/2,center=drill.at;
-    const contacts=index.query([center[0]-radius,center[1]-radius,center[0]+radius,center[1]+radius]).filter(p=>!p.clear&&Array.from({
+    const radius=drill.diameter/2,center=drill.at,stack=doc.layers.filter(l=>copper.has(l.id)).sort((a,b)=>a.order-b.order),layers=new Set(drill.layers??stack.filter((l,i)=>{const number=Number(l.attributes?.FileFunction?.match(/Copper,L(\d+)/i)?.[1]??i+1);return !drill.span||number>=drill.span[0]&&number<=drill.span[1];}).map(l=>l.id));
+    const contacts=index.query([center[0]-radius,center[1]-radius,center[0]+radius,center[1]+radius]).filter(p=>{spend(p.points.length*16);return layers.has(p.layer)&&Array.from({
       length:16
-    },(_,i):PcbPoint=>[center[0]+radius*1.001*Math.cos(i*Math.PI/8),center[1]+radius*1.001*Math.sin(i*Math.PI/8)]).some(q=>hitPrimitive(p,q)&&conductive(q,p.layer)));
+    },(_,i):PcbPoint=>[center[0]+radius*1.001*Math.cos(i*Math.PI/8),center[1]+radius*1.001*Math.sin(i*Math.PI/8)]).some(q=>hitPrimitive(p,q)&&conductive(q,p.layer));});
     for(let i=1;i<contacts.length;i++)join(contacts[0].id,contacts[i].id);
   }
   const result=Object.fromEntries([...parent.keys()].map(id=>[id,find(id)]));
@@ -183,7 +223,7 @@ export function inferCopperConnectivity(doc:PcbDocument):Record<string,string>{
   return result;
 }
 export function highlightedNet(doc:PcbDocument,id:string,groups:Record<string,string>={}):Set<string>{
-  const all=[...doc.pads,...doc.vias,...doc.layers.flatMap(l=>l.paths)],p=all.find(p=>p.id===id);
+  const all=[...doc.pads,...doc.vias,...doc.layers.flatMap(l=>l.paths)],p=all.find(p=>p.id===id.split("::fragment")[0]);
   if(p?.net)return new Set(doc.nets[p.net]??all.filter(q=>q.net===p.net).map(q=>q.id));
   const group=groups[id];
   return new Set(group?Object.keys(groups).filter(k=>groups[k]===group):[id]);

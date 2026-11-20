@@ -63,12 +63,12 @@ test("PCB Gerber units, trailing zeros, incremental coordinates, polygon/oval/re
   assert.equal(d.layers[0].paths.at(-1)?.polarity,"clear");
   assert.ok(d.layers[0].paths[1].filled);
 });
-test("PCB Gerber multi-contour regions retain holes and single-quadrant arcs",()=>{
+test("PCB Gerber multi-contour regions union independent fills and single-quadrant arcs",()=>{
   const d=parseGerber(header+"G36*X0Y0D02*X100000Y0D01*X100000Y100000D01*X0Y100000D01*X0Y0D01*X40000Y40000D02*X60000Y40000D01*X60000Y60000D01*X40000Y60000D01*X40000Y40000D01*G37*M02*","x.gtl");
   const p=pcbPrimitives(d)[0];
-  assert.equal(d.layers[0].paths[0].holes?.length,1);
+  assert.equal(d.layers[0].paths.length,2);
   assert.equal(hitPrimitive(p,[1,1]),true);
-  assert.equal(hitPrimitive(p,[5,5]),false);
+  assert.equal(hitPrimitive(p,[5,5]),true);
   const arc=parseGerber(header+"X10000Y0D02*G74*G03X0Y10000I10000J0D01*M02*","x.gtl");
   assert.ok(arc.layers[0].paths[0].points.every(p=>p[0]>=-1e-8&&p[1]>=-1e-8));
 });
@@ -80,8 +80,8 @@ test("PCB Gerber aperture macros use bounded arithmetic and retain clear geometr
   assert.equal(shapes.length,5);
   assert.equal(shapes[1].clear,true);
   const d=parseGerber("%FSLAX24Y24*%%MOMM*%%AMRING*1,1,$1,0,0*1,0,$1/2,0,0*%%ADD10RING,2*%D10*X10000Y10000D03*M02*","x.gtl");
-  assert.equal(d.layers[0].paths.length,2);
-  assert.equal(d.layers[0].paths[1].polarity,"clear");
+  assert.ok(d.layers[0].paths.every(p=>p.polarity==="dark"));
+  assert.equal(pcbPrimitives(d).some(p=>hitPrimitive(p,[1,1])),false);
 });
 test("PCB Excellon tools, hits, slots, routing, repeats and unit formats",()=>{
   const d=parseExcellon("M48\nMETRIC,LZ,000.000\nT01C0.8\n%\nT01\nX001000Y002000\nR2X001000Y000000\nX004000Y002000G85X006000Y002000\nG00X008000Y002000\nM15\nG01X009000Y002000\nM16\nM30","board.drl");
@@ -91,7 +91,7 @@ test("PCB Excellon tools, hits, slots, routing, repeats and unit formats",()=>{
   assert.deepEqual(d.drills[4].end,[9,2]);
   assert.equal(d.drills[0].diameter,0.8);
   const inch=parseExcellon("M48\nINCH,TZ,00.0000\nT1C0.04\n%\nT1\nX001Y002\nM30","board-NPTH.TXT");
-  assert.deepEqual(inch.drills[0].at,[2.54,5.08]);
+  assert.deepEqual(inch.drills[0].at,[0.00254,0.00508]);
   assert.equal(inch.drills[0].diameter,1.016);
   assert.equal(inch.drills[0].plated,false);
 });

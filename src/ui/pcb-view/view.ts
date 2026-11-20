@@ -4,6 +4,7 @@ import { t } from "../i18n.ts";
 import { highlightedNet, hitPrimitive, pcbPrimitives, SpatialIndex, type Primitive } from "./geometry.ts";
 import { PCB_SCOPE } from "./translations.ts";
 export class PcbView {
+  private outlineLayers=new Set<string>();
   private paintOrder=new WeakMap<Primitive,number>();
   private pathCache=new WeakMap<Primitive,{
     lod:number;
@@ -50,8 +51,9 @@ export class PcbView {
     doc=pcbForScreen(assertPcb(doc));
     this.root=root;
     this.doc=doc;
+    this.outlineLayers=new Set(doc.layers.filter(l=>l.kind==="outline").map(l=>l.id));
     root.classList.add("pcb-view");
-    root.innerHTML=`<p class="sb-note">${t(PCB_SCOPE)}</p><div class="pcb-controls"><button class="sb-btn" data-fit>${t("Fit board")}</button><button class="sb-btn" data-flip aria-pressed="false">${t("Flip board")}</button><button class="sb-btn" data-measure aria-pressed="false">${t("Measure")}</button><select class="sb-select" data-unit aria-label="${t("Distance unit")}"><option>mm</option><option>mil</option><option>inch</option></select><label><input type="checkbox" data-silk checked> ${t("Silkscreen")}</label><label><input type="checkbox" data-mask> ${t("Mask")}</label><input class="sb-input" data-search placeholder="${t("Search parts")}" aria-label="${t("Search parts")}"></div><p class="sb-note">${t("Pan with drag; pinch or scroll to zoom. Click copper to trace a net.")}</p><div class="pcb-stage"><canvas tabindex="0" role="img" aria-label="${t("PCB canvas")}"></canvas></div><output data-status aria-live="polite">${t("Select copper to highlight a net.")}</output><div data-search-results class="pcb-results"></div><details><summary>${t("Layer stack")} · ${doc.layers.length} · ${doc.thickness} mm</summary><div class="pcb-stack" aria-label="${t("PCB layers")}">${[...doc.layers].sort((a,b)=>a.order-b.order).map(l=>`<label><input type="checkbox" data-layer="${esc(l.id)}"${l.kind==="mask"||l.kind==="paste"?"":" checked"}> <span>${esc(l.name)} · ${t(l.kind)}${l.side?` · ${t(l.side)}`:""}</span><input type="color" aria-label="${t("Colour")} ${esc(l.name)}" data-color="${esc(l.id)}" value="${l.color}"><input type="range" aria-label="${t("Opacity")} ${esc(l.name)}" data-opacity="${esc(l.id)}" min="0" max="1" step="0.05" value="0.8"></label>`).join("")}</div></details><details><summary>${t("BOM")} · ${doc.parts.length}</summary><div class="pcb-table"><table class="sb-table"><thead><tr>${["Ref.","Value","Footprint","Side","Quantity"].map(s=>`<th>${t(s)}</th>`).join("")}</tr></thead><tbody>${groupBom(doc).map(r=>`<tr><td>${esc(r.refs.join(", "))}</td><td>${esc(r.value)}</td><td>${esc(r.footprint)}</td><td>${t(r.side)}</td><td>${r.quantity}</td></tr>`).join("")}</tbody></table></div></details><p class="sb-note">${t("Geometric connectivity is inferred from visible copper geometry, without zone fill computation.")}</p>`;
+    root.innerHTML=`<p class="sb-note">${t(PCB_SCOPE)}</p><div class="pcb-controls"><button class="sb-btn" data-fit>${t("Fit board")}</button><button class="sb-btn" data-flip aria-pressed="false">${t("Flip board")}</button><button class="sb-btn" data-measure aria-pressed="false">${t("Measure")}</button><select class="sb-select" data-unit aria-label="${t("Distance unit")}"><option>mm</option><option>mil</option><option>inch</option></select><label><input type="checkbox" data-silk checked> ${t("Silkscreen")}</label><label><input type="checkbox" data-mask> ${t("Mask")}</label><input class="sb-input" data-search placeholder="${t("Search parts")}" aria-label="${t("Search parts")}"></div><p class="sb-note">${t("Pan with drag; pinch or scroll to zoom. Click copper to trace a net.")}</p><div class="pcb-stage"><canvas tabindex="0" role="img" aria-label="${t("PCB canvas")}"></canvas></div><output data-status aria-live="polite">${t("Select copper to highlight a net.")}</output><div data-search-results class="pcb-results"></div><details><summary>${t("Layer stack")} · ${doc.layers.length} · ${doc.thickness} mm</summary><div class="pcb-stack" aria-label="${t("PCB layers")}">${[...doc.layers].sort((a,b)=>a.order-b.order).map(l=>`<label><input type="checkbox" data-layer="${esc(l.id)}"${l.kind==="mask"||l.kind==="paste"?"":" checked"}> <span>${esc(l.name)} · ${esc(t(l.kind))}${l.side?` · ${esc(t(l.side))}`:""}</span><input type="color" aria-label="${t("Colour")} ${esc(l.name)}" data-color="${esc(l.id)}" value="${l.color}"><input type="range" aria-label="${t("Opacity")} ${esc(l.name)}" data-opacity="${esc(l.id)}" min="0" max="1" step="0.05" value="0.8"></label>`).join("")}</div></details><details><summary>${t("BOM")} · ${doc.parts.length}</summary><div class="pcb-table"><table class="sb-table"><thead><tr>${["Ref.","Value","Footprint","Side","Quantity"].map(s=>`<th>${t(s)}</th>`).join("")}</tr></thead><tbody>${groupBom(doc).map(r=>`<tr><td>${esc(r.refs.join(", "))}</td><td>${esc(r.value)}</td><td>${esc(r.footprint)}</td><td>${esc(t(r.side))}</td><td>${r.quantity}</td></tr>`).join("")}</tbody></table></div></details><p class="sb-note">${t("Geometric connectivity is inferred from visible copper geometry, without zone fill computation.")}</p>`;
     this.canvas=$(root,"canvas");
     this.ctx=this.canvas.getContext("2d")!;
     this.metadataPads=new Set(doc.pads.filter(p=>p.sourcePath).map(p=>p.id));
@@ -155,18 +157,18 @@ export class PcbView {
           this.status(t("Select copper to highlight a net."));
           this.draw();
         }
-        else this.status(t("Copper connectivity could not be computed."));
+        else this.status(t(event.data.error??"Model limit: Copper connectivity could not be computed."));
         this.worker?.terminate();
         this.worker=undefined;
       };
       this.worker.onerror=()=>{
-        this.status(t("Copper connectivity could not be computed."));
+        this.status(t("Model limit: Copper connectivity could not be computed."));
         this.worker?.terminate();
         this.worker=undefined;
       };
       this.worker.postMessage(doc);
     } catch {
-      if(!this.disposed)this.status(t("Copper connectivity could not be computed."));
+      if(!this.disposed)this.status(t("Model limit: Copper connectivity could not be computed."));
     }
   }
   private status(message:string){
@@ -279,7 +281,13 @@ export class PcbView {
       this.draw();
       return;
     }
-    const r=5/this.scale,candidates=this.index.query([point[0]-r,point[1]-r,point[0]+r,point[1]+r]),hit=candidates.filter(p=>this.visible.get(p.layer)&&!p.clear&&this.doc.layers.find(l=>l.id===p.layer)?.kind==="copper"&&hitPrimitive(p,point,r)&&!candidates.some(c=>c.layer===p.layer&&c.clear&&this.paintOrder.get(c)!>this.paintOrder.get(p)!&&hitPrimitive(c,point))).sort((a,b)=>(a.bounds[2]-a.bounds[0])*(a.bounds[3]-a.bounds[1])-(b.bounds[2]-b.bounds[0])*(b.bounds[3]-b.bounds[1]))[0];
+    const r=5/this.scale,candidates=this.index.query([point[0]-r,point[1]-r,point[0]+r,point[1]+r]),copper=new Set(this.doc.layers.filter(l=>l.kind==="copper").map(l=>l.id)),cleared=new Map<string,number>();
+    for(const p of candidates)if(p.clear&&hitPrimitive(p,point))cleared.set(p.layer,Math.max(cleared.get(p.layer)??-1,this.paintOrder.get(p)!));
+    let hit:Primitive|undefined,area=Infinity;
+    for(const p of candidates)if(this.visible.get(p.layer)&&copper.has(p.layer)&&!p.clear&&this.paintOrder.get(p)!>(cleared.get(p.layer)??-1)&&hitPrimitive(p,point,r)){
+      const size=(p.bounds[2]-p.bounds[0])*(p.bounds[3]-p.bounds[1]);
+      if(size<area){hit=p;area=size;}
+    }
     this.selected=hit?.id;
     this.highlighted=hit?highlightedNet(this.doc,hit.id,this.groups):new Set();
     this.status(hit?.net??t(hit?"Connected copper":"Select copper to highlight a net."));
@@ -314,6 +322,7 @@ export class PcbView {
     const a=this.world(0,0),b=this.world(w,h),visible=this.index.query([Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])]).sort((a,b)=>this.paintOrder.get(a)!-this.paintOrder.get(b)!);
     const transform=(c:CanvasRenderingContext2D)=>c.setTransform(this.scale*ratio*(this.flip?-1:1),0,0,this.scale*ratio,(w/2-this.cx*this.scale*(this.flip?-1:1))*ratio,(h/2-this.cy*this.scale)*ratio);
     const paint=(c:CanvasRenderingContext2D,p:Primitive)=>{
+      if(p.nonImaging&&!this.outlineLayers.has(p.layer))return;
       const projected=Math.max(p.bounds[2]-p.bounds[0],p.bounds[3]-p.bounds[1])*this.scale;
       if(projected<0.25)return;
       if(p.filled&&projected<3){
@@ -396,13 +405,13 @@ export class PcbView {
     }
     for(const layer of this.doc.layers.filter(l=>this.visible.get(l.id))){
       const paths=visible.filter(p=>p.layer===layer.id&&!this.metadataPads.has(p.id));
-      if(!paths.some(p=>this.highlighted.has(p.id)))continue;
+      if(!paths.some(p=>(this.highlighted.has(p.id)||this.highlighted.has(p.sourceId??p.id))))continue;
       lc.setTransform(1,0,0,1,0,0);
       lc.clearRect(0,0,pw,ph);
       transform(lc);
       lc.strokeStyle=lc.fillStyle="#ffe56b";
       for(const p of paths){
-        if(!p.clear&&!this.highlighted.has(p.id))continue;
+        if(!p.clear&&!(this.highlighted.has(p.id)||this.highlighted.has(p.sourceId??p.id)))continue;
         lc.globalCompositeOperation=p.clear?"destination-out":"source-over";
         paint(lc,p);
       }

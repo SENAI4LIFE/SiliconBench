@@ -2,7 +2,7 @@ import type { PartDef, PinType } from "../../circuit/catalog.ts";
 import { CUSTOM_ERROR, readCustomParts } from "../../circuit/parts/custom.ts";
 import { esc } from "../dom.ts";
 import { t } from "../i18n.ts";
-import { fromMM, generatePart, parsePinTable, SMD_SIZES, toMM, type Generator, type Unit } from "./generators.ts";
+import { dimensionBounds, fromMM, generatePart, parsePinTable, SMD_SIZES, toMM, type Generator, type Unit } from "./generators.ts";
 import "./translations.ts";
 
 const generators: Generator[] = ["DIP", "SOIC", "QFP", "QFN", "Header", "Connector", "Through-hole passive", "SMD passive"];
@@ -10,7 +10,7 @@ const pinTypes: PinType[] = ["input", "output", "bidirectional", "power", "groun
 
 export function designPart(parent: HTMLElement, type: string, save: (part: PartDef) => void) {
   const dialog = document.createElement("dialog"); dialog.className = "cv-designer";
-  const field = (key: string, name: string, value: string | number, numeric = false) => `<label>${esc(t(name))}<input class="sb-input" data-d="${key}" ${numeric ? 'type="number" min="0.001" max="500" step="any"' : 'maxlength="80"'} value="${esc(String(value))}"></label>`;
+  const field = (key: string, name: string, value: string | number, numeric = false) => `<label>${esc(t(name))}<input class="sb-input" data-d="${key}" ${numeric ? `type="number" min="${key==="count"?1:key==="toe"||key==="heel"?0:.001}" max="${key==="count"?128:500}" step="${key==="count"?1:"any"}"` : 'maxlength="80"'} value="${esc(String(value))}"></label>`;
   const select = (key: string, name: string, options: string[]) => `<label>${esc(t(name))}<select class="sb-select" data-d="${key}">${options.map(o => `<option value="${esc(o)}">${esc(t(o))}</option>`).join("")}</select></label>`;
   dialog.innerHTML = `<style>
     .cv-designer{width:min(1050px,94vw);max-height:92vh;overflow:auto;background:var(--sb-bg,#101820);color:var(--sb-text,#eee);border:1px solid #677387;border-radius:12px;padding:22px}.cv-designer::backdrop{background:#0009}
@@ -18,7 +18,7 @@ export function designPart(parent: HTMLElement, type: string, save: (part: PartD
     </style><form><h2>${t("Design part")}</h2><div class="cv-design-fields">
     ${field("name", "Part name", t("Custom part"))}${select("unit", "Units", ["mm", "mil", "inch"])}${select("generator", "Generator", generators)}
     ${field("count", "Pin count / pins per side (QFP/QFN)", 8, true)}${select("rows", "Rows", ["1", "2"])}${select("dipSpacing", "DIP row spacing", ["300 mil", "600 mil"])}
-    ${field("pitch", "Pitch", 2.54, true)}${field("spacing", "Row / lead spacing", 7.62, true)}${select("smd", "SMD size", Object.keys(SMD_SIZES))}
+    ${field("pitch", "Pitch", 2.54, true)}${field("spacing", "Row / lead-centre span X", 7.62, true)}${field("spacingY", "Opposing lead-centre span Y", 7.62, true)}${field("toe", "Toe allowance", 0, true)}${field("heel", "Heel allowance", 0, true)}${select("smd", "SMD size", Object.keys(SMD_SIZES))}
     ${field("width", "Body width", 10, true)}${field("height", "Body height", 7.62, true)}${field("padWidth", "Pad width", 1.5, true)}${field("padHeight", "Pad height", 1.5, true)}
     <label>${t("Colour")}<input data-d="color" type="color" value="#28566b"></label>${field("label", "Label", "")}</div>
     <svg class="cv-design-preview" data-preview role="img" aria-label="${t("Part preview with dimensions")}"></svg>
@@ -31,22 +31,25 @@ export function designPart(parent: HTMLElement, type: string, save: (part: PartD
   parent.append(dialog);
   const input = (key: string) => dialog.querySelector<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(`[data-d="${key}"]`)!;
   const value = (key: string) => input(key).value;
-  let unit: Unit = "mm", candidate: PartDef, valid: PartDef | undefined;
+  let unit: Unit = "mm", candidate: PartDef | undefined, valid: PartDef | undefined;
   const length = (key: string) => toMM(Number(value(key)), unit);
   const setLength = (key: string, mm: number) => input(key).value = String(Number(fromMM(mm, unit).toPrecision(14)));
   const error = (message = "") => { dialog.querySelector<HTMLElement>("[data-error]")!.textContent = message ? t(message) : ""; (dialog.querySelector("[data-save]") as HTMLButtonElement).disabled = !!message; };
   function pinEditor() {
-    dialog.querySelector("[data-pins]")!.innerHTML = `<table><thead><tr>${["Pin", "Number", "Name", "Pin type"].map(n => `<th>${t(n)}</th>`).join("")}</tr></thead><tbody>${candidate.pins.map((p, i) => `<tr><td>${esc(p.id)}</td><td><input class="sb-input" data-number="${i}" maxlength="16" value="${esc(p.number!)}"></td><td><input class="sb-input" data-name="${i}" maxlength="40" value="${esc(p.label!)}"></td><td><select class="sb-select" data-kind="${i}">${pinTypes.map(kind => `<option value="${kind}"${p.kind === kind ? " selected" : ""}>${t(kind)}</option>`).join("")}</select></td></tr>`).join("")}</tbody></table>`;
-    dialog.querySelectorAll<HTMLInputElement | HTMLSelectElement>("[data-number],[data-name],[data-kind]").forEach(el => el.oninput = () => { const index = Number(el.dataset.number ?? el.dataset.name ?? el.dataset.kind); if (el.dataset.number !== undefined) candidate.pins[index].number = el.value; if (el.dataset.name !== undefined) candidate.pins[index].label = el.value; if (el.dataset.kind !== undefined) candidate.pins[index].kind = el.value as PinType; validate(); });
+    if(!candidate)return;
+    const part=candidate;
+    dialog.querySelector("[data-pins]")!.innerHTML = `<table><thead><tr>${["Pin", "Number", "Name", "Pin type"].map(n => `<th>${t(n)}</th>`).join("")}</tr></thead><tbody>${part.pins.map((p, i) => `<tr><td>${esc(p.id)}</td><td><input class="sb-input" data-number="${i}" maxlength="16" value="${esc(p.number!)}"></td><td><input class="sb-input" data-name="${i}" maxlength="40" value="${esc(p.label!)}"></td><td><select class="sb-select" data-kind="${i}">${pinTypes.map(kind => `<option value="${kind}"${p.kind === kind ? " selected" : ""}>${t(kind)}</option>`).join("")}</select></td></tr>`).join("")}</tbody></table>`;
+    dialog.querySelectorAll<HTMLInputElement | HTMLSelectElement>("[data-number],[data-name],[data-kind]").forEach(el => el.oninput = () => { const index = Number(el.dataset.number ?? el.dataset.name ?? el.dataset.kind); if (el.dataset.number !== undefined) part.pins[index].number = el.value; if (el.dataset.name !== undefined) part.pins[index].label = el.value; if (el.dataset.kind !== undefined) part.pins[index].kind = el.value as PinType; validate(); });
   }
   function preview(part: PartDef) {
-    const ph = part.physical!, [ox, oy] = ph.origin ?? [0, 0], maxX = Math.max(ox + ph.body[0], ...ph.pins.map(p => p.x + ph.pad[0] / 2)), maxY = Math.max(oy + ph.body[1], ...ph.pins.map(p => p.y + ph.pad[1] / 2));
+    const ph = part.physical!, [ox, oy] = ph.origin ?? [0, 0], maxX = Math.max(ox + ph.body[0], ...ph.pins.map(p => p.x + (p.pad??ph.pad)[0] / 2)), maxY = Math.max(oy + ph.body[1], ...ph.pins.map(p => p.y + (p.pad??ph.pad)[1] / 2));
     const margin = Math.max(3, Math.max(maxX, maxY) * .16), grid = toMM(unit === "mil" ? 100 : unit === "inch" ? .1 : 1, unit), font = Math.max(.5, Math.max(maxX, maxY) / 32);
     const svg = dialog.querySelector<SVGSVGElement>("[data-preview]")!; svg.setAttribute("viewBox", `${-margin} ${-margin} ${maxX + margin * 2} ${maxY + margin * 2}`);
     const dim = (n: number) => `${Number(fromMM(n, unit).toPrecision(7))} ${t(unit)}`;
-    svg.innerHTML = `<defs><pattern id="designer-grid" width="${grid}" height="${grid}" patternUnits="userSpaceOnUse"><path d="M${grid} 0H0V${grid}" fill="none" stroke="#566576" stroke-width=".04"/></pattern></defs><rect x="${-margin}" y="${-margin}" width="${maxX + margin * 2}" height="${maxY + margin * 2}" fill="url(#designer-grid)"/><rect x="${ox}" y="${oy}" width="${ph.body[0]}" height="${ph.body[1]}" fill="${ph.color ?? "#28566b"}" opacity=".8" stroke="#abc" stroke-width=".1"/>${ph.pins.map(p => `<rect x="${p.x - ph.pad[0] / 2}" y="${p.y - ph.pad[1] / 2}" width="${ph.pad[0]}" height="${ph.pad[1]}" fill="#dfb566" stroke="#fff" stroke-width=".08"/><text x="${p.x}" y="${p.y - ph.pad[1] / 2 - .2}" text-anchor="middle" fill="white" font-size="${font}">${esc(part.pins.find(q => q.id === p.id)?.number ?? p.id)}</text>`).join("")}<g fill="#eef" font-size="${font}" text-anchor="middle"><text x="${ox + ph.body[0] / 2}" y="${-margin * .55}">${esc(dim(ph.body[0]))}</text><text x="${maxX / 2}" y="${maxY + margin * .7}">${esc(`${t("Grid")}: ${dim(grid)} · ${t("Pitch")}: ${dim(length("pitch"))} · ${t("Pad width")}: ${dim(ph.pad[0])} × ${dim(ph.pad[1])}`)}</text><text transform="translate(${-margin * .55} ${oy + ph.body[1] / 2}) rotate(-90)">${esc(dim(ph.body[1]))}</text><text x="${ox + ph.body[0] / 2}" y="${oy + ph.body[1] / 2}">${esc(ph.label || part.name)}</text></g>`;
+    svg.innerHTML = `<defs><pattern id="designer-grid" width="${grid}" height="${grid}" patternUnits="userSpaceOnUse"><path d="M${grid} 0H0V${grid}" fill="none" stroke="#566576" stroke-width=".04"/></pattern></defs><rect x="${-margin}" y="${-margin}" width="${maxX + margin * 2}" height="${maxY + margin * 2}" fill="url(#designer-grid)"/><rect x="${ox}" y="${oy}" width="${ph.body[0]}" height="${ph.body[1]}" fill="${ph.color ?? "#28566b"}" opacity=".8" stroke="#abc" stroke-width=".1"/>${ph.pins.map(p => `<rect x="${p.x - (p.pad??ph.pad)[0] / 2}" y="${p.y - (p.pad??ph.pad)[1] / 2}" width="${(p.pad??ph.pad)[0]}" height="${(p.pad??ph.pad)[1]}" fill="#dfb566" stroke="#fff" stroke-width=".08"/><text x="${p.x}" y="${p.y - (p.pad??ph.pad)[1] / 2 - .2}" text-anchor="middle" fill="white" font-size="${font}">${esc(part.pins.find(q => q.id === p.id)?.number ?? p.id)}</text>`).join("")}<g fill="#eef" font-size="${font}" text-anchor="middle"><text x="${ox + ph.body[0] / 2}" y="${-margin * .55}">${esc(dim(ph.body[0]))}</text><text x="${maxX / 2}" y="${maxY + margin * .7}">${esc(`${t("Grid")}: ${dim(grid)} · ${t("Pitch")}: ${dim(length("pitch"))} · ${t("Pad width")}: ${dim(ph.pad[0])} × ${dim(ph.pad[1])}`)}</text><text transform="translate(${-margin * .55} ${oy + ph.body[1] / 2}) rotate(-90)">${esc(dim(ph.body[1]))}</text><text x="${ox + ph.body[0] / 2}" y="${oy + ph.body[1] / 2}">${esc(ph.label || part.name)}</text></g>`;
   }
   function validate() {
+    if(!candidate){valid=undefined;error("Invalid generator parameters");return;}
     try {
       candidate.name = value("name"); candidate.physical!.color = value("color"); candidate.physical!.label = value("label");
       const truth = value("truth").trim();
@@ -56,34 +59,35 @@ export function designPart(parent: HTMLElement, type: string, save: (part: PartD
     } catch { valid = undefined; error(CUSTOM_ERROR); }
   }
   function regenerate() {
+    const previous=candidate;candidate=undefined;valid=undefined;
     try {
       const generator = value("generator") as Generator, count = Number(value("count"));
-      const generated = generatePart({ type, name: value("name"), generator, pins: ["QFP", "QFN"].includes(generator) ? count * 4 : count, rows: Number(value("rows")) as 1 | 2, pitch: length("pitch"), spacing: generator === "DIP" ? value("dipSpacing") === "300 mil" ? 7.62 : 15.24 : length("spacing"), body: [length("width"), length("height")], pad: [length("padWidth"), length("padHeight")] });
-      for (const p of generated.pins) { const old = candidate?.pins.find(q => q.id === p.id); if (old) { p.label = old.label; p.number = old.number; p.kind = old.kind; } }
+      const generated = generatePart({ type, name: value("name"), generator, pins: ["QFP", "QFN"].includes(generator) ? count * 4 : count, rows: Number(value("rows")) as 1 | 2, pitch: length("pitch"), spacing: generator === "DIP" ? value("dipSpacing") === "300 mil" ? 7.62 : 15.24 : length("spacing"), spacingY:length("spacingY"),toe:length("toe"),heel:length("heel"),body: [length("width"), length("height")], pad: [length("padWidth"), length("padHeight")] });
+      for (const p of generated.pins) { const old = previous?.pins.find(q => q.id === p.id); if (old) { p.label = old.label; p.number = old.number; p.kind = old.kind; } }
       candidate = generated; pinEditor(); validate();
-    } catch { valid = undefined; error("Invalid generator parameters"); }
+    } catch(e) { candidate=undefined;valid=undefined;dialog.querySelector("[data-pins]")!.innerHTML="";error((e as Error).message==="Copper pads overlap"?"Copper pads overlap":"Invalid generator parameters"); }
   }
   input("unit").onchange = () => {
-    const keys = ["pitch", "spacing", "width", "height", "padWidth", "padHeight"], mm = keys.map(length);
-    unit = value("unit") as Unit; keys.forEach((key, i) => setLength(key, mm[i])); validate();
+    const keys = ["pitch", "spacing", "spacingY", "toe", "heel", "width", "height", "padWidth", "padHeight"], mm = keys.map(length);
+    unit = value("unit") as Unit; keys.forEach((key, i) => {setLength(key,mm[i]);const el=input(key) as HTMLInputElement,[lo,hi]=dimensionBounds(unit);el.min=String(key==="toe"||key==="heel"?0:lo);el.max=String(hi);}); regenerate();
   };
   input("generator").onchange = () => {
     const generator = value("generator"), smd = generator === "SMD passive";
     if (generator === "SOIC") { setLength("width", Number(value("count")) / 2 * 1.27 + .5); setLength("height", 3.9); setLength("pitch", 1.27); setLength("spacing", 6); setLength("padWidth", .6); setLength("padHeight", 1.5); }
-    else if (["QFP", "QFN"].includes(generator)) { setLength("pitch", .5); setLength("padWidth", .3); setLength("padHeight", .8); }
+    else if (["QFP", "QFN"].includes(generator)) { setLength("pitch", .5); setLength("padWidth", .3); setLength("padHeight", .8);setLength("spacing",length("width")+1);setLength("spacingY",length("height")+1); }
     else if (["DIP", "Header", "Connector"].includes(generator)) { setLength("width", generator === "DIP" ? Number(value("count")) / 2 * 2.54 : Number(value("count")) / Number(value("rows")) * 2.54); setLength("height", generator === "DIP" ? 6.35 : Number(value("rows")) * 2.54); setLength("pitch", 2.54); setLength("padWidth", 1.5); setLength("padHeight", 1.5); }
     if (smd) applySmd(); else regenerate();
   };
   function applySmd() { const [w, h] = SMD_SIZES[value("smd")]; setLength("width", w); setLength("height", h); setLength("spacing", w); setLength("padWidth", w * .4); setLength("padHeight", h); regenerate(); }
   input("smd").onchange = applySmd;
-  for (const key of ["count", "rows", "dipSpacing", "pitch", "spacing", "width", "height", "padWidth", "padHeight"]) input(key).oninput = regenerate;
+  for (const key of ["count", "rows", "dipSpacing", "pitch", "spacing", "spacingY", "toe", "heel", "width", "height", "padWidth", "padHeight"]) input(key).oninput = regenerate;
   for (const key of ["name", "color", "label", "truth"]) input(key).oninput = validate;
   dialog.querySelector<HTMLButtonElement>("[data-paste]")!.onclick = () => {
-    try { const table = parsePinTable(value("csv")); if (table.length !== candidate.pins.length) throw new Error(); table.forEach((row, i) => { Object.assign(candidate.pins[i], { number: row.number, label: row.name, kind: row.kind }); }); pinEditor(); validate(); } catch { error("Invalid pin table"); }
+    try { const table = parsePinTable(value("csv")); if (!candidate || table.length !== candidate.pins.length) throw new Error(); table.forEach((row, i) => { Object.assign(candidate!.pins[i], { number: row.number, label: row.name, kind: row.kind }); }); pinEditor(); validate(); } catch { error("Invalid pin table"); }
   };
   const close = () => { dialog.close(); dialog.remove(); };
   dialog.querySelector<HTMLButtonElement>("[data-cancel]")!.onclick = close;
   dialog.addEventListener("cancel", () => dialog.remove());
-  dialog.querySelector("form")!.onsubmit = e => { e.preventDefault(); validate(); if (valid) { try { save(valid); close(); } catch { error(CUSTOM_ERROR); } } };
+  dialog.querySelector("form")!.onsubmit = e => { e.preventDefault(); regenerate(); if (valid) { try { save(valid); close(); } catch { error(CUSTOM_ERROR); } } };
   dialog.addEventListener("keydown", e => e.stopPropagation()); regenerate(); dialog.showModal(); input("name").focus();
 }

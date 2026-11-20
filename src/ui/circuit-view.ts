@@ -103,7 +103,7 @@ type Tool = "select" | "wire" | "solder" | "delete" | "probe";
 const BAND = ["#000", "#7a3f12", "#d42020", "#f07c00", "#f5d000", "#1f9d3a", "#1d4fd8", "#7c3aed", "#808080", "#fff"];
 
 function damageLabel(key: string, damage: Damage): string {
-  const causes = { led: "LED absolute maximum (WP7113ID)", resistor: "resistor rating (CFR-25)", pin: "I/O absolute maximum (ATmega328P §28.1)", mcu: "VCC/GND absolute maximum (ATmega328P §28.1)", polyfuse: "USB fuse hold current (UNO F1; heuristic trip)", reverse: "reverse voltage (heuristic)", pad: "above 400 °C (pad-lift heuristic)" };
+  const causes = { device:"device rating (see part datasheet)", led: "LED absolute maximum (WP7113ID)", resistor: "resistor rating (CFR-25)", pin: "I/O absolute maximum (ATmega328P §28.1)", mcu: "VCC/GND absolute maximum (ATmega328P §28.1)", polyfuse: "USB fuse hold current (UNO F1; heuristic trip)", reverse: "reverse voltage (heuristic)", pad: "above 400 °C (pad-lift heuristic)" };
   return t("{part}: {value} {unit} > {limit} {unit} {cause}", { part: key, value: Number(damage.measured.toPrecision(4)), limit: damage.limit, unit: damage.unit, cause: t(causes[damage.cause]) });
 }
 
@@ -257,7 +257,7 @@ export function drawPart(def: PartDef, inst: PartInst): string {
     let drawing = body("cv-ic") + label((def.w - 1) / 2, .65, def.physical?.label || def.name, Math.min(.55, def.w / Math.max(1, def.name.length * .6)), "cv-silk");
     if (def.physical) {
       const ph = def.physical, [ox, oy] = ph.origin ?? [0, 0];
-      drawing = `<rect x="${ox / 2.54}" y="${oy / 2.54}" width="${ph.body[0] / 2.54}" height="${ph.body[1] / 2.54}" fill="${esc(ph.color ?? "#28566b")}" stroke="#aebdca" stroke-width=".08"/>` + label((ox + ph.body[0] / 2) / 2.54, (oy + ph.body[1] / 2) / 2.54, ph.label || def.name, .5, "cv-silk") + def.pins.map(pin => `<rect x="${pin.x - ph.pad[0] / 5.08}" y="${pin.y - ph.pad[1] / 5.08}" width="${ph.pad[0] / 2.54}" height="${ph.pad[1] / 2.54}" fill="#dcb56b"/>`).join("");
+      drawing = `<rect x="${ox / 2.54}" y="${oy / 2.54}" width="${ph.body[0] / 2.54}" height="${ph.body[1] / 2.54}" fill="${esc(ph.color ?? "#28566b")}" stroke="#aebdca" stroke-width=".08"/>` + label((ox + ph.body[0] / 2) / 2.54, (oy + ph.body[1] / 2) / 2.54, ph.label || def.name, .5, "cv-silk") + def.pins.map(pin => { const pad=ph.pins.find(p=>p.id===pin.id)?.pad??ph.pad;return `<rect x="${pin.x-pad[0]/5.08}" y="${pin.y-pad[1]/5.08}" width="${pad[0]/2.54}" height="${pad[1]/2.54}" fill="#dcb56b"/>`; }).join("");
     }
     if (def.role === "logic") drawing += `<circle cx=".25" cy="${def.h - 1.5}" r=".14" fill="#eee"/>`;
     drawing += def.pins.map(pin => label(pin.x, pin.y + .5, `${pin.number ?? pin.id} ${pin.label ?? ""}`, .3, "cv-silk")).join("");
@@ -535,8 +535,7 @@ export class CircuitView {
       b.addEventListener("dragstart", e => e.dataTransfer?.setData("text/x-siliconbench-part", b.dataset.place!));
     });
     library.querySelector<HTMLButtonElement>("[data-design]")!.onclick = () => {
-      let index = 1; while (this.doc.customParts?.some(p => p.type === `custom-part-${index}`)) index++;
-      designPart(this.root, `custom-part-${index}`, part => { const parts = readCustomParts([...(this.doc.customParts ?? []), part]); this.snapshot(); this.doc.customParts = parts; this.changed(); this.refreshLibrary(); });
+      designPart(this.root, `custom-${crypto.randomUUID()}`, part => { const parts = readCustomParts([...(this.doc.customParts ?? []), part]); this.snapshot(); this.doc.customParts = parts; this.changed(); this.refreshLibrary(); });
     };
     library.querySelector<HTMLButtonElement>("[data-library-export]")!.onclick = () => {
       const url = URL.createObjectURL(new Blob([exportPartLibrary(this.doc.customParts ?? [])], { type: "application/json" })); const a = document.createElement("a"); a.href = url; a.download = "parts.json"; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -935,6 +934,7 @@ export class CircuitView {
   private status(st: CircuitState) {
     if (this.mounted === false) return;
     const msgs: string[] = this.runtimeError ? [this.runtimeError] : [];
+    for(const message of new Set(st.warnings.filter(w=>w.startsWith("Model limit:"))))msgs.push(t(message));
     const failures = Object.entries(this.doc.damage ?? {});
     if (failures.length) msgs.push(`${t("Failures")}: ${failures.map(([key, d]) => damageLabel(key, d)).join("; ")}`);
     const dcWarnings = { floating: "DC: floating network; voltage and current are not modelled.", singular: "DC: singular matrix; affected network is not modelled.", "non-convergence": "DC: diode iteration did not converge; affected network is not modelled.", budget: "DC: network exceeds the heuristic solver budget; not modelled.", resistance: "DC: invalid resistance value; branch is not modelled." };

@@ -1,4 +1,4 @@
-import { solveDC, type DCResult } from "./dc.ts";
+import { DC_MODEL, solveDC, type DCResult } from "./dc.ts";
 import { splitKey, type CircuitDoc, type Damage } from "./model.ts";
 import type { Nets } from "./nets.ts";
 import type { SimInput } from "./sim.ts";
@@ -33,6 +33,29 @@ export function stresses(doc: CircuitDoc, nets: Nets, dc: DCResult): Stress[] {
       const currents = Object.entries(dc.branchCurrents).filter(([k]) => k === p.id || k.startsWith(`${p.id}.`)).map(([, v]) => Math.abs(v ?? 0));
       add(p.id, "open", "led", currents.length ? Math.max(...currents) * 1000 : null, RATINGS.ledAbsolute * 1000, "mA");
     }
+    if(d?.diodes)for(const branch of d.diodes){
+      const i=dc.branchCurrents[`${p.id}.${branch.key}`],a=dc.nodeVoltages[nets.net(`${p.id}:${branch.a}`)],k=dc.nodeVoltages[nets.net(`${p.id}:${branch.k}`)];
+      if(branch.maxAmps)add(p.id,"open","device",i==null?null:Math.abs(i)*1000,branch.maxAmps*1000,"mA");
+      if(branch.maxWatts)add(p.id,"open","device",i==null||a==null||k==null?null:Math.abs(i*(a-k)),branch.maxWatts,"W");
+    }
+    if(d?.resistors){
+      for(const [i,[a,b]] of d.resistors.entries()){
+        const current=dc.branchCurrents[`${p.id}.R${i+1}`],va=dc.nodeVoltages[nets.net(`${p.id}:${a}`)],vb=dc.nodeVoltages[nets.net(`${p.id}:${b}`)];
+        if(d.ratings?.resistorWatts)add(p.id,"open","device",current==null||va==null||vb==null?null:Math.abs(current*(va-vb)),d.ratings.resistorWatts,"W");
+      }
+      if(d.ratings?.packageWatts)add(p.id,"open","device",op?.power,d.ratings.packageWatts,"W");
+    }
+    if(d?.logic){
+      let source=0,sink=0,watts=0;
+      for(const pin of d.pins){
+        if(d.supply?.includes(pin.id))continue;
+        const key=`${p.id}:${pin.id}`,i=dc.branchCurrents[key];if(i==null)continue;
+        if(d.ratings?.outputAmps)add(key,"pin","device",Math.abs(i)*1000,d.ratings.outputAmps*1000,"mA");
+        if(i<0)source-=i;else sink+=i;watts+=i*i*DC_MODEL.avrOhms;
+      }
+      if(d.ratings?.packageAmps)add(p.id,"open","device",Math.max(source,sink)*1000,d.ratings.packageAmps*1000,"mA");
+      if(d.ratings?.packageWatts)add(p.id,"open","device",watts,d.ratings.packageWatts,"W");
+    }
     if (d?.role === "resistor") add(p.id, "open", "resistor", op?.power, RATINGS.resistorWatts, "W");
     if (d?.role === "capacitor") add(p.id, "vented", "reverse", op?.voltage == null ? null : Math.max(0, -op.voltage), RATINGS.capacitorReverse, "V");
     if (d?.role === "avr") {
@@ -60,7 +83,9 @@ export function stresses(doc: CircuitDoc, nets: Nets, dc: DCResult): Stress[] {
       add(`${p.id}:polyfuse`, "polyfuse", "polyfuse", known ? supply * 1000 : null, RATINGS.fuseAmps * 1000, "mA");
     }
   }
-  return out;
+  const worst=new Map<string,Stress>();
+  for(const stress of out)if(!worst.has(stress.key)||stress.ratio>worst.get(stress.key)!.ratio)worst.set(stress.key,stress);
+  return [...worst.values()];
 }
 
 /** Continuous exposure uses observed circuit time in seconds. No thermal physics is implied. */

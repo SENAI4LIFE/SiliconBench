@@ -76,24 +76,38 @@ export function xml(text: string): XmlNode {
     tag: '', a: {}, children: []
   }, stack = [root];
   let end = 0;
-  for (const m of text.matchAll(/<([^>]+)>/g)) {
-    if(m.index > end) stack.at(-1)!.text = (stack.at(-1)!.text ?? "") + decode(text.slice(end,m.index));
-    end = m.index + m[0].length;
-    const t = m[1];
+  while(end<text.length){
+    const start=text.indexOf("<",end);
+    if(start<0){if(text.slice(end).trim()&&stack.length===1)throw Error('Malformed Eagle XML');break;}
+    if(start>end)stack.at(-1)!.text=(stack.at(-1)!.text??"")+decode(text.slice(end,start));
+    if(text.startsWith("<!--",start)){const close=text.indexOf("-->",start+4);if(close<0)throw Error('Malformed Eagle XML');end=close+3;continue;}
+    let close=start+1,quote="";
+    for(;close<text.length;close++){const ch=text[close];if(quote){if(ch===quote)quote="";}else if(ch==='"'||ch==="'")quote=ch;else if(ch===">")break;else if(ch==="<")throw Error('Malformed Eagle XML');}
+    if(close===text.length)throw Error('Malformed Eagle XML');
+    const t=text.slice(start+1,close).trim();end=close+1;
     if (/^[!?]/.test(t)) continue;
     if (++count > PCB_LIMITS.primitives * 4 || stack.length > PCB_LIMITS.depth) throw Error('PCB XML count limit exceeded');
     if (t[0] === '/') {
       if(stack.length < 2 || stack.at(-1)!.tag !== t.slice(1).trim()) throw Error('Malformed Eagle XML');
-      stack.pop();
-      continue;
+      stack.pop();continue;
     }
-    const tag = t.match(/^\S+/)![0], a: Attr = {};
-    for (const p of t.matchAll(/([\w:-]+)=(?:"([^"]*)"|'([^']*)')/g)) a[p[1]] = decode(p[2] ?? p[3]);
-    const n: XmlNode = {
-      tag, a, children: []
-    };
-    stack.at(-1)!.children.push(n);
-    if (!t.endsWith('/')) stack.push(n);
+    let i=0;while(i<t.length&&!/[\s/]/.test(t[i]))i++;
+    const tag=t.slice(0,i),a:Attr=Object.create(null);
+    if(!tag)throw Error('Malformed Eagle XML');
+    while(i<t.length){
+      while(/\s/.test(t[i]??"")&&i<t.length)i++;
+      if(i===t.length||t[i]==="/"&&i===t.length-1)break;
+      const from=i;while(i<t.length&&/[\w:-]/.test(t[i]))i++;
+      const key=t.slice(from,i);while(i<t.length&&/\s/.test(t[i]))i++;
+      if(!key||t[i++]!=="=")throw Error('Malformed Eagle XML');
+      while(i<t.length&&/\s/.test(t[i]))i++;
+      const q=t[i++];if(q!=='"'&&q!=="'")throw Error('Malformed Eagle XML');
+      const to=t.indexOf(q,i);if(to<0)throw Error('Malformed Eagle XML');
+      a[key]=decode(t.slice(i,to));i=to+1;
+    }
+    if(a.curve!==undefined&&(!Number.isFinite(+a.curve)||Math.abs(+a.curve)>=360))throw Error('Invalid Eagle curve');
+    const n:XmlNode={tag,a,children:[]};stack.at(-1)!.children.push(n);
+    if(!t.endsWith('/'))stack.push(n);
   }
   if(stack.length !== 1) throw Error('Malformed Eagle XML');
   return root;
@@ -102,6 +116,7 @@ const kids = (n: XmlNode | undefined, tag: string): XmlNode[] => n?.children.fil
 const child = (n: XmlNode | undefined, tag: string) => kids(n, tag)[0];
 const descendants = (n: XmlNode, tag: string): XmlNode[] => [...kids(n, tag), ...n.children.flatMap(c => descendants(c, tag))];
 function curved(a: Pt, b: Pt, degrees: number): Edge {
+  if(!Number.isFinite(degrees)||Math.abs(degrees)>=360)throw Error("Invalid Eagle curve");
   if (!degrees) return {
     a, b
   };
@@ -119,9 +134,27 @@ function sample(e: Edge): Pt[] {
   }, (_, i) => [e.c![0] + e.r! * Math.cos(a + e.sweep! * rad * i / n), e.c![1] + e.r! * Math.sin(a + e.sweep! * rad * i / n)]);
 }
 const eagleWire = (a: Attr) => curved(point(a.x1, a.y1), point(a.x2, a.y2), Number(a.curve ?? 0));
+function expansionBudget(tree:XmlNode){
+  const board=descendants(tree,"board")[0];if(!board)return;
+  const packages=new Map<string,XmlNode>();
+  for(const lib of kids(child(board,"libraries"),"library"))for(const pkg of kids(child(lib,"packages"),"package"))packages.set(`${lib.a.name}:${pkg.a.name}`,pkg);
+  const weight=(node:XmlNode):[number,number]=>{
+    let count=1,points=node.tag==="wire"||node.tag==="vertex"?Math.ceil(Math.abs(+(node.a.curve??0))/2)+2:node.tag==="circle"?130:node.tag==="pad"||node.tag==="smd"?8:node.tag==="rectangle"?10:1;
+    for(const child of node.children){const w=weight(child);count+=w[0];points+=w[1];}
+    return [count,points];
+  };
+  const cache=new Map<string,[number,number]>();let count=0,points=0;
+  const add=([n,p]:[number,number])=>{count+=n;points+=p;if(count>PCB_LIMITS.primitives||points>PCB_LIMITS.points)throw Error("PCB expanded Eagle geometry limit exceeded");};
+  for(const n of board.children)if(!["libraries","elements"].includes(n.tag))add(weight(n));
+  for(const el of kids(child(board,"elements"),"element")){
+    const key=`${el.a.library}:${el.a.package}`,pkg=packages.get(key);if(!pkg)continue;
+    let w=cache.get(key);if(!w){w=weight(pkg);cache.set(key,w);}add([w[0]*3,w[1]*4]);
+  }
+}
 export function parseEagle(text: string): Raw {
   const doc = xml(text), board = descendants(doc, 'board')[0], plain = child(board, 'plain');
   if(!board) throw Error('Not an Eagle XML board');
+  expansionBudget(doc);
   const out: Raw = {
     tracks: [], vias: [], pads: [], parts: [], edges: [], silk: [], holes: [], omitted: []
   };
@@ -153,7 +186,8 @@ export function parseEagle(text: string): Raw {
       }
       return points;
     };
-    const extent = (pts: Pt[]) => pts.length ? [Math.max(...pts.map(p => p[0])) - Math.min(...pts.map(p => p[0])), Math.max(...pts.map(p => p[1])) - Math.min(...pts.map(p => p[1]))] : [0, 0];
+    const box=(pts:Pt[])=>{let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;for(const [x,y] of pts){x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y);}return pts.length?[x0,y0,x1,y1]:[0,0,0,0];};
+    const extent=(pts:Pt[])=>{const [x0,y0,x1,y1]=box(pts);return [x1-x0,y1-y0];};
     const placeBody = geometry('21'), docBody = geometry('51'), placeSize = extent(placeBody), docSize = extent(docBody);
     const useDoc = docBody.length && (Math.min(...placeSize) < 0.4 || docSize[0] * docSize[1] < placeSize[0] * placeSize[1]);
     const body = useDoc ? docBody : placeBody;
@@ -175,8 +209,7 @@ export function parseEagle(text: string): Raw {
       continue;
     }
     const bounds = body.length ? body : padBounds;
-    const xs = bounds.map(p => p[0]), ys = bounds.map(p => p[1]);
-    const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+    const [minX,minY,maxX,maxY]=box(bounds);
     out.parts.push({
       ref: a.name, value: a.value, package: a.package, at: local([(minX + maxX) / 2, (minY + maxY) / 2]), w: maxX - minX, h: maxY - minY, rot, side
     });
@@ -226,6 +259,22 @@ export function parseEagleDocument(text: string, name = "PCB"): PcbDocument {
   }
   pcbLayer(d,"F.Cu").order=1;
   pcbLayer(d,"B.Cu").order=16;
+  const addGraphic=(n:XmlNode,layer:string,local:(p:Pt)=>Pt=p=>p)=>{
+    const a=n.a;let pts:Pt[]=[],filled=false,width=+a.width||0;
+    if(n.tag==="rectangle"){
+      const center:Pt=[(+a.x1+ +a.x2)/2,(+a.y1+ +a.y2)/2],angle=Number((a.rot??"").match(/R([\d.-]+)/)?.[1]??0);
+      pts=[point(a.x1,a.y1),point(a.x2,a.y1),point(a.x2,a.y2),point(a.x1,a.y2),point(a.x1,a.y1)].map(p=>{const q=rotate([p[0]-center[0],p[1]-center[1]],angle);return [q[0]+center[0],q[1]+center[1]];});filled=true;
+    }else if(n.tag==="circle"){
+      const c=point(a.x,a.y),r=+a.radius;pts=Array.from({length:65},(_,i):Pt=>[c[0]+r*Math.cos(i*Math.PI/32),c[1]+r*Math.sin(i*Math.PI/32)]);filled=width===0;
+    }else if(n.tag==="polygon"){
+      const vertices=kids(n,"vertex");
+      vertices.forEach((v,i)=>{const next=vertices[(i+1)%vertices.length];pts.push(...sample(curved(point(v.a.x,v.a.y),point(next.a.x,next.a.y),+(v.a.curve??0))).slice(0,-1));});
+      if(pts.length)pts.push(pts[0]);filled=true;
+    }
+    if(!pts.length)return;
+    pts=pts.map(local);pcbLayer(d,layer).paths.push({id:id(),points:pts,width,closed:true,filled:layer==="Edge.Cuts"?false:filled});
+    if(layer==="Edge.Cuts")d.outline.push(pts);
+  };
   const addEdge=(e:Edge,layer:string)=>pcbLayer(d,layer).paths.push({
     id:id(),points:sample(e),width:e.width ?? 0.15,net:e.net
   });
@@ -240,7 +289,7 @@ export function parseEagleDocument(text: string, name = "PCB"): PcbDocument {
   raw.pads.forEach(p=>{
     const pid=id(),ls=p.side==="both"?d.layers.filter(l=>l.kind==="copper").map(l=>l.id):[p.side==="bottom"?"B.Cu":"F.Cu"];
     d.pads.push({
-      id:pid,number:p.num,part:p.ref,at:p.at,size:[p.w,p.h],rotation:p.rot,shape:p.shape,layers:ls,net:padNet.get(`${p.ref}.${p.num}`)
+      id:pid,number:p.num,part:p.ref,at:p.at,size:[p.w,p.h],rotation:p.rot,shape:p.octagon?"polygon":p.radius?"roundrect":p.shape,radius:p.radius,contours:p.octagon?[Array.from({length:9},(_,i):Pt=>[p.w/2*Math.cos((i+.5)*Math.PI/4),p.h/2*Math.sin((i+.5)*Math.PI/4)])]:undefined,layers:ls,net:padNet.get(`${p.ref}.${p.num}`)
     });
     const ps=pins.get(p.ref) ?? [];
     ps.push(pid);
@@ -276,20 +325,7 @@ export function parseEagleDocument(text: string, name = "PCB"): PcbDocument {
       if(n.tag==="text")pcbLayer(d,l).texts.push({
         at:local(point(a.x,a.y)),text:(n.text??"").replace(">NAME",element.a.name).replace(">VALUE",element.a.value??""),size:+a.size||1,rotation:rotation+Number((a.rot??"").match(/R([\d.-]+)/)?.[1]??0)
       });
-      if(n.tag==="rectangle"){
-        const pts:Pt[]=[point(a.x1,a.y1),point(a.x2,a.y1),point(a.x2,a.y2),point(a.x1,a.y2),point(a.x1,a.y1)];
-        pcbLayer(d,l).paths.push({
-          id:id(),points:pts.map(local),width:0,filled:true
-        });
-      }
-      if(n.tag==="circle"){
-        const c=point(a.x,a.y),r=+a.radius,pts=Array.from({
-          length:65
-        },(_,i):Pt=>[c[0]+r*Math.cos(i*Math.PI/32),c[1]+r*Math.sin(i*Math.PI/32)]);
-        pcbLayer(d,l).paths.push({
-          id:id(),points:pts.map(local),width:+a.width||0.1
-        });
-      }
+      if(["rectangle","circle","polygon"].includes(n.tag))addGraphic(n,l,local);
     }
   }
   raw.holes.forEach(h=>d.drills.push({
@@ -302,7 +338,7 @@ export function parseEagleDocument(text: string, name = "PCB"): PcbDocument {
         id:id(),at,diameter:+a.diameter||+a.drill+0.5,drill:+a.drill,layers:ls,net:sig.a.name
       });
       d.drills.push({
-        id:id(),at,diameter:+a.drill,plated:true
+        id:id(),at,diameter:+a.drill,plated:true,layers:ls
       });
     }
     for(const poly of kids(sig,"polygon")){
@@ -317,6 +353,7 @@ export function parseEagleDocument(text: string, name = "PCB"): PcbDocument {
     }
   }
   const plain=child(board,"plain");
+  for(const n of plain?.children??[])if(["rectangle","circle","polygon"].includes(n.tag))addGraphic(n,layerName(n.a.layer));
   for(const n of kids(plain,"wire")) if(n.a.layer!=="20")addEdge({
     ...eagleWire(n.a),width:+n.a.width
   },layerName(n.a.layer));

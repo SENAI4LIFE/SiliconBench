@@ -1,3 +1,4 @@
+import { paintPolygons } from "../core/pcb-polygons.ts";
 import { expandMacro, convexHull } from "./gerber-macro.ts";
 import { stitchPcbOutline, assertPcb, checkPcbText, emptyPcb, indexPcbNets, pcbLayer, PCB_LIMITS, type PcbDocument, type PcbPoint, type PcbPath } from "../core/pcb.ts";
 import type {
@@ -12,7 +13,7 @@ export function detectPcbLayer(name: string, fileFunction = "") {
     return f.includes("bot")?"B.Cu":f.includes("top")?"F.Cu":`In${order-1}.Cu`;
   }
   if(/profile|outline/.test(f))return "Edge.Cuts";
-  if(/drill/.test(f))return "Drill";
+  if(/drill|^(?:non)?plated,/.test(f))return "Drill";
   if(/soldermask|legend|paste/.test(f))return `${f.includes("bot")?"B":"F"}.${f.includes("legend")?"SilkS":f.includes("paste")?"Paste":"Mask"}`;
   const ext=n.split(".").at(-1)!,map:Record<string,string>={
     gtl:"F.Cu",gbl:"B.Cu",gto:"F.SilkS",gbo:"B.SilkS",gts:"F.Mask",gbs:"B.Mask",gtp:"F.Paste",gbp:"B.Paste",gko:"Edge.Cuts",gm1:"Edge.Cuts",drl:"Drill",xln:"Drill",exc:"Drill",txt:"Drill"
@@ -62,6 +63,7 @@ export function parseGerber(text:string,name="board.gbr",doc=emptyPcb(name)):Pcb
   checkPcbText(text);
   doc.yAxis="up";
   const functionAttr=text.match(/%TF\.FileFunction,([^*]*)\*%/)?.[1]??"",layerId=detectPcbLayer(name,functionAttr),l=pcbLayer(doc,layerId,layerId==="Drill"?"drill":undefined);
+  const drillFunction=functionAttr.match(/^(NonPlated|Plated),(\d+),(\d+),/i),drillSpan=drillFunction?[+drillFunction[2],+drillFunction[3]] as [number,number]:undefined;
   l.attributes={
     FileFunction:functionAttr
   };
@@ -73,23 +75,35 @@ export function parseGerber(text:string,name="board.gbr",doc=emptyPcb(name)):Pcb
   }>();
   let unit=1,xi=2,xd=4,yi=2,yd=4,zero="L",absolute=true,x=0,y=0,ap=0,op=2,interp=1,single=false,region=false,contour:PcbPoint[]=[],contours:PcbPoint[][]=[],polarity:"dark"|"clear"="dark",sr={
     x:1,y:1,i:0,j:0
-  },af:string|undefined,net:string|undefined,component:string|undefined,pin:string|undefined,seq=doc.layers.reduce((n,l)=>n+l.paths.length,0)+doc.pads.length,points=0,primitives=0,rotation=0,scale=1,mx=1,my=1;
+  },af:string|undefined,net:string|undefined,component:string|undefined,pin:string|undefined,seq=doc.layers.reduce((n,l)=>n+l.paths.length,0)+doc.pads.length,points=doc.layers.reduce((n,l)=>n+l.paths.reduce((m,p)=>m+p.points.length+(p.holes?.flat().length??0),0),0),primitives=seq+doc.drills.length,rotation=0,scale=1,mx=1,my=1;
+  let polygonWork=0;
+  const polygonSpend=(n=1)=>{if((polygonWork+=n)>2_000_000)throw Error("Model limit: PCB polygon complexity limit exceeded");};
   const nextId=()=>`g${doc.layers.indexOf(l)}-${seq++}`;
   const budget=(n:number)=>{
     points+=n;
     primitives++;
     if(points>PCB_LIMITS.points||primitives>PCB_LIMITS.primitives)throw Error("PCB geometry count limit exceeded");
   };
-  const repeat=(fn:(dx:number,dy:number)=>void)=>{
-    if(sr.x*sr.y>PCB_LIMITS.primitives)throw Error("PCB step-repeat limit exceeded");
-    for(let a=0;a<sr.x;a++)for(let b=0;b<sr.y;b++)fn(a*sr.i,b*sr.j);
+  let block:{paths:number;pads:number;drills:number}|undefined;
+  const repeat=(fn:(dx:number,dy:number)=>void)=>fn(0,0);
+  const flushRepeat=()=>{
+    if(!block)return;
+    const paths=l.paths.slice(block.paths),pads=doc.pads.slice(block.pads),drills=doc.drills.slice(block.drills),copies=sr.x*sr.y-1,n=paths.length+pads.length+drills.length,pts=paths.reduce((n,p)=>n+p.points.length+(p.holes?.flat().length??0),0)+pads.length+drills.length;
+    if(primitives+n*copies>PCB_LIMITS.primitives||points+pts*copies>PCB_LIMITS.points)throw Error("PCB step-repeat limit exceeded");
+    for(let a=0;a<sr.x;a++)for(let b=0;b<sr.y;b++)if(a||b){
+      const dx=a*sr.i,dy=b*sr.j,map=([x,y]:PcbPoint):PcbPoint=>[x+dx,y+dy],ids=new Map<string,string>();
+      for(const p of paths){const q={...p,id:nextId(),points:p.points.map(map),holes:p.holes?.map(h=>h.map(map))};ids.set(p.id,q.id);l.paths.push(q);if(l.kind==="outline")doc.outline.push(q.points);}
+      for(const p of pads)doc.pads.push({...p,id:nextId(),at:map(p.at),sourcePath:p.sourcePath?ids.get(p.sourcePath):undefined});
+      for(const p of drills)doc.drills.push({...p,id:nextId(),at:map(p.at),end:p.end?map(p.end):undefined});
+    }
+    primitives+=n*copies;points+=pts*copies;block=undefined;
   };
-  const emit=(pts:PcbPoint[],width:number,filled=false,clear=polarity==="clear",holes?:PcbPoint[][]):PcbPath[]=>{
+  const emit=(pts:PcbPoint[],width:number,filled=false,clear=polarity==="clear",holes?:PcbPoint[][],nonImaging=false):PcbPath[]=>{
     const paths:PcbPath[]=[];
     repeat((dx,dy)=>{
       budget(pts.length+(holes?.reduce((n,h)=>n+h.length,0)??0));
       const p:PcbPath={
-        id:nextId(),points:pts.map(([x,y])=>[x+dx,y+dy]),width,holes:holes?.map(h=>h.map(([x,y]):PcbPoint=>[x+dx,y+dy])),closed:filled,filled,polarity:clear?"clear":"dark",net,component,apertureFunction:apertures.get(ap)?.function,attributes:{
+        id:nextId(),nonImaging,points:pts.map(([x,y])=>[x+dx,y+dy]),width,holes:holes?.map(h=>h.map(([x,y]):PcbPoint=>[x+dx,y+dy])),closed:filled,filled,polarity:clear?"clear":"dark",net,component,apertureFunction:apertures.get(ap)?.function,attributes:{
           ...apertures.get(ap)?.attributes,...objectAttributes
         }
       };
@@ -123,30 +137,20 @@ export function parseGerber(text:string,name="board.gbr",doc=emptyPcb(name)):Pcb
   };
   const flash=(a:Aperture)=>{
     let sources:PcbPath[]=[],bounds:[number,number]=[0,0];
-    if(a.macro){
-      for(const shape of expandMacro(a.macro,a.values,unit)){
-        const map=(p:PcbPoint):PcbPoint=>{
-          const q=transform(p);
-          return [x+q[0],y+q[1]];
-        },paths=emit(shape.points.map(map),0,true,shape.clear?polarity!=="clear":polarity==="clear",shape.holes?.map(h=>h.map(map)));
-        if(!shape.clear&&!sources.length)sources=paths;
-        for(const point of shape.points){
-          bounds[0]=Math.max(bounds[0],Math.abs(point[0])*2);
-          bounds[1]=Math.max(bounds[1],Math.abs(point[1])*2);
-        }
-      }
+    if(l.kind==="drill"){
+      if(a.shape!=="C"||a.values[1]||a.values[0]<=0)throw Error("Model limit: Gerber drill apertures must be solid circles");
+      budget(1);doc.drills.push({id:nextId(),at:[x,y],diameter:a.values[0]*scale,plated:drillFunction?.[1].toLowerCase()!=="nonplated",span:drillSpan});return;
     }
-    else{
+    if(a.macro){
+      const shapes=expandMacro(a.macro,a.values,unit);
+      for(const shape of shapes)for(const point of shape.points){bounds[0]=Math.max(bounds[0],Math.abs(point[0])*2);bounds[1]=Math.max(bounds[1],Math.abs(point[1])*2);}
+      const cells=paintPolygons(shapes.map(shape=>({rings:[shape.points,...shape.holes??[]],clear:shape.clear})),polygonSpend);
+      for(const cell of cells){const pts=cell.points.map(p=>{const q=transform(p);return [x+q[0],y+q[1]] as PcbPoint;});const paths=emit(pts,0,true);if(!sources.length)sources=paths;}
+    }else{
       const poly=aperturePolygon(a),pts=poly.map(([u,v]):PcbPoint=>[x+u,y+v]);
-      sources=emit([...pts,pts[0]],0,true);
       bounds=[a.values[0],a.shape==="R"||a.shape==="O"?a.values[1]??a.values[0]:a.values[0]];
-      const hole=a.values[a.shape==="C"?1:a.shape==="P"?3:2];
-      if(hole){
-        const points=Array.from({
-          length:65
-        },(_,i):PcbPoint=>[x+hole*scale/2*Math.cos(i*Math.PI/32),y+hole*scale/2*Math.sin(i*Math.PI/32)]);
-        emit(points,0,true,true);
-      }
+      const hole=a.values[a.shape==="C"?1:a.shape==="P"?3:2],holes=hole?[Array.from({length:65},(_,i):PcbPoint=>[x+hole*scale/2*Math.cos(i*Math.PI/32),y+hole*scale/2*Math.sin(i*Math.PI/32)])]:undefined;
+      sources=emit(a.values[0]===0?[[x,y]]:[...pts,pts[0]],0,a.values[0]!==0,polarity==="clear",holes,a.values[0]===0);
     }
     if(l.kind==="copper"&&polarity==="dark"){
       let index=0;
@@ -167,9 +171,19 @@ export function parseGerber(text:string,name="board.gbr",doc=emptyPcb(name)):Pcb
     }
     contour=[];
   };
-  const tokens=text.match(/%[\s\S]*?%|[^%*]+\*/g)??[];
-  if(!tokens.length || tokens.join("").replace(/\s/g,"")!==text.replace(/\s/g,""))throw Error("Malformed Gerber command stream");
-  for(let token of tokens){
+  function* commands(){
+    let start=0,count=0;
+    while(start<text.length){
+      if(++count>1_000_000)throw Error("PCB Gerber command count limit exceeded");
+      while(start<text.length&&/\s/.test(text[start]))start++;
+      if(start===text.length)return;
+      const parameter=text[start]==="%",end=text.indexOf(parameter?"%":"*",start+(parameter?1:0));
+      if(end<0||!parameter&&text.slice(start,end).includes("%"))throw Error("Malformed Gerber command stream");
+      yield text.slice(start,end+1);start=end+1;
+    }
+  }
+  if(!text.trim())throw Error("Malformed Gerber command stream");
+  for(let token of commands()){
     token=token.trim();
     if(token.startsWith("%")){
       if(token.startsWith("%AM")){
@@ -193,7 +207,7 @@ export function parseGerber(text:string,name="board.gbr",doc=emptyPcb(name)):Pcb
           if(!m)throw Error("Invalid Gerber aperture");
           if(!["C","R","O","P"].includes(m[2])&&!macros.has(m[2]))throw Error("Undefined Gerber aperture macro");
           const vals=(m[3]??"").split("X").map(Number);
-          if(!vals.length||vals.some(v=>!Number.isFinite(v))||!macros.has(m[2])&&vals[0]<=0)throw Error("Invalid Gerber aperture size");
+          if(!vals.length||vals.some(v=>!Number.isFinite(v))||!macros.has(m[2])&&(vals[0]<0||vals[0]===0&&m[2]!=="C"))throw Error("Invalid Gerber aperture size");
           const values=vals.map((v,i)=>macros.has(m[2])||m[2]==="P"&&(i===1||i===2)?v:v*unit);
           apertures.set(+m[1],{
             shape:m[2],values,function:af,attributes:{
@@ -246,6 +260,7 @@ export function parseGerber(text:string,name="board.gbr",doc=emptyPcb(name)):Pcb
         else if(c==="LPD")polarity="dark";
         else if(c==="LPC")polarity="clear";
         else if(c.startsWith("SR")){
+          flushRepeat();
           if(c==="SR")sr={
             x:1,y:1,i:0,j:0
           };
@@ -255,7 +270,8 @@ export function parseGerber(text:string,name="board.gbr",doc=emptyPcb(name)):Pcb
             sr={
               x:+m[1],y:+m[2],i:+m[3]*unit,j:+m[4]*unit
             };
-            if(sr.x<1||sr.y<1||sr.x*sr.y>PCB_LIMITS.primitives)throw Error("PCB step-repeat limit exceeded");
+            if(sr.x<1||sr.y<1||!Number.isFinite(sr.i)||!Number.isFinite(sr.j)||sr.x*sr.y>PCB_LIMITS.primitives)throw Error("PCB step-repeat limit exceeded");
+            block={paths:l.paths.length,pads:doc.pads.length,drills:doc.drills.length};
           }
         }
         else if(c.startsWith("LM")){
@@ -263,14 +279,15 @@ export function parseGerber(text:string,name="board.gbr",doc=emptyPcb(name)):Pcb
           my=c.includes("Y")?-1:1;
         }else if(c.startsWith("LR"))rotation=+c.slice(2);
         else if(c.startsWith("LS"))scale=+c.slice(2);
-        else if(c.startsWith("IP")&&c!=="IPPOS")throw Error("Negative Gerber images are not supported");
+        else if(c==="IPPOS"){}
+        else if(c.startsWith("IP"))throw Error("Negative Gerber images are not supported");
         else if(!/^(IN|LN|ASAXBY|OFA0B0|SFA1B1)/.test(c))throw Error(`Unsupported Gerber parameter: ${c.slice(0,32)}`);
       }
       continue;
     }
     const c=token.replace(/\s/g,"").replace(/\*$/,"");
     if(/^G0?4/.test(c))continue;
-    if(/^M0?[02]$/.test(c))break;
+    if(/^M0?[02]$/.test(c)){flushRepeat();break;}
     for(const m of c.matchAll(/G0*(\d+)/g)){
       const g=+m[1];
       if(g>=1&&g<=3)interp=g;
@@ -280,7 +297,7 @@ export function parseGerber(text:string,name="board.gbr",doc=emptyPcb(name)):Pcb
         contours=[];
       }else if(g===37){
         finishContour();
-        if(contours.length)emit(contours[0],0,true,polarity==="clear",contours.slice(1));
+        for(const pts of contours)emit(pts,0,true);
         contours=[];
         region=false;
       }else if(g===74)single=true;
@@ -316,14 +333,19 @@ export function parseGerber(text:string,name="board.gbr",doc=emptyPcb(name)):Pcb
       if(interp!==1){
         const ii=field("I")??0,jj=field("J",yi,yd)??0;
         let center:PcbPoint=[x+ii,y+jj];
-        if(single){
+        if(single&&Math.hypot(end[0]-x,end[1]-y)<1e-10){pts=[[x,y],end];}
+        else if(single){
           const candidates=[-1,1].flatMap(sx=>[-1,1].map(sy=>[x+Math.abs(ii)*sx,y+Math.abs(jj)*sy] as PcbPoint));
-          const start:PcbPoint=[x,y];
-          const valid=candidates.filter(cc=>Math.abs(Math.hypot(x-cc[0],y-cc[1])-Math.hypot(end[0]-cc[0],end[1]-cc[1]))<0.02&&arcPoints(start,end,cc,interp===2).length>1).sort((a,b)=>arcPoints(start,end,a,interp===2).length-arcPoints(start,end,b,interp===2).length);
+          const sweep=(cc:PcbPoint)=>{
+            let v=Math.atan2(end[1]-cc[1],end[0]-cc[0])-Math.atan2(y-cc[1],x-cc[0]);
+            if(interp===2){while(v>0)v-=2*Math.PI;}else while(v<0)v+=2*Math.PI;
+            return Math.abs(v);
+          };
+          const valid=candidates.filter(cc=>Math.abs(Math.hypot(x-cc[0],y-cc[1])-Math.hypot(end[0]-cc[0],end[1]-cc[1]))<0.02&&sweep(cc)<=Math.PI/2+1e-7).sort((a,b)=>sweep(a)-sweep(b));
           if(!valid.length)throw Error("Invalid single-quadrant Gerber arc");
           center=valid[0];
         }
-        pts=arcPoints([x,y],end,center,interp===2);
+        if(!single||Math.hypot(end[0]-x,end[1]-y)>=1e-10)pts=arcPoints([x,y],end,center,interp===2);
       }
       if(region){
         if(!contour.length)contour.push([x,y]);
@@ -332,8 +354,12 @@ export function parseGerber(text:string,name="board.gbr",doc=emptyPcb(name)):Pcb
       }else{
         const a=apertures.get(ap);
         if(!a)throw Error("Undefined Gerber aperture");
-        if(a.shape==="C")emit(pts,a.values[0]*scale);
+        if(l.kind==="drill"){
+          if(a.shape!=="C"||a.values[1]||interp!==1||a.values[0]<=0)throw Error("Model limit: Gerber drill routing must use linear solid-circle apertures");
+          budget(2);doc.drills.push({id:nextId(),at:[x,y],end,diameter:a.values[0]*scale,plated:drillFunction?.[1].toLowerCase()!=="nonplated",span:drillSpan});
+        }else if(a.shape==="C"&&!a.values[1])emit(pts,a.values[0]*scale,false,polarity==="clear",undefined,a.values[0]===0);
         else{
+          if(a.macro||a.values[a.shape==="C"?1:a.shape==="P"?3:2])throw Error("Model limit: Gerber drawing with holed or macro apertures is not supported");
           const shapes=a.macro?expandMacro(a.macro,a.values,unit).filter(s=>!s.clear).map(s=>s.points.map(transform)):[aperturePolygon(a)];
           for(const shape of shapes)for(let i=1;i<pts.length;i++){
             const polygon=convexHull([...shape.map(([x,y]):PcbPoint=>[x+pts[i-1][0],y+pts[i-1][1]]),...shape.map(([x,y]):PcbPoint=>[x+pts[i][0],y+pts[i][1]])]);
@@ -345,15 +371,13 @@ export function parseGerber(text:string,name="board.gbr",doc=emptyPcb(name)):Pcb
     x=end[0];
     y=end[1];
   }
+  flushRepeat();
   if(region)throw Error("Unclosed Gerber region");
-  const known=new Set(doc.parts.map(p=>p.ref));
-  for(const p of doc.pads)if(p.part&&!known.has(p.part)){
-    known.add(p.part);
-    doc.parts.push({
-      ref:p.part,value:componentAttributes.get(p.part)?.value??"",footprint:componentAttributes.get(p.part)?.footprint??"",side:l.side==="bottom"?"bottom":"top",position:p.at,rotation:componentAttributes.get(p.part)?.rotation??0,pins:doc.pads.filter(q=>q.part===p.part).map(q=>q.id)
-    });
-  }
-  for(const part of doc.parts)part.pins=doc.pads.filter(p=>p.part===part.ref).map(p=>p.id);
+  const known=new Set(doc.parts.map(p=>p.ref)),pins=new Map<string,string[]>();
+  for(const p of doc.pads)if(p.part){const group=pins.get(p.part)??[];group.push(p.id);pins.set(p.part,group);if(!known.has(p.part)){
+    known.add(p.part);doc.parts.push({ref:p.part,value:componentAttributes.get(p.part)?.value??"",footprint:componentAttributes.get(p.part)?.footprint??"",side:l.side==="bottom"?"bottom":"top",position:p.at,rotation:componentAttributes.get(p.part)?.rotation??0,pins:group});
+  }}
+  for(const part of doc.parts)part.pins=pins.get(part.ref)??[];
   doc.outline=stitchPcbOutline(doc.outline);
   indexPcbNets(doc);
   return assertPcb(doc);
@@ -385,8 +409,8 @@ export function parseExcellon(text:string,name="board.drl",doc=emptyPcb(name)):P
         integer=unit===1?3:2;
         decimal=unit===1?3:4;
       }
-      if(c.includes("TZ"))zero="T";
-      else if(c.includes("LZ"))zero="L";
+      if(c.includes("TZ"))zero="L";
+      else if(c.includes("LZ"))zero="T";
       const fmt=c.match(/(0+)\.(0+)/);
       if(fmt){
         integer=fmt[1].length;
@@ -442,6 +466,9 @@ export function parseExcellon(text:string,name="board.drl",doc=emptyPcb(name)):P
       }
       continue;
     }
+    if(/G0?[01](?=[XY]|$)/.test(c))route=true;
+    if(/G0?5(?=[XY]|$)/.test(c))route=false;
+    if(/G0?[23]/.test(c))throw Error("Excellon arc routing is not supported");
     if(!/[XY]/.test(c))continue;
     const pos=(s:string):PcbPoint=>{
       const xx=numberField(s.match(/X([+\d.-]+)/)?.[1],integer,decimal,zero,unit),yy=numberField(s.match(/Y([+\d.-]+)/)?.[1],integer,decimal,zero,unit);

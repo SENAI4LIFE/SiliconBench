@@ -70,6 +70,9 @@ export function solveDC(doc: CircuitDoc, nets: Nets, input: SimInput = {}, maxIt
   for (const p of doc.parts) {
     const d = nets.defs.get(p.id); if (!d) continue;
     parts[p.id] = { voltage: null, current: null, power: null };
+    if(d.diodes||d.resistors||d.logic)warnings.push("Model limit: Device currents use approximate DC models; temperature, pulse ratings and failure times are not modelled.");
+    if(d.diodes?.some(b=>!b.maxAmps))warnings.push("Model limit: Indicator absolute maximum ratings are unavailable; damage cannot be predicted.");
+    if(d.logic&&!d.ratings?.outputAmps)warnings.push("Model limit: Logic output current limits are unavailable; only package power is checked.");
     for (const pin of d.pins) { nodeVoltages[net(p.id, pin.id)] = null; if (pin.power === 0) grounds.add(net(p.id, pin.id)); }
     const dead = damaged(p.id), off = input.unpowered?.has(p.id) || dead && d.role !== "avr";
     if (d.role === "resistor") {
@@ -105,6 +108,10 @@ export function solveDC(doc: CircuitDoc, nets: Nets, input: SimInput = {}, maxIt
     const [id] = splitKey(key), d = nets.defs.get(id);
     if (!d || !d.pins.some(pin => pinKey(id, pin.id) === key) || isWeak && input.drive?.has(key) || damaged(key) || damaged(id) || doc.damage?.[`${id}:polyfuse`] || input.unpowered?.has(id)) continue;
     const ground = d.pins.find(pin => pin.power === 0 || pin.id === d.supply?.[1]), fpga = d.role === "fpga";
+    if(d.supply&&!d.supply.some(pin=>pinKey(id,pin)===key)) {
+      add({ key, part: id, a: nets.net(key), b: net(id,d.supply[level ? 0 : 1]), r: isWeak ? DC_MODEL.pullupOhms : DC_MODEL.avrOhms, e: 0 });
+      continue;
+    }
     add({ key, part: id, a: nets.net(key), b: ground && key !== pinKey(id, ground.id) ? net(id, ground.id) : null,
       r: isWeak ? DC_MODEL.pullupOhms : fpga ? DC_MODEL.fpgaOhms : DC_MODEL.avrOhms,
       e: input.voltages?.get(key) ?? (level ? fpga ? 3.3 : 5 : 0) });

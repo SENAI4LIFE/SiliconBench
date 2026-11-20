@@ -1,3 +1,4 @@
+import { strokePolygons } from "../core/pcb-polygons.ts";
 import { stitchPcbOutline, assertPcb, emptyPcb, indexPcbNets, pcbLayer, type PcbPoint, type PcbDocument } from "../core/pcb.ts";
 import { BOARD_FORMAT, BOARD_FORMAT_VERSION, type BoardDef, type BoardPackage, type ComponentDef } from "../core/board.ts";
 import { child, children, num, parseSExpr, str, type SExpr } from "./sexpr.ts";
@@ -257,15 +258,41 @@ export function parseKicadDocument(text: string, name = "PCB"): PcbDocument {
   for (const e of root) if (Array.isArray(e)) {
     if (/^gr_/.test(String(e[0])) || e[0] === "arc") { path(e); if(e[0] === "gr_text") textItem(e); }
     if(e[0] === "segment") { pcbLayer(d,layerOf(e)).paths.push({ id:`k${seq++}`, points:[xy(child(e,"start")),xy(child(e,"end"))],width:num(child(e,"width"),1),net:net(e) }); }
-    if(e[0] === "via") { const at = xy(child(e,"at")), diameter = num(child(e,"size"),1), drill = num(child(e,"drill"),1); let ls = layerNames(e,"F.Cu"); const copper = d.layers.filter(l=>l.kind === "copper").sort((a,b)=>a.order-b.order); if(ls.length === 2) { const a=copper.findIndex(l=>l.id===ls[0]),b=copper.findIndex(l=>l.id===ls[1]); if(a>=0&&b>=0) ls=copper.slice(Math.min(a,b),Math.max(a,b)+1).map(l=>l.id); } ls.forEach(l=>pcbLayer(d,l)); d.vias.push({ id:`k${seq++}`,at,diameter,drill,layers:ls,net:net(e) }); d.drills.push({id:`k${seq++}`,at,diameter:drill,plated:true}); }
+    if(e[0] === "via") { const at = xy(child(e,"at")), diameter = num(child(e,"size"),1), drill = num(child(e,"drill"),1); let ls = layerNames(e,"F.Cu"); const copper = d.layers.filter(l=>l.kind === "copper").sort((a,b)=>a.order-b.order); if(ls.length === 2) { const a=copper.findIndex(l=>l.id===ls[0]),b=copper.findIndex(l=>l.id===ls[1]); if(a>=0&&b>=0) ls=copper.slice(Math.min(a,b),Math.max(a,b)+1).map(l=>l.id); } ls.forEach(l=>pcbLayer(d,l)); d.vias.push({ id:`k${seq++}`,at,diameter,drill,layers:ls,net:net(e) }); d.drills.push({id:`k${seq++}`,at,diameter:drill,plated:true,layers:ls}); }
     if(e[0] === "zone") { const ls = child(e,"layers")?.slice(1).filter((l):l is string=>typeof l === "string") ?? [layerOf(e)]; for(const l of ls) for(const poly of children(e,"polygon")) { const pts=children(child(poly,"pts") ?? [],"xy").map(xy); if(pts.length) pcbLayer(d,l).paths.push({id:`k${seq++}`,points:[...pts,pts[0]],width:0.08,closed:true,filled:false,net:net(e)}); } }
   }
   const fps = root.filter((e): e is SExpr[]=>Array.isArray(e)&&(e[0]==="footprint"||e[0]==="module"));
   fps.forEach((f,i)=>{
     const fp=g.footprints[i], transform = ([x,y]:PcbPoint):PcbPoint=> { const p=rotate(x,y,fp.rotation); return [fp.x+p[0],fp.y+p[1]]; }, pins:string[]=[];
     children(f,"pad").forEach((e,j)=> { const p=fp.pads[j], ls=layerNames(e,fp.side === "back" ? "B.Cu":"F.Cu"), id=`k${seq++}`, drill=child(e,"drill"); ls.forEach(l=>pcbLayer(d,l));
-      if(e[2] !== "np_thru_hole" && ls.length) { d.pads.push({id,number:p.number,part:fp.reference,at:[p.x,p.y],size:[p.width,p.height],rotation:-p.rotation,shape:p.shape,layers:ls,net:p.net}); pins.push(id); }
-      if(drill) { const oval = drill[1]==="oval", diameter=num(drill,oval?2:1), long=num(drill,3,diameter); const offset=child(drill,"offset"), at=transform([num(child(e,"at"),1)+num(offset,1),num(child(e,"at"),2)+num(offset,2)]); d.drills.push({id:`k${seq++}`,at,diameter:Math.min(diameter,long),...(oval&&long!==diameter?{end:transform([num(child(e,"at"),1)+(diameter>long?diameter-long:0),num(child(e,"at"),2)+(long>diameter?long-diameter:0)])}:{}),plated:e[2]!=="np_thru_hole"}); }
+      const local=(q:PcbPoint):PcbPoint=>{const v=rotate(q[0],q[1],p.rotation);return [p.x+v[0],p.y+v[1]];};
+      if(e[2] !== "np_thru_hole" && ls.length) {
+        let contours:PcbPoint[][]|undefined,radius:number|undefined;
+        if(child(e,"chamfer"))throw Error("Model limit: KiCad chamfered pads are not supported");
+        if(p.shape==="roundrect")radius=Math.min(p.width,p.height)*Math.min(.5,Math.max(0,num(child(e,"roundrect_rratio"),1,.25)));
+        if(p.shape==="trapezoid"){
+          const delta=child(e,"rect_delta"),dx=num(delta,1)/2,dy=num(delta,2)/2,w=p.width/2,h=p.height/2;
+          if(Math.abs(dx)>=h||Math.abs(dy)>=w)throw Error("Invalid KiCad trapezoid pad");
+          contours=[[[-w-dy,h+dx],[w+dy,h-dx],[w-dy,-h+dx],[-w+dy,-h-dx],[-w-dy,h+dx]]];
+        }
+        if(p.shape==="custom"){
+          const anchor=str(child(child(e,"options")??[],"anchor"),1)??"rect",w=p.width/2,h=p.height/2;
+          contours=[anchor==="circle"?Array.from({length:33},(_,i):PcbPoint=>[w*Math.cos(i*Math.PI/16),w*Math.sin(i*Math.PI/16)]):[[-w,-h],[w,-h],[w,h],[-w,h],[-w,-h]]];
+          for(const item of child(e,"primitives")?.slice(1)??[])if(Array.isArray(item)){
+            if(item[0]==="gr_bbox")continue;
+            const pts=shapePoints(item);if(!pts)throw Error("Model limit: KiCad custom pad primitive is not supported");
+            const width=num(child(item,"width"),1),filled=str(child(item,"fill"),1)==="yes"||item[0]==="gr_poly"&&!child(item,"fill");
+            if(filled)contours.push(pts);
+            if(width>0)contours.push(...strokePolygons(pts,width));
+          }
+        }
+        d.pads.push({id,number:p.number,part:fp.reference,at:[p.x,p.y],size:[p.width,p.height],rotation:-p.rotation,shape:p.shape,radius,contours,layers:ls,net:p.net});pins.push(id);
+      }
+      if(drill){
+        const oval=drill[1]==="oval",w=num(drill,oval?2:1),h=num(drill,oval?3:1,w),diameter=Math.min(w,h),offset=xy(child(drill,"offset")),delta:PcbPoint=[(w-diameter)/2,(h-diameter)/2];
+        const at=local([offset[0]-delta[0],offset[1]-delta[1]]),end=local([offset[0]+delta[0],offset[1]+delta[1]]);
+        d.drills.push({id:`k${seq++}`,at,diameter,...(oval&&(delta[0]||delta[1])?{end}:{}),plated:e[2]!=="np_thru_hole",...(e[2]!=="np_thru_hole"?{layers:ls}:{})});
+      }
     });
     d.parts.push({ref:fp.reference,value:fp.value,footprint:fp.library,side:fp.side==="back"?"bottom":"top",position:[fp.x,fp.y],rotation:-fp.rotation,pins});
     for(const e of f) if(Array.isArray(e)) { if(/^fp_(line|rect|circle|arc|poly)$/.test(String(e[0]))) { path(e,transform); if(layerOf(e)==="Edge.Cuts") { const pts=shapePoints(e); if(pts)d.outline.push(pts.map(transform)); } } if(e[0]==="fp_text")textItem(e,transform,-fp.rotation); }

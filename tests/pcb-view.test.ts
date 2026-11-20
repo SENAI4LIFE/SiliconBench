@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PcbView } from "../src/ui/pcb-view/view.ts";
 import { emptyPcb, pcbLayer, indexPcbNets } from "../src/core/pcb.ts";
+import { addTranslations, getLang, translationIn } from "../src/ui/i18n.ts";
 import { PCB_SCOPE } from "../src/ui/pcb-view/translations.ts";
 type Handler=(event:Record<string,unknown>)=>void;
 class Element {
@@ -121,7 +122,11 @@ test("PCB canvas controller renders on phones, traces named nets, measures, flip
       ref:"J1",value:"HEADER",footprint:"2x1",position:[5,0],rotation:0,side:"top",pins:[]
     });
     indexPcbNets(doc);
+    const lang=getLang(),metadata={top:translationIn("top",lang),copper:translationIn("copper",lang)},payload='<img src=x onerror="alert(1)">';
+    addTranslations(lang,{top:payload,copper:payload});
     const root=new Element(),view=new PcbView(root as unknown as HTMLElement,doc),canvas=root.querySelector("canvas");
+    addTranslations(lang,metadata);
+    assert.ok(!root.innerHTML.includes(payload));assert.ok(root.innerHTML.includes("&lt;img"));
     flush();
     assert.ok(root.innerHTML.includes(PCB_SCOPE));
     assert.equal(canvas.width,720);

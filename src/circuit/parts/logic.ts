@@ -12,9 +12,9 @@ const decode = (v: Level[]): number | null => v.includes(null) ? null : v.reduce
 const bits = (v: number | null, n: number): Level[] => Array.from({ length: n }, (_, i) => v === null ? null : (v >> i & 1) as Level);
 
 /** TI/Nexperia function tables. No propagation delays, metastability or analog input thresholds. */
-export function chipTable(type: string, input: Record<string, Level>, before: ChipState = {}): { outputs: Record<string, Level>; state: ChipState } {
+export function chipTable(type: string, input: Record<string, Level>, before: ChipState = {}, sampleEdges = true): { outputs: Record<string, Level>; state: ChipState } {
   const get = (pin: string): Level => input[pin] ?? null;
-  const rising = (pin: string) => before.previous?.[pin] === 0 && get(pin) === 1;
+  const rising = (pin: string) => sampleEdges && before.previous?.[pin] === 0 && get(pin) === 1;
   const q = [...(before.bits ?? Array<Level>(type === "74hc74" ? 4 : type === "cd4511" ? 4 : 8).fill(null))];
   let latch = [...(before.latch ?? Array<Level>(8).fill(null))];
   const outputs: Record<string, Level> = {};
