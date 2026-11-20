@@ -1,7 +1,8 @@
 import { PCB_METADATA } from "./pcb-metadata.ts";
 import { PROFESSIONAL_PARTS } from "./parts/library.ts";
 const unoPcb = PCB_METADATA["arduino-uno-r3"];
-import { EXTRA_BOARDS, pcbPins, pcbSize, pcbStyle, type BoardStyle } from "./boards.ts";
+const devkitcPcb = PCB_METADATA["esp32-devkitc-v4"];
+import { EXTRA_BOARDS, assemblyInfo, fittedParts, espCadLicence, addBoardPinDetails, pcbPins, pcbSize, pcbStyle, type BoardStyle } from "./boards.ts";
 
 export type Role = "breadboard" | "perfboard" | "avr" | "board" | "esp32-devkitc" | "fpga" | "led" | "resistor" | "button" | "switch" | "seg7" | "capacitor" | "jumper" | "component" | "logic" | "contacts" | "indicator" | "network" | "custom";
 export type PinType = "input" | "output" | "bidirectional" | "power" | "ground" | "passive";
@@ -13,8 +14,11 @@ export interface PinDef {
   label?: string;
   power?: 0 | 1;
   fpga?: string;
+  detail?: string;
+  pull?: { ohms: number; to: 0 | 1; ref: string; source: string };
   kind?: PinType;
   number?: string;
+  source?: string;
 }
 
 export interface PropDef { label: string; kind: "text" | "select" | "color"; options?: string[]; default: string }
@@ -109,17 +113,21 @@ const arduinoUno: PartDef = {
 const J2 = ["3V3", "EN", "VP", "VN", "IO34", "IO35", "IO32", "IO33", "IO25", "IO26", "IO27", "IO14", "IO12", "GND", "IO13", "D2", "D3", "CMD", "5V"];
 const J3 = ["GND", "IO23", "IO22", "TX", "RX", "IO21", "GND", "IO19", "IO18", "IO5", "IO17", "IO16", "IO4", "IO0", "IO2", "IO15", "D1", "D0", "CLK"];
 const esp32: PartDef = {
-  type: "esp32-devkitc-v4", name: "ESP32-DevKitC V4", category: "boards", role: "esp32-devkitc", w: 21, h: 11,
-  pins: [
+  type: "esp32-devkitc-v4", name: "ESP32-DevKitC V4", category: "boards", role: "esp32-devkitc", ...pcbSize(devkitcPcb),
+  style: pcbStyle(devkitcPcb, "#202326", assemblyInfo("esp32-devkitc-v4"), fittedParts("esp32-devkitc-v4")),
+  pins: pcbPins([
     ...J2.map((n, i): PinDef => ({ id: `J2_${i + 1}`, label: n, x: 19 - i, y: 1, power: powerOf(n) })),
     ...J3.map((n, i): PinDef => ({ id: `J3_${i + 1}`, label: n, x: 19 - i, y: 10, power: powerOf(n) }))
-  ],
+  ], devkitcPcb),
   groups: [["J2_14", "J3_1", "J3_7"]],
   source: { label: "ESP32-DevKitC V4 user guide (Espressif)", url: "https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc/user_guide.html" },
-  mcu: "ESP32-WROOM-32, dual Xtensa LX6, 240 MHz", run: "Serial output through Espressif QEMU and the local bridge; GPIO is not emulated.", licence: "Schematic published by Espressif",
-  docs: [{ label: "Schematic (PDF)", url: "https://dl.espressif.com/dl/schematics/esp32_devkitc_v4-sch.pdf" }, { label: "User guide", url: "https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc/user_guide.html" }],
-  note: "D0–D3, CMD and CLK are used by the SPI flash. GPIO0 is the Boot button. Running firmware needs the local ESP32 bridge."
+  mcu: "ESP32-WROOM-32, dual Xtensa LX6, 240 MHz", run: "Serial output through Espressif QEMU and the local bridge; GPIO is not emulated.", licence: espCadLicence,
+  docs: [{ label: "Official reference design (PADS, Gerber, BOM)", url: devkitcPcb.source.url }, { label: "Schematic (PDF)", url: "https://dl.espressif.com/dl/schematics/esp32_devkitc_v4-sch.pdf" }, { label: "User guide", url: "https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc/user_guide.html" }],
+  note: "D0–D3, CMD and CLK are used by the SPI flash. GPIO0 is the Boot button. Running firmware needs the local ESP32 bridge. PCB geometry and every component come from Espressif's PADS layout (reference design r2.1); J2 and J3 are 1.0 in apart."
 };
+
+
+addBoardPinDetails(esp32);
 
 export const GPIO_HEADER: string[] = (() => {
   const out: string[] = [];
@@ -128,10 +136,12 @@ export const GPIO_HEADER: string[] = (() => {
   return out;
 })();
 
-export function fpgaTemplate(boardName: string, gpioPins: Record<string, string>): PartDef {
+export function fpgaTemplate(boardName: string, gpioPins: Record<string, string>, headerDesignator?: string): PartDef {
   return {
-    type: "fpga-board", name: `${boardName} (GPIO header)`, category: "boards", role: "fpga", w: 26, h: 8,
-    pins: GPIO_HEADER.map((n, i): PinDef => ({ id: `P${i + 1}`, label: n, x: 3 + Math.floor(i / 2), y: i % 2 ? 6 : 5, power: powerOf(n), fpga: gpioPins[n] })),
+    type: "fpga-board", name: `${boardName} (GPIO header)`, category: "boards", role: "fpga", w: 26, h: 11,
+    pins: GPIO_HEADER.map((n, i): PinDef => ({ id: `P${i + 1}`, number: String(i + 1), label: n.replace(/^GPIO(\d+)$/, "GPIO[$1]"), x: 3 + Math.floor(i / 2), y: i % 2 ? 6 : 5, power: powerOf(n), fpga: gpioPins[n] })),
+    style: { color: "#235d8a", finish: "matte", headers: [[2.5, 4.5, 20, 2]], outline: [[-.5,-1.5],[25.5,-1.5],[25.5,10.5],[-.5,10.5]],
+      silk: [{ x: 12.5, y: -.75, text: boardName, size: 0.5 }, { x: 12.5, y: .3, text: `${headerDesignator ? `${headerDesignator} · ` : ""}GPIO 2x20`, size: 0.45 }] },
     groups: [GPIO_HEADER.map((n, i) => (n === "GND" ? `P${i + 1}` : "")).filter(Boolean)],
     note: "Your HDL design runs on this board. Its GPIO header pins follow the board pin tables and your constraints."
   };

@@ -49,6 +49,8 @@ function evaluatePassive(doc: CircuitDoc, nets: Nets, input: SimInput = {}): Cir
   for (const p of doc.parts) {
     const d = nets.defs.get(p.id);
     if (!d || input.unpowered?.has(p.id) || doc.damage?.[p.id] && d.role !== "avr") continue;
+    for (const pin of d.pins) if (pin.pull && !doc.damage?.[pinKey(p.id,pin.id)])
+      put(pinKey(p.id,pin.id),pin.pull.to,pin.pull.to ? 3.3 : 0,true);
     for (const pin of d.pins) if (pin.power !== undefined && !(doc.damage?.[`${p.id}:polyfuse`] && supplyVoltage(pin) === 5)) put(pinKey(p.id, pin.id), pin.power, supplyVoltage(pin));
   }
   const canDrive = (k: string) => { const id = k.slice(0, k.indexOf(":")); return !doc.damage?.[k] && !doc.damage?.[id] && !doc.damage?.[`${id}:polyfuse`] && !input.unpowered?.has(id); };

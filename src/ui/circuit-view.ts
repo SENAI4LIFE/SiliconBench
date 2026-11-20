@@ -9,7 +9,7 @@ import { pushHistory } from "./history.ts";
 import { resistanceBands } from "../circuit/resistance.ts";
 import { projectIdentity, readCache } from "./identity.ts";
 import { CATALOG, fpgaTemplate, partDef, type PartDef, type PinDef } from "../circuit/catalog.ts";
-import type { BoardComponent } from "../circuit/boards.ts";
+import { boardLabels, boardObstacles, boardLedState, boardButtonContacts, boardDCReport, type BoardComponent, type BoardLabel } from "../circuit/boards.ts";
 import { CIRCUIT_LIMITS, releaseLegacySeating, snapOrigin, validEndpoint, emptyCircuit, nextId, pinKey, pinWorld, readCircuit, sizeOf, splitKey, type CircuitDoc, type JointQuality, type PartInst, type Rot } from "../circuit/model.ts";
 import { buildNets, type Nets } from "../circuit/nets.ts";
 import { SEGMENTS, type CircuitState, type SimInput } from "../circuit/sim.ts";
@@ -17,7 +17,7 @@ import { ALLOYS, AMBIENT, heatColor, MAX_MOLTEN, solderAt, TAU, WETTING_MARGIN, 
 import { AvrUno, UNO_PINS } from "../mcu/avr.ts";
 import { Esp32Link } from "../mcu/esp32-link.ts";
 import { $, esc, h, storage, svg } from "./dom.ts";
-import { addTranslations, t, translationIn } from "./i18n.ts";
+import { getLang, addTranslations, t, translationIn } from "./i18n.ts";
 import { icon } from "./icons.ts";
 import type { Workbench } from "./workbench.ts";
 import { InstrumentPanel, type InstrumentSnapshot } from "./instruments/panel.ts";
@@ -72,10 +72,10 @@ addTranslations("pt", {
 });
 
 // Increment when drawing or artwork styles change; board data forms the other revision key.
-const THUMBNAIL_REVISION = 1;
+const THUMBNAIL_REVISION = 2;
 const thumbnails = new Map<string, { revision: string; drawing: string; raster?: Promise<string | null> }>();
 function thumbnail(def: PartDef) {
-  const revision = JSON.stringify([THUMBNAIL_REVISION, def]);
+  const revision = JSON.stringify([THUMBNAIL_REVISION, getLang(), def]);
   let entry = thumbnails.get(def.type);
   if (!entry || entry.revision !== revision) {
     entry = { revision, drawing: drawPart(def, { id: "preview", type: def.type, x: 0, y: 0 }) };
@@ -91,7 +91,7 @@ export function drawThumbnail(def: PartDef): string {
 
 export function boardThumbnail(def: PartDef, rasterize = svgThumbnail): Promise<string | null> {
   const entry = thumbnail(def);
-  entry.raster ??= Promise.resolve().then(() => rasterize(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="-0.7 -0.9 ${def.w + 0.4} ${def.h + 0.6}">${entry.drawing}</svg>`)).catch(() => null);
+  entry.raster ??= Promise.resolve().then(() => rasterize(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${boardViewBox(def)}">${entry.drawing}</svg>`)).catch(() => null);
   return entry.raster;
 }
 
@@ -122,11 +122,19 @@ const pads = (pins: PinDef[], r: number) => pins.map((p) => `M${p.x - r} ${p.y}a
 const fitSize = (s: string, max: number) => Math.min(max, 0.92 / Math.max(1, s.length * 0.58));
 const label = (x: number, y: number, s: string, size = 0.55, cls = "") => `<text x="${x}" y="${y}" font-size="${size}" class="${cls}" text-anchor="middle">${esc(s)}</text>`;
 
-/** One on-board component, drawn by kind with its designator. */
+/** Component bodies only; shared board layout places all markings afterwards. */
+function componentTooltip(c: BoardComponent): string {
+  const detail = c.detail.split(" position approximate; from ")[0];
+  return `${c.ref} · ${t(c.name)}: ${t(detail)}`
+    + (c.approx ? ` ${t("position approximate; from {source} component layout", { source: c.layoutSource! })}` : "")
+    + (c.package ? ` · ${t(c.package)}` : "")
+    + (c.name === "Addressable RGB LED" ? ` ${t("RGB colour decoding is not modelled; the indicator follows the data pin.")}` : "")
+    + (c.source ? ` ${t("Source")}: ${c.source}` : "");
+}
+
 function drawComponent(c: BoardComponent): string {
   const { x, y, w, h: hh } = c, cx = x + w / 2, cy = y + hh / 2, small = Math.min(w, hh);
-  const title = `<title>${esc(`${c.ref} · ${c.name}: ${c.detail}`)}</title>`;
-  const tag = (text: string, max: number, cls = "cv-ic-txt", dy = 0) => { const size = Math.min(max, (w * 0.9) / Math.max(1, text.length * 0.6)); return size < 0.2 ? "" : label(cx, cy + dy + size * 0.35, text, size, cls); };
+  const title = `<title>${esc(componentTooltip(c))}</title>`;
   let body = "";
   switch (c.kind) {
     case "ic": case "module": {
@@ -137,31 +145,46 @@ function drawComponent(c: BoardComponent): string {
       }
       body += `<rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="0.12" class="${c.kind === "module" ? "cv-metal" : "cv-ic"}"/>`;
       if (c.kind === "ic") body += `<circle cx="${x + 0.3}" cy="${y + 0.3}" r="0.1" class="cv-ic-dot"/>`;
-      body += tag(c.name, 0.55, c.kind === "module" ? "cv-ic-txt cv-dark" : "cv-ic-txt", -0.25) + tag(c.ref, 0.4, c.kind === "module" ? "cv-ic-txt cv-dark" : "cv-ic-txt", 0.45);
       break;
     }
     case "crystal": case "oscillator":
-      body += `<rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="${c.kind === "crystal" ? small / 2 : 0.1}" class="cv-metal"/>` + tag(c.name, 0.4, "cv-ic-txt cv-dark");
+      body += `<rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="${c.kind === "crystal" ? small / 2 : 0.1}" class="cv-metal"/>`;
       break;
     case "button":
-      body += `<rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="0.1" class="cv-btn-sq"/><circle cx="${cx}" cy="${cy}" r="${small * 0.3}" class="cv-btn-cap"/>` + label(cx, y + hh + 0.45, c.ref, 0.36, "cv-silk");
+      body += `<rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="0.1" class="cv-btn-sq"/><circle cx="${cx}" cy="${cy}" r="${small * 0.3}" class="cv-btn-cap"/>`;
       break;
     case "led":
-      body += `<rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="0.05" class="cv-smd-led"${c.pin ? ` data-led="${esc(c.pin)}"` : ""}/>` + label(cx, y + hh + 0.42, c.ref, 0.34, "cv-silk");
+      body += `<rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="0.05" class="cv-smd-led"${c.pin ? ` data-led="${esc(c.pin)}"` : ""}/>`;
       break;
     case "usb": case "jack": case "connector":
-      body += `<rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="0.15" class="${c.kind === "usb" ? "cv-metal" : "cv-jack"}"/>` + tag(c.ref, 0.4, c.kind === "usb" ? "cv-ic-txt cv-dark" : "cv-ic-txt");
+      body += `<rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="0.15" class="${c.kind === "usb" ? "cv-metal" : "cv-jack"}"/>`;
       break;
     case "regulator":
-      body += `<rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="0.08" class="cv-ic"/><rect x="${x + w * 0.2}" y="${y - 0.15}" width="${w * 0.6}" height="0.15" class="cv-lead-pad"/>` + tag(c.name, 0.34, "cv-ic-txt", -0.15) + tag(c.ref, 0.3, "cv-ic-txt", 0.35);
+      body += `<rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="0.08" class="cv-ic"/><rect x="${x + w * 0.2}" y="${y - 0.15}" width="${w * 0.6}" height="0.15" class="cv-lead-pad"/>`;
       break;
     case "jumper":
-      body += `<rect x="${x}" y="${y}" width="${w}" height="${hh}" class="cv-header"/>` + tag(c.ref, 0.34, "cv-silk");
+      body += `<rect x="${x}" y="${y}" width="${w}" height="${hh}" class="cv-header"/>`;
       break;
     default:
-      body += `<rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="0.08" class="${c.kind === "inductor" ? "cv-ic" : "cv-res"}"/>` + (small >= 0.8 ? tag(c.ref, 0.34, "cv-ic-txt") : "");
+      body += `<rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="0.08" class="${c.kind === "inductor" ? "cv-ic" : "cv-res"}"/>`;
   }
-  return `<g class="cv-onboard" data-ref="${esc(c.ref)}">${title}${body}</g>`;
+  const pads = (c.pads ?? []).map(([px, py, pw, ph]) => `<rect x="${px}" y="${py}" width="${pw}" height="${ph}" class="cv-lead-pad"/>`).join("");
+  return `<g class="cv-onboard" data-ref="${esc(c.ref)}"${c.control ? ` data-board-button="${esc(c.ref)}"` : ""}${c.side === "bottom" ? ' opacity=".24"' : ""}>${title}${pads}${body}</g>`;
+}
+
+function drawBoardLabel(l: BoardLabel, dark = false): string {
+  const [x, y, w, h] = l.box;
+  const leader = l.leader ? `<path data-label-leader="${esc(l.id)}" d="M${l.leader.join(" ")}L${x + w / 2} ${y + h / 2}" fill="none" stroke="#b6c8ce" stroke-width=".035" pointer-events="none"/>` : "";
+  return leader + `<text data-board-label="${esc(l.id)}"${l.owner ? ` data-label-owner="${esc(l.owner)}"` : ""} x="${l.x}" y="${l.y}" font-size="${l.size}" style="font-family:Arial,sans-serif;stroke:none${dark ? ";fill:#182126" : ""}" text-anchor="${l.anchor??"middle"}" class="cv-silk"${l.rotate ? ` transform="rotate(${l.rotate} ${l.x} ${l.y})"` : ""}>${esc(l.text)}</text>`;
+}
+
+/** Include protruding connectors and outside callouts in every preview surface. */
+export function boardViewBox(def: PartDef): string {
+  const boxes = def.style ? [...(def.style.outline ?? []).map(([x,y]) => [x,y,0,0]), ...boardObstacles(def).map(o => o.box), ...boardLabels(def).map(l => l.box)] : [];
+  const x = Math.min(-0.5, ...boxes.map(b => b[0])) - 0.3, y = Math.min(-0.5, ...boxes.map(b => b[1])) - 0.3;
+  const right = Math.max(def.w - 0.5, ...boxes.map(b => b[0] + b[2])) + 0.3;
+  const bottom = Math.max(def.h - 0.5, ...boxes.map(b => b[1] + b[3])) + 0.3;
+  return `${x} ${y} ${right - x} ${bottom - y}`;
 }
 
 /** Generic development board: outline, headers, processor, USB and pin labels from the board definition. */
@@ -196,12 +219,16 @@ export function drawBoard(def: PartDef): string {
     for (const side of ["bottom", "top"] as const) s += `<path d="${pcb.silk[side]}" fill="none" stroke="#e1e6dc" stroke-width=".035" opacity="${side === "bottom" ? 0.12 : 0.55}"/>`;
   }
   for (const [x, y, r] of st.holes ?? []) s += `<circle cx="${x}" cy="${y}" r="${r + ring / 2}" fill="none" stroke-width="${ring}" class="cv-hole-ring"/>`;
-  for (const t of st.silk ?? []) s += `<text x="${t.x}" y="${t.y}" font-size="${t.size}" text-anchor="${t.anchor ?? "middle"}" class="cv-silk cv-print"${t.rotate ? ` transform="rotate(${t.rotate === 90 ? 90 : -90} ${t.x} ${t.y})"` : ""}>${esc(t.text)}</text>`;
+
   if (st.usb) s += `<rect x="${st.usb[0]}" y="${st.usb[1]}" width="${st.usb[2]}" height="${st.usb[3]}" rx="0.2" class="cv-metal"/>`;
-  for (const [x, y, w, hh] of st.headers) s += `<rect x="${x}" y="${y}" width="${w}" height="${hh}" class="cv-header"/>`;
+  for (const [i, [x, y, w, hh]] of st.headers.entries()) {
+    const component = st.components?.find(c => c.headerIndex === i);
+    s += `<g${component ? ` class="cv-onboard" data-ref="${esc(component.ref)}"` : ""}>${component ? `<title>${esc(componentTooltip(component))}</title>` : ""}<rect x="${x}" y="${y}" width="${w}" height="${hh}" class="cv-header"/></g>`;
+  }
   if (st.chip) { const [x, y, w, hh, name] = st.chip; s += `<rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="0.15" class="cv-ic"/>` + label(x + w / 2, y + hh / 2 + 0.2, name, fitSize(name, 0.55) * Math.min(1.6, w / 2.2), "cv-ic-txt"); }
   if (st.led) s += `<circle cx="${st.led[0]}" cy="${st.led[1]}" r="0.3" class="cv-smd-led" data-led="L"/>` + label(st.led[0] + 0.7, st.led[1] + 0.2, "L", 0.42, "cv-silk");
   for (const c of [...(st.components ?? [])].sort((a, b) => Number(a.side !== "bottom") - Number(b.side !== "bottom"))) {
+    if (c.headerIndex !== undefined) continue;
     if (!st.pcb) { s += drawComponent(c); continue; }
     const cx = c.x + c.w / 2, cy = c.y + c.h / 2;
     const metal = ["usb", "crystal", "oscillator"].includes(c.kind);
@@ -210,7 +237,6 @@ export function drawBoard(def: PartDef): string {
     s += `<g class="cv-onboard" data-ref="${esc(c.ref)}" data-side="${c.side}" transform="rotate(${c.rot ?? 0} ${cx} ${cy})"${c.side === "bottom" ? ' opacity=".24"' : ""}><title>${esc(`${c.ref} · ${c.name}: ${c.detail}`)}</title>`;
     s += `<rect x="${c.x}" y="${c.y}" width="${c.w}" height="${c.h}" rx=".04" fill="${fill}"${c.kind === "led" ? ' class="cv-smd-led"' : ""}${c.pin ? ` data-led="${esc(c.pin)}"` : ""}/>`;
     if (c.kind === "button") s += `<circle cx="${cx}" cy="${cy}" r="${Math.min(c.w, c.h) * 0.28}" fill="#8b9093"/>`;
-    if (Math.min(c.w, c.h) > 0.65) s += label(cx, cy + 0.1, c.ref, Math.min(0.3, c.w / Math.max(1, c.ref.length) * 1.2), "cv-silk");
     s += `</g>`;
   }
   if (st.pcb) {
@@ -218,34 +244,15 @@ export function drawBoard(def: PartDef): string {
       const r = st.pcb.pads[st.pcb.pinPads[pin.id]][7] / 2;
       s += `<circle cx="${pin.x}" cy="${pin.y}" r="${r}" class="cv-hole"/>`;
     }
-  } else s += `<path d="${holes(def.pins, 0.18)}" class="cv-hole"/>`;
-  const at = { has: (key: string) => { const [x, y] = key.split(",").map(Number); return def.pins.some(p => Math.abs(p.x - x) < 0.02 && Math.abs(p.y - y) < 0.02); } };
-  const pinLabelStart = s.length;
-  for (const q of def.pins) {
-    const text = (q.label ?? q.id).replace(/ · pin \d+$/, "").replace(/^P\d[AB]?\./, "");
-    const pcbLabel = st.pinLabels?.[q.id];
-    if (pcbLabel) {
-      s += label(pcbLabel[0], pcbLabel[1], text, Math.min(pcbLabel[2], 0.84 / Math.max(1, text.length * 0.6)), "cv-silk");
-      continue;
-    }
-    const column = at.has(`${q.x},${q.y - 1}`) && at.has(`${q.x},${q.y + 1}`) || (at.has(`${q.x - 1},${q.y}`) !== at.has(`${q.x + 1},${q.y}`) && (at.has(`${q.x},${q.y - 1}`) || at.has(`${q.x},${q.y + 1}`)) && !at.has(`${q.x + 2},${q.y}`) && !at.has(`${q.x - 2},${q.y}`));
-    const below = at.has(`${q.x},${q.y - 1}`) ? true : at.has(`${q.x},${q.y + 1}`) ? false : q.y < def.h / 2;
-    if (column) {
-      const right = !at.has(`${q.x + 1},${q.y}`);
-      s += `<text x="${q.x + (right ? 0.55 : -0.55)}" y="${q.y + 0.14}" font-size="0.34" class="cv-silk" text-anchor="${right ? "start" : "end"}">${esc(text)}</text>`;
-    }
-    else {
-      const size = Math.min(0.36, 0.84 / Math.max(1, text.length * 0.6));
-      let ly = below ? q.y + 1.15 : q.y - 0.7;
-      for (const [hx, hy, hr] of st.holes ?? []) {
-        if (Math.abs(hx - q.x) > hr + 0.75) continue;
-        const top = ly - size, bottom = ly + 0.05, near = hy - hr - ring - 0.03, far = hy + hr + ring + 0.03;
-        if (bottom > near && top < far) ly = below ? far + size : near - 0.05;
-      }
-      s += label(q.x, ly, text, size, "cv-silk");
-    }
-  }
-  if (st.pcb) s = s.slice(0, pinLabelStart) + `<g data-pin-labels="" fill="#fff" stroke="${esc(st.color)}" stroke-width=".12" stroke-linejoin="round" paint-order="stroke">${s.slice(pinLabelStart)}</g>`;
+  } else s += def.pins.map(q => `<circle cx="${q.x}" cy="${q.y}" r=".18" class="cv-hole"><title>${esc(`${q.number ?? q.id}: ${q.label ?? q.id}${q.fpga ? ` · ${q.fpga}` : ""}${q.detail ? ` · ${t(q.detail)} · ${q.source ?? ""}` : ""}`)}</title></circle>`).join("");
+  if (def.role === "fpga") s += `<path data-pin-one="P1" d="M2.55 4.55h.3l-.3 .3Z" fill="#fff"/><title>${esc(t("Pin 1"))}: P1</title>`;
+  const labels = boardLabels(def);
+  s += labels.filter(l => l.kind !== "pin").map(l => drawBoardLabel(l,
+    !!l.owner && (st.components ?? []).some(c => c.ref === l.owner && ["usb", "module", "crystal", "oscillator"].includes(c.kind)))).join("");
+  s += `<g data-pin-labels="" fill="#fff">${labels.filter(l => l.kind === "pin").map(l => {
+    const pin = def.pins.find(p => p.id === l.id)!;
+    return `<g><title>${esc(`${pin.number ?? pin.id}: ${pin.label ?? pin.id}${pin.fpga ? ` · ${pin.fpga}` : ""}${pin.detail ? ` · ${t(pin.detail)} · ${pin.source ?? ""}` : ""}`)}</title>${drawBoardLabel(l)}</g>`;
+  }).join("")}</g>`;
   return s;
 }
 
@@ -309,10 +316,7 @@ export function drawPart(def: PartDef, inst: PartInst): string {
       return s + def.pins.map((q) => label(q.x, q.y === 1 ? 2.1 : 9.3, q.label ?? q.id, fitSize(q.label ?? q.id, 0.4), "cv-silk")).join("");
     }
     case "fpga": {
-      let s = body("cv-fpga", 0.5) + `<rect x="2.5" y="4.5" width="20" height="2" class="cv-header"/><path d="${holes(def.pins, 0.18)}" class="cv-hole"/>`;
-      s += label(12.5, 1.9, def.name, 0.9, "cv-silk cv-bold") + label(12.5, 3.3, t("Your HDL design drives this header."), 0.55, "cv-silk");
-      def.pins.forEach((q, i) => { s += label(q.x, i % 2 ? 7.4 : 4.1, (q.label ?? "").replace("GPIO", ""), 0.38, "cv-silk"); });
-      return s;
+      return drawBoard({ ...def, style: { color: "#235d8a", headers: [[2.5, 4.5, 20, 2]] } });
     }
     case "led": {
       const c = LED_RGB[p.color ?? "red"] ?? LED_RGB.red;
@@ -356,6 +360,16 @@ export class CircuitView {
   private instruments: InstrumentPanel | null = null;
   private placing: string | null = null;
   private selected: string | null = null;
+  private readonly heldBoardButtons = new Map<string, Set<string>>();
+  private get simulationDoc(): CircuitDoc {
+    const contacts = this.doc.parts.flatMap(p => {
+      const def = this.def(p);
+      return def ? boardButtonContacts(def, this.heldBoardButtons.get(p.id) ?? []).map(([a, b], i) => ({
+        id: `contact-${p.id}-${i}`, a: pinKey(p.id, a), b: pinKey(p.id, b)
+      })) : [];
+    });
+    return contacts.length ? { ...this.doc, wires: [...this.doc.wires, ...contacts] } : this.doc;
+  }
   private wireFrom: PinHit | null = null;
   private wireColor = COLORS[0];
   private view = { x: 20, y: 20, k: 1.6 };
@@ -403,7 +417,7 @@ export class CircuitView {
     if(typeof document!=="undefined") document.addEventListener("siliconbench:pcbs-changed", () => { if(this.mounted)this.refreshLibrary(); this.remote?.configure(this.doc,this.definitions); }, {signal:this.importedEvents.signal});
     const def = bench.board.def;
     const table = def.wiring?.tables["GPIO 2x20"] ?? [];
-    this.fpga = fpgaTemplate(def.name, Object.fromEntries(table.map((r) => [String(r[0]), String(r[1])])));
+    this.fpga = fpgaTemplate(def.name, Object.fromEntries(table.map((r) => [String(r[0]), String(r[1])])), def.id === "c5g" ? "JP9" : undefined);
     this.extra = [this.fpga];
     this.storeKey = `circuit:${projectIdentity(bench.project)}`;
     this.source = bench.project.circuit === undefined ? "" : JSON.stringify(bench.project.circuit);
@@ -464,7 +478,7 @@ export class CircuitView {
 
   private starter(): CircuitDoc {
     const doc = emptyCircuit();
-    doc.parts.push({ id: "board1", type: "fpga-board", x: 0, y: 0 }, { id: "bb1", type: "breadboard-half", x: 0, y: 11 });
+    doc.parts.push({ id: "board1", type: "fpga-board", x: 0, y: 0 }, { id: "bb1", type: "breadboard-half", x: 0, y: 12 });
     return doc;
   }
 
@@ -511,7 +525,7 @@ export class CircuitView {
   private libraryMarkup(): string {
     const categories = new Map<string, PartDef[]>();
     for (const d of [this.fpga, ...CATALOG, ...(this.doc?.customParts ?? [])]) { const name = d.family ?? (d.category === "boards" ? "Boards" : d.category === "prototyping" ? "Prototyping" : "Parts"); if (!categories.has(name)) categories.set(name, []); categories.get(name)!.push(d); }
-    return `<button class="sb-btn" data-design>${t("Design part")}</button><button class="sb-btn" data-library-export>${t("Export part library")}</button><label class="sb-btn">${t("Import part library")}<input type="file" accept=".json,application/json" data-library-import hidden></label><input class="sb-input" type="search" data-search aria-label="${t("Search parts")}" placeholder="${t("Search parts")}"><p class="sb-note" data-library-message role="status"></p>` + [...categories].map(([name, items]) => `<details class="cv-cat"${["Parts", "Indicators", "Custom parts"].includes(name) ? " open" : ""}><summary>${t(name)} (${items.length})</summary>${items.map(d => `<button class="cv-item" data-place="${esc(d.type)}" data-search-text="${esc(`${d.name} ${translationIn(d.name, "pt")} ${d.type} ${name} ${translationIn(name, "pt")}`)}" draggable="true" title="${esc(t(d.name))}"><svg viewBox="-.7 -.9 ${d.w + .4} ${d.h + .6}" aria-hidden="true">${drawThumbnail(d)}</svg><span>${esc(t(d.name))}<small>${t(simulationFlag(d))}</small></span></button>`).join("")}</details>`).join("");
+    return `<button class="sb-btn" data-design>${t("Design part")}</button><button class="sb-btn" data-library-export>${t("Export part library")}</button><label class="sb-btn">${t("Import part library")}<input type="file" accept=".json,application/json" data-library-import hidden></label><input class="sb-input" type="search" data-search aria-label="${t("Search parts")}" placeholder="${t("Search parts")}"><p class="sb-note" data-library-message role="status"></p>` + [...categories].map(([name, items]) => `<details class="cv-cat"${["Parts", "Indicators", "Custom parts"].includes(name) ? " open" : ""}><summary>${t(name)} (${items.length})</summary>${items.map(d => `<button class="cv-item" data-place="${esc(d.type)}" data-search-text="${esc(`${d.name} ${translationIn(d.name, "pt")} ${d.type} ${name} ${translationIn(name, "pt")}`)}" draggable="true" title="${esc(t(d.name))}"><svg viewBox="${boardViewBox(d)}" aria-hidden="true">${drawThumbnail(d)}</svg><span>${esc(t(d.name))}<small>${t(simulationFlag(d))}</small></span></button>`).join("")}</details>`).join("");
   }
 
   private refreshLibrary() { $(this.root, ".cv-lib").innerHTML = this.libraryMarkup(); this.wireLibrary(); void this.mountThumbnails(); }
@@ -577,13 +591,13 @@ export class CircuitView {
     this.lastElectrical = performance.now(); this.failures = new FailureTracker(); this.localEvaluator = null;
     const ids = new Set(this.doc.parts.map(p => p.id));
     for (const id of this.partMarkup.keys()) if (!ids.has(id)) this.partMarkup.delete(id);
-    this.nets = buildNets(this.doc, this.definitions);
+    this.nets = buildNets(this.simulationDoc, this.definitions);
     this.pins = [];
     for (const p of this.doc.parts) {
       const d = this.def(p);
       if (!d) continue;
       const host = d.role === "breadboard" || d.role === "perfboard";
-      for (const pin of d.pins) { const [x, y] = pinWorld(d, p, pin); this.pins.push({ key: pinKey(p.id, pin.id), x, y, host, label: `${p.id} · ${pin.label ?? pin.id}` }); }
+      for (const pin of d.pins) { const [x, y] = pinWorld(d, p, pin); this.pins.push({ key: pinKey(p.id, pin.id), x, y, host, label: `${p.id} · ${pin.label ?? pin.id}${pin.detail ? ` · ${t(pin.detail)} · ${pin.source ?? ""}` : ""}` }); }
     }
     for (const p of this.mounted ? this.doc.parts : []) if (!this.geometryRequested.has(p.type)) {
       this.geometryRequested.add(p.type);
@@ -596,7 +610,7 @@ export class CircuitView {
   }
 
   private syncMcus() {
-    if (this.remote) { this.remote.configure(this.doc, this.definitions); return; }
+    if (this.remote) { this.remote.configure(this.simulationDoc, this.definitions); return; }
     if (this.remotePending || this.workerRequired) return;
     const fw = this.doc.firmware ?? {};
     for (const id of [...this.mcus.keys()]) if (fw[id] !== this.mcus.get(id)!.hex || !this.doc.parts.some((p) => p.id === id)) this.mcus.delete(id);
@@ -732,7 +746,12 @@ export class CircuitView {
     const box = this.svgEl.getBoundingClientRect();
     if (!box.width || !this.doc.parts.length) return;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (const p of this.doc.parts) { const d = this.def(p); if (!d) continue; const [w, hh] = sizeOf(d, p.rot); x0 = Math.min(x0, p.x - 1); y0 = Math.min(y0, p.y - 1); x1 = Math.max(x1, p.x + w); y1 = Math.max(y1, p.y + hh); }
+    for (const p of this.doc.parts) {
+      const d = this.def(p); if (!d) continue; const [w, hh] = sizeOf(d, p.rot); x0 = Math.min(x0, p.x - 1); y0 = Math.min(y0, p.y - 1); x1 = Math.max(x1, p.x + w); y1 = Math.max(y1, p.y + hh);
+      // Board outlines may extend past the pin box (FPGA template title, module antennas): include them unrotated.
+      const outline = d.style?.outline;
+      if (outline && !p.rot) for (const [ox, oy] of outline) { x0 = Math.min(x0, p.x + ox - 0.5); y0 = Math.min(y0, p.y + oy - 0.5); x1 = Math.max(x1, p.x + ox + 0.5); y1 = Math.max(y1, p.y + oy + 0.5); }
+    }
     for (const label of this.world.querySelectorAll<SVGGraphicsElement>(".cv-dc-label")) {
       label.removeAttribute("transform");
       const rect = label.getBoundingClientRect();
@@ -892,10 +911,38 @@ export class CircuitView {
       this.world.querySelectorAll<SVGGElement>(".cv-r-led").forEach((g) => g.classList.toggle("cv-lit", !!st.leds.get(g.dataset.part!)));
       this.world.querySelectorAll<SVGGElement>(".cv-r-seg7,.cv-r-indicator").forEach((g) => { const seg = st.segments.get(g.dataset.part!); g.querySelectorAll<SVGElement>("[data-seg]").forEach((e) => e.classList.toggle("cv-on", !!seg?.[e.dataset.seg!])); });
       for (const p of this.doc.parts) {
-        const d13 = this.def(p)?.role === "avr" ? this.avrPin(p, "D13") : undefined;
+        const def = this.def(p);
+        const d13 = def?.role === "avr" ? this.avrPin(p, "D13") : undefined;
         if (d13) this.world.querySelectorAll(`[data-part="${CSS.escape(p.id)}"] [data-led=L], [data-part="${CSS.escape(p.id)}"] [data-led=D13]`).forEach((e) => e.classList.toggle("cv-on", st.level(pinKey(p.id, d13)) === 1));
+        if (def) for (const component of def.style?.components ?? []) {
+          if (!component.control && !(component.source && component.kind === "led")) continue;
+          const group = this.world.querySelector(`[data-part="${CSS.escape(p.id)}"] [data-ref="${CSS.escape(component.ref)}"]`);
+          if (component.source && component.kind === "led") {
+            const lit = boardLedState(def, component, pin => st.level(pinKey(p.id, pin)), pin => st.voltage(pinKey(p.id, pin)));
+            group?.querySelectorAll(".cv-smd-led").forEach(e => e.classList.toggle("cv-on", lit === true));
+          }
+          if (component.control) group?.querySelector(".cv-btn-cap")?.classList.toggle("cv-on", this.heldBoardButtons.get(p.id)?.has(component.ref) === true);
+        }
       }
+      const dcPanel = this.root?.querySelector<HTMLElement>("[data-onboard-dc]");
+      const selected = this.doc.parts.find(p => p.id === this.selected);
+      if (dcPanel && selected) dcPanel.innerHTML = this.onboardDC(selected);
       this.status(st);
+  }
+
+  private onboardDC(part: PartInst): string {
+    const def = this.def(part);
+    if (!def) return "";
+    const reports = boardDCReport(def, pin => this.state?.dc?.branchCurrents[pinKey(part.id, pin)], pin => this.state?.voltage(pinKey(part.id, pin)) ?? null);
+    if (!reports.length) return "";
+    const number = (v: number | null) => v == null ? t("not modelled") : String(Number(v.toPrecision(4)));
+    return `<p>${t("On-board DC report")}</p><p class="sb-note">${t("Modelled rail load only; unmodelled internal consumption and thermal limits are excluded.")}</p>`
+      + reports.map(r => `<p><code>${esc(r.ref)}</code>: ${number(r.voltage)} V`
+        + (r.modelledAmps == null ? "" : ` · ${number(r.modelledAmps * 1000)} mA ${t("modelled load")}`)
+        + (r.maxAmps == null ? "" : ` · ${r.maxAmps * 1000} mA ${t("device output rating")}`)
+        + (r.supplyRange ? ` · ${r.supplyRange.join("–")} V ${t("VDD operating range")}` : "")
+        + (r.maxAmps && r.modelledAmps != null && r.modelledAmps > r.maxAmps ? ` · ${t("Above device output rating")}` : "")
+        + ` <a href="${esc(r.source)}" target="_blank" rel="noopener noreferrer">${t("Datasheet")}</a></p>`).join("");
   }
 
   /** Update only effect layers; CSS owns the brief smoke animation. */
@@ -1000,6 +1047,7 @@ export class CircuitView {
       ${d.contacts ? `<p class="sb-note">${t("Click a segment to toggle a DIP switch; click a key to press or release it. Click the encoder arrows or drag its dial; click the centre to toggle its push button.")}</p>` : ""}
       ${d.source ? `<p><a class="sb-btn sb-ghost" href="${esc(d.source.url)}" target="_blank" rel="noopener noreferrer">${icon("external")}<span>${esc(t(d.source.label))}</span></a></p>` : ""}
       <p class="sb-note">${t("Pins")}: ${d.pins.length}</p>
+      ${d.style?.components?.some(c => c.dc) ? `<div data-onboard-dc>${this.onboardDC(p)}</div>` : ""}
       ${d.mcu || d.licence || d.docs?.length ? `<dl class="cv-facts">${d.mcu ? `<dt>${t("Processor")}</dt><dd>${esc(d.mcu)}</dd>` : ""}${d.run ? `<dt>${t("Simulation")}</dt><dd>${esc(t(d.run))}</dd>` : ""}${d.licence ? `<dt>${t("Licence")}</dt><dd>${esc(t(d.licence))}</dd>` : ""}</dl>${(d.docs ?? []).map((x) => `<a class="sb-btn sb-ghost cv-doc" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${icon("doc")}<span>${esc(t(x.label))}</span></a>`).join("")}` : ""}
       ${d.role === "avr" ? `<div class="cv-mcu"><label class="sb-btn">${icon("upload")}<span>${t("Load sketch (.hex)")}</span><input type="file" accept=".hex,.ihex" class="sb-visually-hidden" data-hex></label>
         ${this.doc.firmware?.[p.id] ? `<button class="sb-btn" data-mcu="reset">${icon("restart")}<span>${t("Reset")}</span></button><button class="sb-btn sb-ghost" data-mcu="remove">${icon("trash")}<span>${t("Remove sketch")}</span></button>` : ""}
@@ -1209,6 +1257,13 @@ export class CircuitView {
     canvas.addEventListener("drop", (e) => { const type = e.dataTransfer?.getData("text/x-siliconbench-part"); if (!type) return; e.preventDefault(); const [gx, gy] = this.grid(e); this.place(type, gx, gy); });
 
     const pointers = new Map<number, [number, number]>();
+    let boardPress: { part: string; ref: string } | null = null;
+    const releaseBoardButton = () => {
+      if (!boardPress) return;
+      this.heldBoardButtons.get(boardPress.part)?.delete(boardPress.ref);
+      boardPress = null;
+      this.rebuild();
+    };
     let encoderDrag: { id: string; x: number; steps: number; phase: number; snap: string } | null = null;
     let drag: { id: string; dx: number; dy: number; moved: boolean; snap: string } | null = null, pan: { x: number; y: number; vx: number; vy: number } | null = null, pinch: { d: number; k: number } | null = null;
     let pendingTouch: PointerEvent | null = null;
@@ -1245,6 +1300,14 @@ export class CircuitView {
         const p = this.doc.parts.find((q) => q.id === partEl.dataset.part)!;
         this.selected = p.id;
         const d = this.def(p)!, control = target.closest<SVGElement>("[data-contact],[data-encoder]");
+        const onboard = target.closest<SVGElement>("[data-board-button]");
+        if (onboard?.dataset.boardButton) {
+          const ref = onboard.dataset.boardButton;
+          if (!this.heldBoardButtons.has(p.id)) this.heldBoardButtons.set(p.id, new Set());
+          this.heldBoardButtons.get(p.id)!.add(ref);
+          boardPress = { part: p.id, ref };
+          canvas.setPointerCapture(e.pointerId); this.rebuild(); return;
+        }
         if (d.contacts === "encoder" && control?.dataset.encoder === "dial") {
           encoderDrag = { id: p.id, x: e.clientX, steps: 0, phase: Number(p.props?.phase ?? 0), snap: JSON.stringify(this.doc) }; canvas.setPointerCapture(e.pointerId); return;
         }
@@ -1314,6 +1377,7 @@ export class CircuitView {
       }
     });
     const cancel = () => {
+      releaseBoardButton();
       if (encoderDrag) { pushHistory(this.undo, encoderDrag.snap); encoderDrag = null; this.persist(); }
       if (this.solderHold) { cancelAnimationFrame(this.solderHold.raf); this.solderHold = null; this.overlay.innerHTML = ""; $(this.root, "[data-thermo]").hidden = true; }
       if (drag) {
@@ -1333,6 +1397,7 @@ export class CircuitView {
         pushHistory(this.undo, encoderDrag.snap); encoderDrag = null; this.changed();
       }
       if (pendingTouch?.pointerId === e.pointerId && !pinch) { const tap = pendingTouch; pendingTouch = null; pan = null; act(tap); }
+      releaseBoardButton();
       pointers.delete(e.pointerId);
       if (pointers.size < 2) pinch = null;
       if (this.solderHold) { this.solderEnd(); return; }

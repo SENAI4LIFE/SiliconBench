@@ -1,10 +1,11 @@
 import { importedPcbPackages } from "./pcb-view/packages.ts";
 import { PCB_SCOPE } from "./pcb-view/translations.ts";
 import { CATALOG, type PartDef } from "../circuit/catalog.ts";
+import { loadBoardGeometry } from "../circuit/pcb-load.ts";
 import { esc, h } from "./dom.ts";
 import { addTranslations, t } from "./i18n.ts";
 import { icon } from "./icons.ts";
-import { drawThumbnail } from "./circuit-view.ts";
+import { boardViewBox, drawThumbnail } from "./circuit-view.ts";
 import type { BoardPcb } from "../circuit/pcb/types.ts";
 
 export function pcbAttribution(source: BoardPcb["source"]): string {
@@ -36,9 +37,9 @@ const TEMPLATES: Template[] = [
 const kind = (p: PartDef["pins"][number]) => (p.power === 1 ? "power" : p.power === 0 ? "ground" : "signal");
 
 function pinout(d: PartDef): string {
-  return `<div class="lib-pinout"><div class="lib-left"><svg viewBox="-1.2 -1.2 ${d.w + 1.4} ${d.h + 1.4}" class="lib-big" role="img" aria-label="${esc(t(d.name))}">${drawThumbnail(d)}</svg>
-    ${d.style?.components?.length ? `<div class="lib-table" tabindex="0" role="region" aria-label="${esc(t(d.name))} ${t("On-board components")}"><table class="sb-table"><thead><tr><th>${t("Ref.")}</th><th>${t("Part")}</th><th>${t("Function")}</th></tr></thead><tbody>${d.style.components.map((c) => `<tr><td><code>${esc(c.ref)}</code></td><td>${esc(t(c.name))}</td><td>${esc(t(c.detail))}</td></tr>`).join("")}</tbody></table></div>` : ""}
-    <div class="lib-table" tabindex="0" role="region" aria-label="${esc(t(d.name))} ${t("Pinout")}"><table class="sb-table"><thead><tr><th>${t("Pin")}</th><th>${t("Name")}</th><th>${t("Type")}</th></tr></thead><tbody>${d.pins.map((p) => `<tr><td><code>${esc(p.id)}</code></td><td>${esc(p.label ?? p.id)}</td><td class="lib-${kind(p)}">${t(kind(p))}</td></tr>`).join("")}</tbody></table></div></div>`;
+  return `<div class="lib-pinout"><div class="lib-left"><svg data-board-preview="${esc(d.type)}" viewBox="${boardViewBox(d)}" class="lib-big" role="img" aria-label="${esc(t(d.name))}">${drawThumbnail(d)}</svg>
+    ${d.style?.components?.length ? `<div class="lib-table" tabindex="0" role="region" aria-label="${esc(t(d.name))} ${t("On-board components")}"><table class="sb-table"><thead><tr><th>${t("Ref.")}</th><th>${t("Part")}</th><th>${t("Function")}</th></tr></thead><tbody>${d.style.components.map((c) => `<tr><td><code>${esc(c.ref)}</code></td><td>${esc(t(c.name))}${c.value && c.value!==c.name ? `<br><small>${esc(c.value)}</small>` : ""}${c.package ? `<br><small>${esc(t(c.package))}</small>` : ""}</td><td>${esc(t(c.detail.split(" position approximate; from ")[0]))}${c.approx && c.layoutSource ? `<br><small>${t("Approximate position")} &middot; <a href="${esc(c.layoutSource)}" target="_blank" rel="noopener noreferrer">${t("Component layout")}</a></small>` : ""}${c.source ? `<br><a href="${esc(c.source)}" target="_blank" rel="noopener noreferrer">${t("Source")}</a>` : ""}</td></tr>`).join("")}</tbody></table></div>` : ""}
+    <div class="lib-table" tabindex="0" role="region" aria-label="${esc(t(d.name))} ${t("Pinout")}"><table class="sb-table"><thead><tr><th>${t("Pin")}</th><th>${t("Name")}</th><th>${t("Type")}</th></tr></thead><tbody>${d.pins.map((p) => `<tr><td><code>${esc(p.id)}</code></td><td>${esc(p.label ?? p.id)}</td><td class="lib-${kind(p)}">${t(kind(p))}${p.detail ? `<br><small>${esc(t(p.detail))}</small>` : ""}</td></tr>`).join("")}</tbody></table></div></div>`;
 }
 
 export function buildLibrary(root: HTMLElement, base: string) {
@@ -47,7 +48,7 @@ export function buildLibrary(root: HTMLElement, base: string) {
     <header class="lib-head"><h1>${t("Boards and templates")}</h1><p>${t("Development boards with published schematics and pinouts. Add them in the Circuit view.")}</p></header>
     <h2>${icon("board")}${t("Boards")}</h2>
     <div class="lib-grid">${boards.map((d) => `<article class="lib-card">
-      <div class="lib-thumb"><svg viewBox="-1.2 -1.2 ${d.w + 1.4} ${d.h + 1.4}" aria-hidden="true">${drawThumbnail(d)}</svg></div>
+      <div class="lib-thumb"><svg data-board-preview="${esc(d.type)}" viewBox="${boardViewBox(d)}" aria-hidden="true">${drawThumbnail(d)}</svg></div>
       <h3>${esc(t(d.name))}</h3>
       <dl>${d.mcu ? `<dt>${t("Processor")}</dt><dd>${esc(d.mcu)}</dd>` : ""}${d.run ? `<dt>${t("Simulation")}</dt><dd>${esc(t(d.run))}</dd>` : ""}${d.licence ? `<dt>${t("Licence")}</dt><dd>${esc(t(d.licence))}</dd>` : ""}</dl>
       ${d.style?.pcb ? pcbAttribution(d.style.pcb.source) : ""}
@@ -64,6 +65,13 @@ export function buildLibrary(root: HTMLElement, base: string) {
       <dl><dt>${t("Publisher")}</dt><dd>${esc(x.publisher)}</dd><dt>${t("Boards")}</dt><dd>${esc(x.boards)}</dd></dl>
       <div class="lib-actions">${x.local ? `<a class="sb-btn sb-primary" href="${esc(base + x.browse)}" download>${icon("download")}<span>${t("Download")}</span></a>` : `<a class="sb-btn" href="${esc(x.browse)}" target="_blank" rel="noopener noreferrer">${icon("external")}<span>${t("Browse")}</span></a>${x.zip ? `<a class="sb-btn sb-primary" href="${esc(x.zip)}" rel="noopener noreferrer">${icon("download")}<span>${t("Download ZIP")}</span></a>` : ""}`}</div></article>`).join("")}</div>
   </div>`;
+  for (const d of boards) void loadBoardGeometry(d.type).then(loaded => {
+    if (!loaded) return;
+    for (const svg of root.querySelectorAll<SVGSVGElement>("svg[data-board-preview]")) if (svg.dataset.boardPreview === d.type) {
+      svg.innerHTML = drawThumbnail(d);
+      svg.setAttribute("viewBox", boardViewBox(d));
+    }
+  }).catch(() => { /* The metadata drawing remains available offline. */ });
   root.querySelectorAll<HTMLElement>("[data-open-pcb]").forEach(button=>button.onclick=()=>document.dispatchEvent(new CustomEvent("siliconbench:open-pcb",{detail:button.dataset.openPcb})));
   const local = root.querySelector<HTMLElement>("[data-local]");
   if (local) fetch(base + "examples/counter/counter.json", { method: "HEAD" }).then((r) => { if (!r.ok) local.remove(); }, () => local.remove());

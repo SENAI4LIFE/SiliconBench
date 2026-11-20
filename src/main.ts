@@ -34,7 +34,7 @@ function shell(embedded: Embedded | null): HTMLElement {
   const app = h("div", { class: "sb-app" });
   app.innerHTML = `
   <header class="sb-topbar">
-    <div class="sb-brand"><img src="" alt="" width="28" height="28" data-logo><b data-title>${esc(title)}</b><span class="sb-sep">/</span><span data-subtitle>${esc(embedded?.options?.subtitle ?? t("Simulator"))}</span></div>
+    <a class="sb-brand" href="./" data-home title="${t("Start page")}" aria-label="${t("Start page")}"><img src="" alt="" width="28" height="28" data-logo><b data-title>${esc(title)}</b><span class="sb-sep">/</span><span data-subtitle>${esc(embedded?.options?.subtitle ?? t("Simulator"))}</span></a>
     <nav class="sb-tabs" role="tablist" data-abas>
       <button role="tab" data-tab="board" aria-selected="true" aria-label="${t("Simulator")}">${icon("board")}<span>${t("Simulator")}</span></button>
       <button role="tab" data-tab="library" aria-selected="false" aria-label="${t("Library")}">${icon("breadboard")}<span>${t("Library")}</span></button>
@@ -150,6 +150,7 @@ async function start() {
       if (embedded?.options?.legacyApi) installLegacyApi(bench, app);
       runExtension();
       document.dispatchEvent(new CustomEvent("siliconbench:ready", { detail: bench }));
+      if (!embedded?.project) rememberProject(bench.projectFile());
       return true;
     } catch (e) {
       candidate?.dispose();
@@ -162,6 +163,20 @@ async function start() {
     } finally { if (status) status.hidden = true; }
   };
 
+  // The brand returns to the start page: the welcome screen, or the top of an embedded project.
+  $(app, "[data-home]").onclick = (e) => {
+    e.preventDefault();
+    document.dispatchEvent(new CustomEvent("siliconbench:home"));
+    if (bench && !embedded?.project) {
+      if (!confirm(t("Return to the start page? The open project closes; save it first to keep unsaved changes."))) return;
+      rememberProject(bench.projectFile());
+      const root = bench.root; bench.dispose(); root.remove(); bench = null;
+      delete (window as unknown as { siliconbench?: Workbench }).siliconbench;
+      welcome.hidden = false; mount.hidden = true; renderRecent();
+      $(app, "[data-subtitle]").textContent = embedded?.options?.subtitle ?? t("Simulator");
+    }
+    $<HTMLElement>(app, '[data-tab="board"]').click();
+  };
   welcome.innerHTML = `<div class="sb-welcome">
     <div class="sb-hero"><h1>${t("Open a project")}</h1><p>${t("Simulate synthesised FPGA designs on a virtual board, cycle by cycle, in the browser.")}</p>
       <label class="sb-drop" data-drop tabindex="0">${icon("upload")}<b>${t("Drop a project package here")}</b><span>${t("or click to choose a .sbproj project or .json package, or a netlist (.v) with its constraints (.qsf, .xdc, .pcf)")}</span><input type="file" class="sb-visually-hidden" multiple accept=".sbproj,.json,.v,.qsf,.xdc,.pcf" data-file></label>
@@ -172,11 +187,12 @@ async function start() {
         <label>${t("Top entity (optional)")}<input class="sb-input" type="text" placeholder="${t("from the constraints")}" data-top-entity></label>
       </div>
       ${embedded ? "" : `<p><button class="sb-btn sb-primary" data-example>${icon("play")}<span>${t("Open the counter example")}</span></button></p>`}
+      <div class="sb-recent" data-recent hidden><h3>${t("Recent projects")}</h3><ul></ul></div>
       <p class="sb-note" data-loading hidden><span class="sb-spinner" style="display:inline-block;width:12px;height:12px;margin:0 6px -2px 0"></span>${t("Starting simulation")}</p>
       <div class="sb-error" data-error hidden></div></div>
     <div class="sb-panel"><h3>${icon("chip")}${t("Create a package")}</h3><p class="sb-note">${t("Synthesise the VHDL sources with GHDL and package the netlist, pins and clock:")}</p>
       <pre class="sb-cmd">python tools/package_project.py project.qsf -g CLK_HZ=1000 --clock-hz 1000</pre>
-      <ol class="sb-steps"><li><kbd>Space</kbd> ${t("Run or pause")}</li><li>${t("Magnifier")} · ${t("Components")} · ${t("Wiring")} · ${t("Logic analyser")}</li></ol></div>
+      <ol class="sb-steps"><li><kbd>Space</kbd> ${t("Run or pause")} · <kbd>Ctrl</kbd>+<kbd>S</kbd> ${t("Save project")} · <kbd>?</kbd> ${t("Keyboard shortcuts")}</li><li>${t("Magnifier")} · ${t("Components")} · ${t("Wiring")} · ${t("Logic analyser")}</li></ol></div>
   </div>`;
   const showEditor = (project?: ProjectPackage) => editHdl({
     boards: [...new Map([...index.map(b => [b.id, { id: b.id, name: b.name }] as const), ...[...boards.values()].map(b => [b.def.id, { id: b.def.id, name: b.def.name }] as const)]).values()],
@@ -213,6 +229,38 @@ ${diagnostic(e)}`); }
   drop.addEventListener("dragleave", () => drop.classList.remove("sb-over"));
   drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("sb-over"); void files([...(e.dataTransfer?.files ?? [])]); });
 
+  const renderRecent = () => {
+    const box = welcome.querySelector<HTMLElement>("[data-recent]");
+    if (!box || embedded?.project) return;
+    const list = recentProjects();
+    box.hidden = !list.length;
+    box.querySelector("ul")!.innerHTML = list.map((r, i) => `<li><button class="sb-btn" data-recent-open="${i}">${icon("play")}<span>${esc(r.name)}</span></button><span class="sb-note">${esc(r.project.board)} · ${esc(new Date(r.at).toLocaleString(getLang() === "pt" ? "pt-BR" : "en"))}</span><button class="sb-tool" data-recent-remove="${i}" title="${t("Remove from the list")}" aria-label="${t("Remove from the list")}">×</button></li>`).join("");
+    box.querySelectorAll<HTMLElement>("[data-recent-open]").forEach((b) => { b.onclick = () => { const r = recentProjects()[Number(b.dataset.recentOpen)]; if (r) void open(normalizeProject(r.project)); }; });
+    box.querySelectorAll<HTMLElement>("[data-recent-remove]").forEach((b) => { b.onclick = () => { forgetProject(Number(b.dataset.recentRemove)); renderRecent(); }; });
+  };
+  renderRecent();
+  // Keep the open project's latest state in the recent list when the page is hidden or closed.
+  const autosave = () => { if (bench && !embedded?.project) rememberProject(bench.projectFile()); };
+  addEventListener("pagehide", autosave);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") autosave(); });
+  const shortcuts = h("dialog", { class: "sb-dialog sb-shortcuts" }) as HTMLDialogElement;
+  shortcuts.innerHTML = `<h3>${t("Keyboard shortcuts")}</h3><table class="sb-table"><tbody>
+    <tr><td><kbd>Space</kbd></td><td>${t("Run or pause")}</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>${t("Save project")}</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>${t("Undo the last circuit edit")}</td></tr>
+    <tr><td><kbd>R</kbd></td><td>${t("Rotate the selected circuit part")}</td></tr>
+    <tr><td><kbd>Delete</kbd></td><td>${t("Remove the selected circuit part or wire")}</td></tr>
+    <tr><td><kbd>Esc</kbd></td><td>${t("Close menus, dialogs and capture")}</td></tr>
+    <tr><td><kbd>?</kbd></td><td>${t("Show this list")}</td></tr>
+    <tr><td>${t("Board keys")}</td><td>${t("Switches and buttons use the keys shown on each board control")}</td></tr>
+  </tbody></table><p><button class="sb-btn sb-primary" data-close>${t("Close")}</button></p>`;
+  app.appendChild(shortcuts);
+  $(shortcuts, "[data-close]").onclick = () => shortcuts.close();
+  document.addEventListener("keydown", (e) => {
+    const typing = (e.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable]");
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "s") { if (bench) { e.preventDefault(); bench.saveProject(); rememberProject(bench.projectFile()); } return; }
+    if (e.key === "?" && !typing && !e.ctrlKey && !e.metaKey) { e.preventDefault(); if (shortcuts.open) shortcuts.close(); else shortcuts.showModal(); }
+  });
   app.querySelectorAll<HTMLElement>("[data-export]").forEach((b) => { b.onclick = () => bench && void bench.exportAs(b.dataset.export as "png"); });
   $(app, "[data-top=capture]").onclick = () => bench && void bench.capture(true);
   buildImport($(app, "[data-import]"), (b) => { boards.set(b.def.id, b); if(!CATALOG.some(d=>d.type===b.def.id)) CATALOG.push(importedCircuitPart(b)); document.dispatchEvent(new CustomEvent("siliconbench:pcbs-changed")); const sel = welcome.querySelector<HTMLSelectElement>("[data-board]"); if (sel && ![...sel.options].some((o) => o.value === b.def.id)) sel.insertAdjacentHTML("afterbegin", `<option value="${esc(b.def.id)}">${esc(b.def.name)}</option>`); });
@@ -321,3 +369,22 @@ function buildHelp(el: HTMLElement) {
 }
 
 void start();
+
+interface RecentProject { name: string; at: number; project: ProjectPackage }
+const RECENT_KEY = "siliconbench:recent-projects", RECENT_MAX = 6, RECENT_BYTES = 3_000_000;
+function recentProjects(): RecentProject[] {
+  try { const list = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]"); return Array.isArray(list) ? list.filter((r) => r && typeof r.name === "string" && typeof r.at === "number" && r.project && typeof r.project.board === "string") : []; } catch { return []; }
+}
+/** Browser-local list of recently opened projects; it never leaves this device. */
+function rememberProject(project: ProjectPackage) {
+  try {
+    const entry: RecentProject = { name: project.name || "Project", at: Date.now(), project };
+    let list = [entry, ...recentProjects().filter((r) => r.name !== entry.name || r.project.board !== project.board)].slice(0, RECENT_MAX);
+    while (list.length > 1 && JSON.stringify(list).length > RECENT_BYTES) list = list.slice(0, -1);
+    if (JSON.stringify(list).length > RECENT_BYTES) return;
+    localStorage.setItem(RECENT_KEY, JSON.stringify(list));
+  } catch { /* Storage unavailable or full: the list is a convenience only. */ }
+}
+function forgetProject(i: number) {
+  try { const list = recentProjects(); list.splice(i, 1); localStorage.setItem(RECENT_KEY, JSON.stringify(list)); } catch { /* ignore */ }
+}

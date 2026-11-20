@@ -3,6 +3,7 @@ import { eagleBrdImporter } from "./eagle-brd.ts";
 import { gerberImporter } from "./gerber.ts";
 import { gltfImporter } from "./gltf.ts";
 import { kicadPcbImporter } from "./kicad-pcb.ts";
+import { padsAscImporter } from "./pads-asc.ts";
 import { NotImplementedImporter, type Importer } from "./types.ts";
 
 const planned = (id: string, label: string, extensions: string[], notes: string): Importer => ({
@@ -23,6 +24,7 @@ export const importers: Importer[] = [
   pcbPackageImporter,
   kicadPcbImporter,
   eagleBrdImporter,
+  padsAscImporter,
   gerberImporter,
   gltfImporter,
   verilogImporter,

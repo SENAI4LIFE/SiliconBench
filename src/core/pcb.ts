@@ -19,7 +19,11 @@ export interface PcbText {
   at: PcbPoint;
   text: string;
   size: number;
-  rotation: number
+  rotation: number;
+  hidden?: boolean;
+  anchor?: "start" | "middle" | "end";
+  part?: string;
+  role?: "reference" | "value";
 }
 export interface PcbLayer {
   id: string;
@@ -72,7 +76,9 @@ export interface PcbPart {
   side: "top" | "bottom";
   position: PcbPoint;
   rotation: number;
-  pins: string[]
+  pins: string[];
+  referenceText?: PcbText & { layer: string };
+  valueText?: PcbText & { layer: string };
 }
 export interface PcbDocument {
   format: "siliconbench-pcb";
@@ -186,6 +192,7 @@ export function validatePcbDocument(value: unknown): string[] {
     for (const p of d.parts) {
       count++;
       point(p.position);
+      for(const t of [p.referenceText,p.valueText])if(t){point(t.at);size(t.size);if(!Number.isFinite(t.rotation)||typeof t.text!=="string"||!layerIds.has(t.layer))throw Error("Invalid PCB part text");}
       if (![p.ref, p.value, p.footprint].every(s => typeof s === "string") || !Array.isArray(p.pins) || p.pins.some(id => !ids.has(id)) || !["top","bottom"].includes(p.side) || !Number.isFinite(p.rotation)) throw Error("Invalid PCB part");
     }
     if (Object.values(d.nets).some(v => !Array.isArray(v) || v.some(id => !ids.has(id)))) throw Error("Invalid PCB net mapping");
@@ -264,7 +271,9 @@ export function pcbForScreen(doc:PcbDocument):PcbDocument {
     })),drills:doc.drills.map(d=>({
       ...d,at:map(d.at),end:d.end?map(d.end):undefined
     })),parts:doc.parts.map(p=>({
-      ...p,position:map(p.position),rotation:-p.rotation
+      ...p,position:map(p.position),rotation:-p.rotation,
+      referenceText:p.referenceText?{...p.referenceText,at:map(p.referenceText.at),rotation:-p.referenceText.rotation}:undefined,
+      valueText:p.valueText?{...p.valueText,at:map(p.valueText.at),rotation:-p.valueText.rotation}:undefined
     }))
   };
 }

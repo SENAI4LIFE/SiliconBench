@@ -254,7 +254,13 @@ export function parseKicadDocument(text: string, name = "PCB"): PcbDocument {
     const pts = shapePoints(e[0] === "arc" ? ["gr_arc",...e.slice(1)] : e);
     if (pts) { const p = { id: `k${seq++}`, points: pts.map(transform), width: num(child(e,"width"),1,num(child(child(e,"stroke") ?? [],"width"),1,0.15)), net: net(e) }; pcbLayer(d,layer).paths.push(p); }
   };
-  const textItem = (e: SExpr[], transform: (p:PcbPoint)=>PcbPoint = p=>p, rotation = 0) => { const l = layerOf(e); if(!/SilkS$/.test(l)) return; const at = child(e,"at"), size = child(child(child(e,"effects") ?? [],"font") ?? [],"size"); pcbLayer(d,l).texts.push({ at: transform(xy(at)), text: String(e[e[0] === "fp_text" ? 2 : 1]), size: num(size,1,1), rotation: num(at,3)+rotation }); };
+  const textItem = (e: SExpr[], transform: (p:PcbPoint)=>PcbPoint = p=>p, part?:string) => {
+    const l=layerOf(e), reference=e[0]==="fp_text"&&e[1]==="reference"||e[0]==="property"&&e[1]==="Reference";
+    if(!/SilkS$/.test(l)&&!reference)return;
+    const at=child(e,"at"),effects=child(e,"effects")??[],size=child(child(effects,"font")??[],"size"),justify=child(effects,"justify");
+    const t={at:transform(xy(at)),text:String(e[e[0]==="fp_text"||e[0]==="property"?2:1]),size:num(size,1,1),rotation:-num(at,3),hidden:e.includes("hide")||child(e,"hide")?.[1]==="yes"||!/SilkS$/.test(l),anchor:(justify?.includes("left")?"start":justify?.includes("right")?"end":"middle") as "start"|"middle"|"end",...(reference?{role:"reference" as const,part}:{})};
+    pcbLayer(d,l).texts.push(t);return {...t,layer:l};
+  };
   for (const e of root) if (Array.isArray(e)) {
     if (/^gr_/.test(String(e[0])) || e[0] === "arc") { path(e); if(e[0] === "gr_text") textItem(e); }
     if(e[0] === "segment") { pcbLayer(d,layerOf(e)).paths.push({ id:`k${seq++}`, points:[xy(child(e,"start")),xy(child(e,"end"))],width:num(child(e,"width"),1),net:net(e) }); }
@@ -295,7 +301,7 @@ export function parseKicadDocument(text: string, name = "PCB"): PcbDocument {
       }
     });
     d.parts.push({ref:fp.reference,value:fp.value,footprint:fp.library,side:fp.side==="back"?"bottom":"top",position:[fp.x,fp.y],rotation:-fp.rotation,pins});
-    for(const e of f) if(Array.isArray(e)) { if(/^fp_(line|rect|circle|arc|poly)$/.test(String(e[0]))) { path(e,transform); if(layerOf(e)==="Edge.Cuts") { const pts=shapePoints(e); if(pts)d.outline.push(pts.map(transform)); } } if(e[0]==="fp_text")textItem(e,transform,-fp.rotation); }
+    for(const e of f) if(Array.isArray(e)) { if(/^fp_(line|rect|circle|arc|poly)$/.test(String(e[0]))) { path(e,transform); if(layerOf(e)==="Edge.Cuts") { const pts=shapePoints(e); if(pts)d.outline.push(pts.map(transform)); } } if(e[0]==="fp_text"||e[0]==="property"){const t=textItem(e,transform,fp.reference);if(t?.role==="reference")d.parts.at(-1)!.referenceText=t;} }
   });
   if(d.drills.length)pcbLayer(d,"Drill","drill");
   d.outline=stitchPcbOutline(d.outline);indexPcbNets(d); return assertPcb(d);

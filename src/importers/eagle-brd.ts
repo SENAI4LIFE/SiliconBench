@@ -1,4 +1,4 @@
-import { stitchPcbOutline, assertPcb, checkPcbText, emptyPcb, indexPcbNets, pcbLayer, PCB_LIMITS, type PcbPoint, type PcbDocument } from "../core/pcb.ts";
+import { stitchPcbOutline, assertPcb, checkPcbText, emptyPcb, indexPcbNets, pcbLayer, PCB_LIMITS, type PcbPoint, type PcbDocument, type PcbText } from "../core/pcb.ts";
 import type {
   Importer
 }
@@ -43,9 +43,11 @@ interface RawPart {
   w: number;
   h: number;
   rot: number;
-  side: string
+  side: string;
+  referenceText?: PcbText & { side: string; layer: string };
 }
 interface Raw {
+  texts: (PcbText & { side: string; layer: string })[];
   tracks: Edge[];
   vias: number[][];
   pads: RawPad[];
@@ -156,7 +158,7 @@ export function parseEagle(text: string): Raw {
   if(!board) throw Error('Not an Eagle XML board');
   expansionBudget(doc);
   const out: Raw = {
-    tracks: [], vias: [], pads: [], parts: [], edges: [], silk: [], holes: [], omitted: []
+    tracks: [], vias: [], pads: [], parts: [], edges: [], silk: [], holes: [], omitted: [], texts: []
   };
   const params = Object.fromEntries(descendants(board, 'param').map(n => [n.a.name, n.a.value]));
   const length = (key: string, fallback: number) => params[key] ? parseFloat(params[key]) * (params[key].endsWith('mil') ? 0.0254 : 1) : fallback;
@@ -173,6 +175,23 @@ export function parseEagle(text: string): Raw {
       const q = rotate([p[0] * (mirror ? -1 : 1), p[1]], rot);
       return [q[0] + +a.x, q[1] + +a.y];
     };
+    let referenceText:RawPart["referenceText"];
+    const attribute=kids(el,"attribute").find(n=>n.a.name==="NAME");
+    const candidates=pkg.children.filter(n=>n.tag==="text");
+    for(const n of candidates){
+      const reference=n.text===">NAME",value=n.text===">VALUE";
+      if(value)continue;
+      if(!reference&&!['21','22'].includes(n.a.layer))continue;
+      const smashed=a.smashed==="yes"&&reference,attrs=smashed?attribute?.a:n.a;
+      const ta=attrs??n.a,layer=mirror?(ta.layer==="22"||ta.layer==="26"?"F.SilkS":"B.SilkS"):(ta.layer==="22"||ta.layer==="26"?"B.SilkS":"F.SilkS");
+      const angle=Number((ta.rot??"").match(/R([\d.-]+)/)?.[1]??0);
+      const t={at:smashed?point(ta.x,ta.y):local(point(ta.x,ta.y)),text:reference?a.name:n.text??"",size:+ta.size||1,rotation:smashed?angle:rot+(mirror?-angle:angle),hidden:reference&&((smashed&&!attribute)||ta.display==="off"),anchor:(ta.align?.includes("right")?"end":ta.align?.includes("center")?"middle":"start") as "start"|"middle"|"end",side:layer==="B.SilkS"?"bottom":"top",layer,...(reference?{role:"reference" as const,part:a.name}:{})};
+      out.texts.push(t);if(reference)referenceText=t;
+    }
+    if(a.smashed==="yes"&&attribute&&!referenceText){
+      const t=attribute.a,layer=t.layer==="26"?"B.SilkS":"F.SilkS";
+      referenceText={at:point(t.x,t.y),text:a.name,size:+t.size||1,rotation:Number((t.rot??"").match(/R([\d.-]+)/)?.[1]??0),hidden:t.display==="off",anchor:"start",layer,side:layer==="B.SilkS"?"bottom":"top",role:"reference",part:a.name};out.texts.push(referenceText);
+    }
     const lines = kids(pkg, 'wire').filter(n => n.a.layer === '21' || n.a.layer === '22').map(n => eagleWire(n.a));// tDocu supplies complete body outlines when tPlace only has pad-clearance fragments.
     const geometry = (layer: string): Pt[] => {
       const points = kids(pkg, 'wire').filter(n => n.a.layer === layer).flatMap(n => sample(eagleWire(n.a)));
@@ -211,7 +230,7 @@ export function parseEagle(text: string): Raw {
     const bounds = body.length ? body : padBounds;
     const [minX,minY,maxX,maxY]=box(bounds);
     out.parts.push({
-      ref: a.name, value: a.value, package: a.package, at: local([(minX + maxX) / 2, (minY + maxY) / 2]), w: maxX - minX, h: maxY - minY, rot, side
+      ref: a.name, value: a.value, package: a.package, at: local([(minX + maxX) / 2, (minY + maxY) / 2]), w: maxX - minX, h: maxY - minY, rot, side, referenceText
     });
     for (const line of lines) out.silk.push({
       ...line, a: local(line.a), b: local(line.b), c: line.c && local(line.c), sweep: (line.sweep ?? 0) * (mirror ? -1 : 1), side
@@ -236,6 +255,7 @@ export function parseEagle(text: string): Raw {
     });
     for (const n of kids(sig, 'via')) out.vias.push([+n.a.x, +n.a.y, diameter(n.a, true) / 2, +n.a.drill / 2]);
   }
+  for(const n of kids(plain,"text"))if(["21","22"].includes(n.a.layer))out.texts.push({at:point(n.a.x,n.a.y),text:n.text??"",size:+n.a.size||1,rotation:Number((n.a.rot??"").match(/R([\d.-]+)/)?.[1]??0),layer:n.a.layer==="21"?"F.SilkS":"B.SilkS",side:n.a.layer==="21"?"top":"bottom",anchor:"start"});
   return out;
 }
 export function parseEagleDocument(text: string, name = "PCB"): PcbDocument {
@@ -311,7 +331,7 @@ export function parseEagleDocument(text: string, name = "PCB"): PcbDocument {
     }
     [n]??n):n);
     d.parts.push({
-      ref:a.name,value:a.value??"",footprint:`${a.library}:${a.package}`,side:mirror?"bottom":"top",position:[+a.x,+a.y],rotation,pins:pins.get(a.name)??[]
+      ref:a.name,value:a.value??"",footprint:`${a.library}:${a.package}`,side:mirror?"bottom":"top",position:[+a.x,+a.y],rotation,pins:pins.get(a.name)??[],referenceText:raw.parts.find(p=>p.ref===a.name)?.referenceText
     });
     for(const n of pkg?.children??[]){
       const a=n.a,l=layer(a.layer);
@@ -322,9 +342,6 @@ export function parseEagleDocument(text: string, name = "PCB"): PcbDocument {
         });
         if(l==="Edge.Cuts")d.outline.push(pts);
       }
-      if(n.tag==="text")pcbLayer(d,l).texts.push({
-        at:local(point(a.x,a.y)),text:(n.text??"").replace(">NAME",element.a.name).replace(">VALUE",element.a.value??""),size:+a.size||1,rotation:rotation+Number((a.rot??"").match(/R([\d.-]+)/)?.[1]??0)
-      });
       if(["rectangle","circle","polygon"].includes(n.tag))addGraphic(n,l,local);
     }
   }
@@ -357,9 +374,7 @@ export function parseEagleDocument(text: string, name = "PCB"): PcbDocument {
   for(const n of kids(plain,"wire")) if(n.a.layer!=="20")addEdge({
     ...eagleWire(n.a),width:+n.a.width
   },layerName(n.a.layer));
-  for(const n of kids(plain,"text"))pcbLayer(d,layerName(n.a.layer)).texts.push({
-    at:point(n.a.x,n.a.y),text:n.text??"",size:+n.a.size||1,rotation:Number((n.a.rot??"").match(/R([\d.-]+)/)?.[1]??0)
-  });
+  for(const t of raw.texts)pcbLayer(d,t.layer).texts.push(t);
   if(d.drills.length)pcbLayer(d,"Drill","drill");
   d.outline=stitchPcbOutline(d.outline);
   // Keep physical copper even without tracks: pads and vias still reference these layers.

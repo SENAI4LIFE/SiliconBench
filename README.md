@@ -372,6 +372,7 @@ The **Import** tab accepts arbitrary PCB designs, including motherboards and app
 |---|---|
 | KiCad `.kicad_pcb` | All copper layers, pads and nets, vias, zone outlines, footprints, silkscreen and Edge.Cuts with cutouts |
 | Eagle / Fusion XML `.brd` | Shared parser with `tools/pcb-convert.mjs`; copper, components, pad nets, drills and outline |
+| PADS PowerPCB / Layout ASCII `.asc` | Parts placed from their decals (including mirrored bottom parts), pads, vias, routes, board outline, silkscreen and printed designator positions; pours, teardrops and route arcs are reported as model limits |
 | Gerber RS-274X / X2 + Excellon | Select layers and drills together, or a fabrication ZIP (stored/deflate via browser `DecompressionStream`). X2 FileFunction and object/aperture attributes and common KiCad, Eagle/Fusion and Altium layer names are detected. Flashes, draws, arcs, regions and step-and-repeat become vectors. |
 | glTF / GLB; structural Verilog | 3D preview with allocation checks; netlists from GHDL or Yosys |
 
@@ -467,6 +468,15 @@ The PCB geometry in `src/circuit/pcb/` was converted from upstream CAD layouts t
 | Arduino UNO TH Rev3e | Arduino LLC. Copyright (c) 2016-2017 Arduino LLC. All right reserved. | `UNO-TH_Rev3e.brd` in the [official UNO CAD archive](https://docs.arduino.cc/static/6bb7a3ca51ebee82a252f60c0b418787/A000066-cad-files.zip) |
 | Arduino Mega 2560 Rev3e | Arduino LLC. Copyright (c) 2016-2017 Arduino LLC. All right reserved. | `MEGA2560_Rev3e.brd` in the [official Mega CAD archive](https://docs.arduino.cc/static/00ab83283ad8f7aae17832d0fe1b1d51/A000067-cad-files.zip) |
 | iCEBreaker v1.0e (PCB title block V1.0d) | Piotr Esden-Tempski; 1BitSquared. (C) 2019 Piotr Esden-Tempski; (C) 2019 1BitSquared. | [upstream iCEBreaker PCB](https://github.com/icebreaker-fpga/icebreaker/blob/master/hardware/v1.0e/icebreaker.kicad_pcb) |
+
+The two Espressif boards below were converted from the PADS ASCII layouts in Espressif's published reference-design packages. Neither package contains a licence file, so these datasets are not covered by the CC BY-SA notice above; confirm Espressif's terms before redistributing SiliconBench publicly.
+
+| Dataset | Creator and notice | Source |
+|---|---|---|
+| ESP32-S3-DevKitC-1 PCB V1.1 (2022-04-29) | Espressif Systems | `PCB_ESP32-S3-DevKitC-1_V1.1_20220429.asc` in the [ESP32-S3-DevKitC-1 reference design](https://documentation.espressif.com/ESP32-S3-DevKitC-1_Reference_Design.zip) |
+| ESP32-DevKitC V4 (layout 2017-12-06A, package r2.1) | Espressif Systems | `ESP32_DevKitc_V4-ForPADS9.5_20171206A.asc` in the [ESP32-DevKitC V4 reference design](https://documentation.espressif.com/esp32-devkitc-v4_reference_design.zip) |
+
+Not-fitted footprints (designators absent from each official BOM) are shown as bare copper. Raspberry Pi publishes the Pico design files "openly, with no limitations"; their Allegro layout is not parsed, so Pico component positions remain approximate and are marked as such.
 
 | Dependency | Licence |
 |---|---|

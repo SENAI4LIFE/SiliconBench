@@ -529,7 +529,7 @@ export function pcbZipCrc(data:Uint8Array):number {
   }
   return (crc^0xffffffff)>>>0;
 }
-export async function unzipFabrication(file:SourceFile):Promise<SourceFile[]>{
+export async function unzipFabrication(file:SourceFile, accept:(name:string)=>boolean=name=>FAB_EXTENSIONS.some(e=>e!==".zip"&&name.toLowerCase().endsWith(e)), preservePaths=false):Promise<SourceFile[]>{
   if(file.data.byteLength>PCB_LIMITS.totalBytes)throw Error("PCB ZIP size limit exceeded");
   const v=new DataView(file.data),bytes=new Uint8Array(file.data);
   let end=-1;
@@ -551,14 +551,14 @@ export async function unzipFabrication(file:SourceFile):Promise<SourceFile[]>{
     if(local+30>v.byteLength||v.getUint32(local,true)!==0x04034b50)throw Error("Invalid PCB ZIP local entry");
     const begin=local+30+v.getUint16(local+26,true)+v.getUint16(local+28,true);
     if(begin+compressed>start)throw Error("Invalid PCB ZIP data range");
-    if(name.endsWith("/")||!FAB_EXTENSIONS.some(e=>e!==".zip"&&name.toLowerCase().endsWith(e)))continue;
+    if(name.endsWith("/")||!accept(name))continue;
     const data=bytes.slice(begin,begin+compressed);
     if(method!==0&&method!==8)throw Error("Unsupported PCB ZIP compression");
     const decoded=method===0?data.buffer:await boundedInflate(data,size);
     if(decoded.byteLength!==size)throw Error("Invalid PCB ZIP size");
     if(pcbZipCrc(new Uint8Array(decoded))!==v.getUint32(offset-(46+nl+el+cl)+16,true))throw Error("Invalid PCB ZIP checksum");
     out.push({
-      name:name.split(/[\\/]/).at(-1)!,data:decoded
+      name:preservePaths?name:name.split(/[\\/]/).at(-1)!,data:decoded
     });
   }
   if(!out.length)throw Error("No fabrication files in ZIP");

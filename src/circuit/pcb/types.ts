@@ -1,4 +1,9 @@
 /** Coordinates use 0.1-inch grid units, viewed from the top of the PCB. */
+export interface BoardCadText {
+  at: [number,number]; text: string; size: number; rotation: number;
+  side: "top" | "bottom"; hidden?: boolean; anchor?: "start" | "middle" | "end";
+  part?: string; role?: "reference" | "value";
+}
 export interface BoardPcb {
   source: { file: string; url: string; creator: string; copyright: string[]; licence: string; licenceUrl: string; revision: string; changes: string };
   transform: string;
@@ -14,6 +19,7 @@ export interface BoardPcb {
   padShapes: Record<number, string>;
   parts: { ref: string; value: string; package: string; x: number; y: number; w: number; h: number; rot: number; side: "top" | "bottom" }[];
   silk: { top: string; bottom: string };
+  texts?: BoardCadText[];
   holes: [number, number, number][];
   /** Stable simulator pin ID to the corresponding physical pad index. */
   pinPads: Record<string, number>;

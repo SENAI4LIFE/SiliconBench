@@ -94,6 +94,11 @@ export function solveDC(doc: CircuitDoc, nets: Nets, input: SimInput = {}, maxIt
     if (["led", "resistor", "capacitor", "seg7"].includes(d.role) && dead) parts[p.id] = { voltage: null, current: 0, power: 0 };
     const ground = d.pins.find(pin => pin.power === 0);
     const b = ground ? net(p.id, ground.id) : null;
+    // Fitted board pulls use their schematic resistance and the actual 3.3 V rail.
+    if (!off) for (const pin of d.pins) if (pin.pull && !damaged(pinKey(p.id,pin.id))) {
+      const rail = pin.pull.to ? d.pins.find(q=>/^(3V3|3V3\(OUT\))$/.test(q.label??q.id)) : ground;
+      if (rail) add({key:`${p.id}.${pin.pull.ref}`,part:p.id,a:net(p.id,pin.id),b:net(p.id,rail.id),r:pin.pull.ohms,e:0});
+    }
     const supplies = new Set<string>();
     // Prefer the actual 5V contact over its IOREF alias for branch naming.
     if (!off) for (const pin of [...d.pins].sort((a, b) => Number((a.label ?? a.id) === "IOREF") - Number((b.label ?? b.id) === "IOREF"))) {

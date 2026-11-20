@@ -390,11 +390,12 @@ export class PcbView {
       }
       lc.globalCompositeOperation="source-over";
       for(const text of l.texts){
-        if(text.size*this.scale<5)continue;
+        if(text.hidden||text.size*this.scale<5)continue;
         lc.save();
         lc.translate(...text.at);
         lc.rotate(text.rotation*Math.PI/180);
         lc.font=`${text.size}px sans-serif`;
+        lc.textAlign=text.anchor==="start"?"left":text.anchor==="end"?"right":"center";
         lc.fillText(text.text,0,0);
         lc.restore();
       }
