@@ -157,7 +157,10 @@ server.listen(PORT, "127.0.0.1", () => {
   console.log(`SiliconBench ESP32 bridge on ws://127.0.0.1:${PORT}`);
   console.log(`Paste this address into the ESP32 part:  ws://127.0.0.1:${PORT}/?token=${TOKEN}`);
 });
+let stopping = false;
 const shutdown = () => {
+  if (stopping) return;
+  stopping = true;
   sessions.forEach((end) => end());
   server.close();
   const done = () => { if (!children.size) process.exit(0); };
@@ -165,5 +168,5 @@ const shutdown = () => {
   setTimeout(() => { children.forEach((c) => c.kill("SIGKILL")); setTimeout(() => process.exit(0), 300); }, 2500).unref();
   done();
 };
-process.on("SIGINT", shutdown);
-process.on("SIGTERM", shutdown);
+// SIGHUP is a closed terminal window (also on Windows) and SIGBREAK is Ctrl+Break: both must stop QEMU too.
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"]) process.on(signal, shutdown);

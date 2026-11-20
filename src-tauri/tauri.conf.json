@@ -17,11 +17,12 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "deb", "appimage"],
+    "targets": ["nsis", "deb", "appimage", "app", "dmg"],
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico", "icons/icon.png"],
     "category": "Education",
     "shortDescription": "FPGA and circuit simulator",
     "longDescription": "Simulate synthesised FPGA designs on virtual boards, build circuits on breadboards and perfboards, and run Arduino sketches.",
-    "linux": { "deb": { "depends": [] } }
+    "linux": { "deb": { "depends": [] } },
+    "macOS": { "minimumSystemVersion": "11.0" }
   }
 }
