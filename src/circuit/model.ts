@@ -8,9 +8,11 @@ export interface WireInst { id: string; a: string; b: string; color?: string }
 export type JointQuality = "good" | "cold" | "bridge";
 export interface Joint { at: string; quality: JointQuality; bridge?: string; peak?: number }
 export interface Damage { kind: "open" | "pin" | "polyfuse" | "vented" | "pad"; measured: number; limit: number; unit: "mA" | "W" | "V" | "s"; cause: "device" | "led" | "resistor" | "pin" | "mcu" | "polyfuse" | "reverse" | "pad" }
-export interface CircuitDoc { format: "siliconbench-circuit"; version: 2; parts: PartInst[]; wires: WireInst[]; joints: Joint[]; customParts?: PartDef[]; firmware?: Record<string, string>; legacySeating?: Record<string, string | null>; damage?: Record<string, Damage> }
+export interface CircuitDoc { format: "siliconbench-circuit"; version: 3; parts: PartInst[]; wires: WireInst[]; joints: Joint[]; customParts?: PartDef[]; firmware?: Record<string, string>; legacySeating?: Record<string, string | null>; damage?: Record<string, Damage> }
 
-export const emptyCircuit = (): CircuitDoc => ({ format: "siliconbench-circuit", version: 2, parts: [], wires: [], joints: [] });
+export const emptyCircuit = (): CircuitDoc => ({ format: "siliconbench-circuit", version: 3, parts: [], wires: [], joints: [] });
+
+export const DEVKITC_MIGRATION_WARNING = "ESP32-DevKitC V4 header spacing corrected to 1.0 in. J2 stays in place; J3 moves one row. Existing connections are retained until the board or its host is moved.";
 
 // Version 1 pin-1 offsets and body dimensions, needed for rotated origins.
 const V1_FOOTPRINTS: Record<string, { x: number; y: number; w: number; h: number }> = {
@@ -69,7 +71,7 @@ export function assertCircuitLimits(raw: unknown) {
 }
 
 /** Validates untrusted circuit JSON, dropping anything malformed. */
-export function readCircuit(raw: unknown, extra: PartDef[] = []): CircuitDoc {
+export function readCircuit(raw: unknown, extra: PartDef[] = [], onMigration?: (warning: string) => void): CircuitDoc {
   const doc = emptyCircuit();
   if (!raw || typeof raw !== "object") return doc;
   const r = raw as Partial<Omit<CircuitDoc, "version">> & { version?: number };
@@ -78,6 +80,8 @@ export function readCircuit(raw: unknown, extra: PartDef[] = []): CircuitDoc {
   if (customParts.length) doc.customParts = customParts;
   extra = [...customParts, ...extra];
   const original = new Map<string, { inst: PartInst; def: PartDef }>();
+  const oldGeometry = r.version === 1 || r.version === 2;
+  let devkitcMigrated = false;
   const ids = new Set<string>();
   for (const p of Array.isArray(r.parts) ? r.parts.slice(0, 2000) : []) {
     if (!p || typeof p.id !== "string" || !ID.test(p.id) || ids.has(p.id) || typeof p.type !== "string" || !partDef(p.type, extra)) continue;
@@ -92,9 +96,18 @@ export function readCircuit(raw: unknown, extra: PartDef[] = []): CircuitDoc {
       const def = partDef(p.type, extra)!;
       const pins = legacyPcbPins.get(def.pins) ?? def.pins.map(pin => ({ ...pin, x: 20 - pin.x }));
       original.set(p.id, { inst: { ...p, rot }, def: { ...def, ...old, pins } });
-      const [ox, oy] = rotate(old, old, rot), [nx, ny] = rotate(def, def.pins[0], rot);
+      const [ox, oy] = rotate(old, pins[0], rot), [nx, ny] = rotate(def, def.pins[0], rot);
+      x += ox - nx; y += oy - ny;
+    } else if (oldGeometry && (p.type === "esp32-devkitc-v4" || p.type === "fpga-board")) {
+      const def = partDef(p.type, extra)!;
+      const previous = p.type === "esp32-devkitc-v4"
+        ? { ...def, w: 21, h: 11, pins: legacyPcbPins.get(def.pins)! }
+        : { ...def, h: 8 };
+      original.set(p.id, { inst: { ...p, rot }, def: previous });
+      const [ox, oy] = rotate(previous, previous.pins[0], rot), [nx, ny] = rotate(def, def.pins[0], rot);
       x += ox - nx; y += oy - ny;
     }
+    if (oldGeometry && p.type === "esp32-devkitc-v4") devkitcMigrated = true;
     doc.parts.push({ id: p.id, type: p.type, x, y, rot, props, ...(p.pressed ? { pressed: true } : {}), ...(p.pos === 1 ? { pos: 1 as const } : {}) });
   }
   const pinSets = new Map(doc.parts.map((p) => [p.id, new Set(partDef(p.type, extra)?.pins.map((q) => q.id) ?? [])]));
@@ -128,19 +141,7 @@ export function readCircuit(raw: unknown, extra: PartDef[] = []): CircuitDoc {
     const bridge = j.quality === "bridge" && padKey(j.bridge) && splitKey(j.bridge)[0] === splitKey(j.at)[0] && adjacent(j.at, j.bridge) ? j.bridge : undefined;
     doc.joints.push({ at: j.at, quality: j.quality === "bridge" && !bridge ? "good" : j.quality, ...(bridge ? { bridge } : {}), ...(typeof j.peak === "number" && j.peak >= 0 && j.peak <= 600 ? { peak: Math.round(j.peak) } : {}) });
   }
-  if (r.version === 1 && original.size) {
-    const holes = new Map<string, string>();
-    for (const host of doc.parts) {
-      const def = partDef(host.type, extra)!;
-      if (def.role !== "breadboard" && def.role !== "perfboard") continue;
-      for (const pin of def.pins) { const [x, y] = pinWorld(def, host, pin); holes.set(`${x.toFixed(5)},${y.toFixed(5)}`, pinKey(host.id, pin.id)); }
-    }
-    doc.legacySeating = {};
-    for (const [id, { inst, def }] of original) for (const pin of def.pins) {
-      const [x, y] = pinWorld(def, inst, pin);
-      doc.legacySeating[pinKey(id, pin.id)] = holes.get(`${x.toFixed(5)},${y.toFixed(5)}`) ?? null;
-    }
-  } else if (r.legacySeating && typeof r.legacySeating === "object") {
+  if (r.legacySeating && typeof r.legacySeating === "object") {
     const seating: Record<string, string | null> = {};
     for (const [key, hole] of Object.entries(r.legacySeating)) {
       const host = typeof hole === "string" && doc.parts.find(p => p.id === splitKey(hole)[0]);
@@ -149,6 +150,21 @@ export function readCircuit(raw: unknown, extra: PartDef[] = []): CircuitDoc {
     }
     if (Object.keys(seating).length) doc.legacySeating = seating;
   }
+  if (original.size) {
+    const holes = new Map<string, string>();
+    for (const host of doc.parts) {
+      const def = partDef(host.type, extra)!;
+      if (def.role !== "breadboard" && def.role !== "perfboard") continue;
+      for (const pin of def.pins) { const [x, y] = pinWorld(def, host, pin); holes.set(`${x.toFixed(5)},${y.toFixed(5)}`, pinKey(host.id, pin.id)); }
+    }
+    doc.legacySeating ??= {};
+    for (const [id, { inst, def }] of original) for (const pin of def.pins) {
+      const [x, y] = pinWorld(def, inst, pin);
+      const key = pinKey(id, pin.id);
+      if (!Object.hasOwn(doc.legacySeating, key)) doc.legacySeating[key] = holes.get(`${x.toFixed(5)},${y.toFixed(5)}`) ?? null;
+    }
+  }
+  if (devkitcMigrated) onMigration?.(DEVKITC_MIGRATION_WARNING);
   if (r.firmware && typeof r.firmware === "object") {
     for (const [id, hex] of Object.entries(r.firmware)) if (ids.has(id) && typeof hex === "string" && hex.length < 400_000 && /^[:0-9A-Fa-f\s]*$/.test(hex)) (doc.firmware ??= {})[id] = hex;
   }

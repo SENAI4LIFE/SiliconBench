@@ -12,6 +12,15 @@ export function parsePadsAsc(text: string, name = "PCB"): PcbDocument {
   checkPcbText(text);
   if (!/^!PADS-(?:POWERPCB|LAYOUT)-/i.test(text)) throw Error("Not a PADS Layout ASCII board");
   const d = emptyPcb(name); d.yAxis = "up";
+  const layers = new Map<string, PcbDocument["layers"][number]>();
+  const layer = (name: string) => {
+    let found = layers.get(name);
+    if (!found) {
+      if (layers.size >= 128) throw Error("PCB layer count limit exceeded");
+      found = pcbLayer(d, name); layers.set(name, found);
+    }
+    return found;
+  };
   const basic = /^!PADS-[^\r\n]*-BASIC-/i.test(text);
   const styled = /^!PADS-[^\r\n]*-V9\./i.test(text);
   const lines = text.split(/\r?\n/).map(s=>s.trim()).filter(s=>s && !s.startsWith("*REMARK*"));
@@ -62,7 +71,7 @@ export function parsePadsAsc(text: string, name = "PCB"): PcbDocument {
     // Plain 2D lines on an electrical level are documentation (connector shells, keep-outs), not copper.
     const l=!board&&decal&&!g.copper&&/\.Cu$/.test(drawn)?`${drawn.slice(0,-3)}.Doc`:drawn;
     if(g.closed && pts.length && (pts[0][0]!==pts.at(-1)![0]||pts[0][1]!==pts.at(-1)![1]))pts.push(pts[0]);
-    pcbLayer(d,l).paths.push({id:id(),points:pts,width:g.width,closed:g.closed,filled:g.filled,net,...(component?{component}:{})});
+    layer(l).paths.push({id:id(),points:pts,width:g.width,closed:g.closed,filled:g.filled,net,...(component?{component}:{})});
     if(board)d.outline.push(pts);
   };
   const readLabel = () => { const a=next(); next(); const label=lines[cursor++]; if(label===undefined||label.startsWith("*"))throw Error("Truncated PADS text");return {a,label}; };
@@ -82,6 +91,7 @@ export function parsePadsAsc(text: string, name = "PCB"): PcbDocument {
   };
   let section="", net:string|undefined, prev:{at:PcbPoint;layer:number}|undefined;
   const viaLocations=new Set<string>();
+  const pinNets = new Map<string, string>();
   while(cursor<lines.length) {
     const line=lines[cursor];
     if(line.startsWith("*")) {
@@ -97,12 +107,12 @@ export function parsePadsAsc(text: string, name = "PCB"): PcbDocument {
       if(a[0]==="MAXIMUMLAYER"){maxLayer=count(a[1]);if(maxLayer<2||maxLayer>64)throw Error("PCB layer count limit exceeded");}
     } else if(section==="*TEXT*"){
       next();const value=lines[cursor++];if(value===undefined||value.startsWith("*"))throw Error("Truncated PADS text");
-      budget();pcbLayer(d,level(number(a[3]))).texts.push(textFrom(a,value));
+      budget();layer(level(number(a[3]))).texts.push(textFrom(a,value));
     } else if(section==="*LINES*"){
       const origin:PcbPoint=[mm(a[2]),mm(a[3])];
       for(const g of graphics(count(a[4])))emit(g,p=>[p[0]+origin[0],p[1]+origin[1]],false,false,a[1]==="BOARD",a[1]==="COPPER"?a[styled?6:5]:undefined);
-      if(a[1]!=="COPPER")for(let j=0;j<count(a[5]??"0");j++){const t=readLabel(),v=textFrom(t.a,t.label);v.at=[v.at[0]+origin[0],v.at[1]+origin[1]];pcbLayer(d,level(number(t.a[3]))).texts.push(v);}
-      if(styled&&a[6]==="1"){const t=readLabel(),v=textFrom(t.a,t.label);v.at=[v.at[0]+origin[0],v.at[1]+origin[1]];pcbLayer(d,level(number(t.a[3]))).texts.push(v);}
+      if(a[1]!=="COPPER")for(let j=0;j<count(a[5]??"0");j++){const t=readLabel(),v=textFrom(t.a,t.label);v.at=[v.at[0]+origin[0],v.at[1]+origin[1]];layer(level(number(t.a[3]))).texts.push(v);}
+      if(styled&&a[6]==="1"){const t=readLabel(),v=textFrom(t.a,t.label);v.at=[v.at[0]+origin[0],v.at[1]+origin[1]];layer(level(number(t.a[3]))).texts.push(v);}
     } else if(section==="*VIA*"){
       const drill=mm(a[1]), stack=stackLines(count(a[2]));stack.forEach(s=>s.drill=drill);vias.set(a[0],stack);
     } else if(section==="*PARTDECAL*"){
@@ -131,31 +141,36 @@ export function parsePadsAsc(text: string, name = "PCB"): PcbDocument {
         const l=level(number(label.a[4]),mirror),reference=label.label==="Ref.Des.";
         t.text=reference?ref:a[1];t.role=reference?"reference":"value";t.part=ref;t.hidden=t.hidden||!l.endsWith("SilkS");
         if(reference)part.referenceText={...t,layer:l};else part.valueText={...t,layer:l};
-        pcbLayer(d,l).texts.push(t);
+        layer(l).texts.push(t);
       }
       budget();d.parts.push(part);
       for(const g of decal.graphics)emit(g,transform,mirror,true,false,undefined,ref);
-      for(const label of decal.texts){budget();const t=textFrom(label.a,label.label);t.at=transform(t.at);t.rotation=angle(t.rotation);pcbLayer(d,level(number(label.a[3]),mirror,true)).texts.push(t);}
+      for(const label of decal.texts){budget();const t=textFrom(label.a,label.label);t.at=transform(t.at);t.rotation=angle(t.rotation);layer(level(number(label.a[3]),mirror,true)).texts.push(t);}
       decal.terminals.forEach((t,j)=>{
         const stacks=decal.stacks.get(j+1)??decal.stacks.get(0);if(!stacks){warn(`missing pad stack for ${ref}.${j+1}`);return;}
         const top=stacks.find(s=>s.level===-2)??stacks[0],at=transform(t.at);
         const copper=top.drill?Array.from({length:maxLayer},(_,i)=>level(i+1)): [mirror?"B.Cu":"F.Cu"];
-        const pid=id();budget();copper.forEach(l=>pcbLayer(d,l));
+        const pid=id();budget();copper.forEach(l=>layer(l));
         if(top.size[0]>0&&top.size[1]>0){d.pads.push({id:pid,number:t.number,part:ref,at,size:top.size,rotation:angle(top.rotation),shape:top.shape,layers:copper});pins.push(pid);}
         if(top.drill){budget();d.drills.push({id:id(),at,diameter:top.drill,plated:top.plated});}
         if(stacks.some(s=>s.size[0]>0&&(s.size[0]!==top.size[0]||s.size[1]!==top.size[1])))warn("different pad shapes on individual copper layers are unsupported");
       });
     } else if(section==="*ROUTE*"||section==="*ROUTES*"){
-      if(!/^[+-]?[\d.]+$/.test(a[0])){prev=undefined;continue;}
-      const at:PcbPoint=[mm(a[0]),mm(a[1])],layer=number(a[2]),width=mm(a[3]);
-      if(prev && prev.layer>=1 && prev.layer<=maxLayer){budget(1,2);pcbLayer(d,level(prev.layer)).paths.push({id:id(),points:[prev.at,at],width,net});}
+      if(!/^[+-]?[\d.]+$/.test(a[0])){
+        // Route headers name both connected terminals, including unrouted connections.
+        if(net) for(const endpoint of a) if(/^.+\.[^.]+$/.test(endpoint)) pinNets.set(endpoint,net);
+        prev=undefined;continue;
+      }
+      const at:PcbPoint=[mm(a[0]),mm(a[1])],routeLayer=number(a[2]),width=mm(a[3]);
+      if(prev && prev.layer>=1 && prev.layer<=maxLayer){budget(1,2);layer(level(prev.layer)).paths.push({id:id(),points:[prev.at,at],width,net});}
       const v=vias.get(a[5]),key=at.join();
-      if(v&&!viaLocations.has(key)){viaLocations.add(key);const s=v.find(s=>s.level===-2)??v[0],ls=Array.from({length:maxLayer},(_,i)=>level(i+1));ls.forEach(l=>pcbLayer(d,l));budget(2);d.vias.push({id:id(),at,diameter:s.size[0],drill:s.drill,layers:ls,net});d.drills.push({id:id(),at,diameter:s.drill,plated:true});}
+      if(v&&!viaLocations.has(key)){viaLocations.add(key);const s=v.find(s=>s.level===-2)??v[0],ls=Array.from({length:maxLayer},(_,i)=>level(i+1));ls.forEach(l=>layer(l));budget(2);d.vias.push({id:id(),at,diameter:s.size[0],drill:s.drill,layers:ls,net});d.drills.push({id:id(),at,diameter:s.drill,plated:true});}
       if(a[5]==="CW"||a[5]==="CCW")warn("route arcs are unsupported; chord retained");
       if(a.includes("TEARDROP"))warn("route teardrops are unsupported");
-      prev={at,layer};
+      prev={at,layer:routeLayer};
     }
   }
+  for(const pad of d.pads) pad.net=pinNets.get(`${pad.part}.${pad.number}`);
   d.warnings=[...warnings];indexPcbNets(d);return assertPcb(d);
 }
 

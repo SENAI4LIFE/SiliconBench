@@ -234,9 +234,9 @@ export function drawBoard(def: PartDef): string {
     const metal = ["usb", "crystal", "oscillator"].includes(c.kind);
     const fill = c.kind === "led" ? "#c3d987" : c.kind === "passive" ? "#9b8a6c" : metal ? "#b8bec3" : "#23282d";
     // Exact PCB pads provide the leads; bodies rotate at their real package centres.
-    s += `<g class="cv-onboard" data-ref="${esc(c.ref)}" data-side="${c.side}" transform="rotate(${c.rot ?? 0} ${cx} ${cy})"${c.side === "bottom" ? ' opacity=".24"' : ""}><title>${esc(`${c.ref} · ${c.name}: ${c.detail}`)}</title>`;
+    s += `<g class="cv-onboard" data-ref="${esc(c.ref)}" data-side="${c.side}"${c.control ? ` data-board-button="${esc(c.ref)}"` : ""} transform="rotate(${c.rot ?? 0} ${cx} ${cy})"${c.side === "bottom" ? ' opacity=".24"' : ""}><title>${esc(componentTooltip(c))}</title>`;
     s += `<rect x="${c.x}" y="${c.y}" width="${c.w}" height="${c.h}" rx=".04" fill="${fill}"${c.kind === "led" ? ' class="cv-smd-led"' : ""}${c.pin ? ` data-led="${esc(c.pin)}"` : ""}/>`;
-    if (c.kind === "button") s += `<circle cx="${cx}" cy="${cy}" r="${Math.min(c.w, c.h) * 0.28}" fill="#8b9093"/>`;
+    if (c.kind === "button") s += `<circle cx="${cx}" cy="${cy}" r="${Math.min(c.w, c.h) * 0.28}" class="cv-btn-cap" fill="#8b9093"/>`;
     s += `</g>`;
   }
   if (st.pcb) {
@@ -379,6 +379,7 @@ export class CircuitView {
   private disposed = false;
   private workerRequired = false;
   private runtimeError = "";
+  private migrationWarning = "";
   private remote: ReturnType<typeof createCircuitHost> | null = null;
   private remotePending = false;
   private remoteMcus = new Map<string, McuSnapshot>();
@@ -427,7 +428,7 @@ export class CircuitView {
       return legacy && Array.isArray(v?.parts) && !this.source ? v : null;
     }, doc => JSON.stringify({ source: this.source, doc }));
     const initial = saved ?? bench.project.circuit;
-    this.doc = initial ? readCircuit(initial, this.definitions) : this.starter();
+    this.doc = initial ? readCircuit(initial, this.definitions, warning => { this.migrationWarning = warning; }) : this.starter();
     this.animatedFailures = new Set(Object.keys(this.doc.damage ?? {}));
     this.workerRequired = true;
     if (typeof Worker !== "undefined") {
@@ -505,6 +506,7 @@ export class CircuitView {
         <button class="sb-btn" data-act="properties" aria-expanded="true">${t("Properties")}</button>
         <span class="cv-status" data-status aria-live="polite"></span>
       </div>
+      <p data-migration-warning${this.migrationWarning ? "" : " hidden"}>${esc(t(this.migrationWarning ?? ""))}</p>
       <p class="sb-error" data-save-warning${this.saveFailed ? "" : " hidden"}>${t("Circuit changes could not be saved in this browser. Save a .sbproj before closing.")}</p>
       <p class="cv-limits">${t("DC operating point with heuristic source resistance and LED curves; digital levels remain the logic model. No AC or transient behaviour.")} ${t("FPGA and MCU clocks are independent; cross-device pulses and feedback timing are not modelled. Speed applies to FPGA only.")} ${t("Keyboard: choose a library part, then Enter on the canvas places it at the centre. Full keyboard wiring is not supported.")}</p>
       <details class="cv-model"><summary>${t("Circuit model sources")}</summary>
@@ -588,6 +590,8 @@ export class CircuitView {
   private changed() { this.persist(); this.rebuild(); }
 
   private rebuild() {
+    const migration = this.root.querySelector<HTMLElement>("[data-migration-warning]");
+    if (migration) { migration.hidden = !this.migrationWarning; migration.textContent = t(this.migrationWarning); }
     this.lastElectrical = performance.now(); this.failures = new FailureTracker(); this.localEvaluator = null;
     const ids = new Set(this.doc.parts.map(p => p.id));
     for (const id of this.partMarkup.keys()) if (!ids.has(id)) this.partMarkup.delete(id);
@@ -1467,7 +1471,7 @@ export class CircuitView {
   }
 
   /** Replaces the circuit (for example from an opened project file). */
-  load(raw: unknown) { this.snapshot(); this.doc = readCircuit(raw, this.definitions); this.animatedFailures = new Set(Object.keys(this.doc.damage ?? {})); this.selected = null; this.changed(); if (this.mounted) this.refreshLibrary(); this.fit(); }
+  load(raw: unknown) { this.snapshot(); this.migrationWarning = ""; this.doc = readCircuit(raw, this.definitions, warning => { this.migrationWarning = warning; }); this.animatedFailures = new Set(Object.keys(this.doc.damage ?? {})); this.selected = null; this.changed(); if (this.mounted) this.refreshLibrary(); this.fit(); }
 
   frameChanged() { this.simulate(false); }
 

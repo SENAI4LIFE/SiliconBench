@@ -3,6 +3,7 @@ import { storage } from "./dom.ts";
 export type Lang = "en" | "pt";
 
 const PT: Record<string, string> = {
+  "ESP32-DevKitC V4 header spacing corrected to 1.0 in. J2 stays in place; J3 moves one row. Existing connections are retained until the board or its host is moved.": "Espa?amento dos conectores da ESP32-DevKitC V4 corrigido para 1,0 pol. J2 mant?m a posi??o; J3 muda uma linha. As conex?es existentes s?o mantidas at? que a placa ou seu suporte seja movido.",
   "position approximate; from {source} component layout": "posição aproximada; do leiaute de componentes de {source}",
   "Buck-boost input decoupling.": "Desacoplamento da entrada do conversor buck-boost.",
   "Buck-boost output decoupling.": "Desacoplamento da saída do conversor buck-boost.",

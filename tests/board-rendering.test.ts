@@ -91,13 +91,18 @@ for (const phase of ["metadata", "loaded PCB"]) {
   // Capture now so hydration cannot change the metadata fixture before the test runs.
   for (const d of boards) {
     const markup = drawPart(d,{id:"board",type:d.type,x:0,y:0}), labels = texts(markup), reserved = obstacles(d), view = boardViewBox(d).split(" ").map(Number) as Box;
+    const cadAngles = new Map((d.style?.pcb?.texts ?? []).map((t,i) => [t.role === "reference" ? `ref-${t.part}` : `cad-text-${i}`, t.rotation]));
     test(`${d.type} (${phase}): every visible label is readable, complete, clear and inside preview bounds`,()=>{
       assert.ok(labels.length >= d.pins.length);
       assert.equal(labels.length,new Set(labels.map(l=>l.id)).size,"every text goes through the common placement path");
       for (const l of labels) {
         assert.ok(l.id && l.text && l.size>=.28,`unreadable label ${l.text}`);
         const [a,b,c,e] = l.matrix, angle = Math.atan2(b,a)*180/Math.PI;
-        assert.ok(a*e-b*c>0 && angle>=-90.00001 && angle<90,`mirrored/upside-down ${l.text}`);
+        assert.ok(a*e-b*c>0,`mirrored ${l.text}`);
+        // Every label reads from the top view; CAD text keeps its axis (same angle, or turned 180 degrees in place).
+        assert.ok(angle>=-90.00001 && angle<90.00001,`upside-down ${l.text}`);
+        const cadAngle = cadAngles.get(l.id);
+        if (cadAngle !== undefined) assert.ok(Math.abs(Math.sin((angle-cadAngle)*Math.PI/180))<1e-7,`changed CAD text axis ${l.text}`);
         assert.ok(inside(view,l.box),`clipped ${l.text}`);
         const owner = l.owner ? reserved.find(o=>o.owner===l.owner) : undefined;
         for (const o of reserved) {

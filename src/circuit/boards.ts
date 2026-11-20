@@ -224,14 +224,21 @@ export function boardLabels(def: PartDef): BoardLabel[] {
   }
   for(const [i,t] of (st.pcb?.texts??[]).entries()) {
     if(t.hidden||t.side==="bottom"||t.role==="value")continue;
-    // Printed text keeps the manufacturer's position, size and angle (only turned upright). Where the
+    // Unresolved CAD placeholders (">NAME") and test-point designators are not printed on the boards.
+    if(t.text.startsWith(">")||t.role==="reference"&&/^TP/i.test(t.part??""))continue;
+    // Printed text keeps the manufacturer's position, size and footprint on the board. Text printed upside
+    // down (as read from the board's top view) is turned 180 degrees in place: the anchor swaps ends and
+    // the baseline moves across, so the text covers exactly the same area, now readable. Where the
     // assembled board would cover it (a body, pad or via on top) it is nudged at most a quarter pitch,
     // otherwise left to the component tooltip, exactly as it is hidden on the real board.
-    const rotation=((t.rotation+90)%180+180)%180-90, anchor=t.anchor??"middle", a=rotation*Math.PI/180;
     const size=Math.max(t.size,MIN_BOARD_FONT), w=.6*size*[...t.text].length;
+    const raw=((t.rotation%360)+360)%360, flipped=raw>90+1e-9&&raw<=270+1e-9;
+    const rotation=flipped?raw-180:raw>270?raw-360:raw, a=rotation*Math.PI/180;
+    const original=t.anchor??"middle", anchor:typeof original=flipped?(original==="start"?"end":original==="end"?"start":"middle"):original;
+    const lift=flipped?.75*size:0, ox=-lift*Math.sin(a), oy=lift*Math.cos(a);
     const left=anchor==="start"?0:anchor==="end"?-w:-w/2;
     for(const [dx,dy] of [[0,0],[0,-.25],[0,.25],[-.25,0],[.25,0]]) {
-      const x=t.at[0]+dx,y=t.at[1]+dy;
+      const x=t.at[0]+ox+dx,y=t.at[1]+oy+dy;
       // Exact bounds of the rendered text, rotated about its anchor point as SVG does.
       const corners=[[left,-size],[left+w,-size],[left,size*.25],[left+w,size*.25]].map(([u,v])=>[x+u*Math.cos(a)-v*Math.sin(a),y+u*Math.sin(a)+v*Math.cos(a)]);
       const xs=corners.map(c=>c[0]),ys=corners.map(c=>c[1]),box:LabelBox=[Math.min(...xs),Math.min(...ys),Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys)];
@@ -580,7 +587,7 @@ export const BOARD_ASSEMBLIES: Record<string, { source: string; layout: string; 
       {"kind": "passive", "ref": "C3", "name": "22uF/10V(20%)", "value": "22uF/10V(20%)", "package": "SMD; size not specified in source", "detail": "Regulator output decoupling.", "x": 7.98, "y": 2.55, "w": 0.48, "h": 0.3},
       {"kind": "passive", "ref": "C9", "name": "0.1uF/50V(10%)", "value": "0.1uF/50V(10%)", "package": "SMD; size not specified in source", "detail": "Enable RC delay.", "x": 8.215, "y": 6.825, "w": 0.25, "h": 0.15},
       {"kind": "passive", "ref": "C14", "name": "0.1uF/50V(10%)", "value": "0.1uF/50V(10%)", "package": "SMD; size not specified in source", "detail": "Boot switch filtering.", "x": 2.675, "y": 8.225, "w": 0.25, "h": 0.15},
-      {"kind": "passive", "ref": "C15", "name": "0.1uF/50V(10%)", "value": "0.1uF/50V(10%)", "package": "SMD; size not specified in source", "detail": "Reset switch filtering.", "x": 2.675, "y": 2.625, "w": 0.25, "h": 0.15},
+      {"kind": "passive", "ref": "C15", "name": "Not fitted", "value": "0.1uF/50V(10%)", "package": "SMD; size not specified in source", "detail": "Footprint not fitted; absent from the official BOM.", "x": 2.675, "y": 2.625, "w": 0, "h": 0, "populated": false},
       {"kind": "passive", "ref": "C19", "name": "0.1uF/50V(10%)", "value": "0.1uF/50V(10%)", "package": "SMD; size not specified in source", "detail": "USB bridge supply decoupling.", "x": 5.775, "y": 3.625, "w": 0.25, "h": 0.15},
       {"kind": "passive", "ref": "C20", "name": "4.7uF/6.3V(10%)", "value": "4.7uF/6.3V(10%)", "package": "SMD; size not specified in source", "detail": "USB bridge supply decoupling.", "x": 4.775, "y": 3.625, "w": 0.25, "h": 0.15},
       {"kind": "passive", "ref": "C21", "name": "22uF/10V(20%)", "value": "22uF/10V(20%)", "package": "SMD; size not specified in source", "detail": "Regulator input decoupling.", "x": 6.26, "y": 2.55, "w": 0.48, "h": 0.3},

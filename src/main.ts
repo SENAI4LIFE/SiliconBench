@@ -258,7 +258,7 @@ ${diagnostic(e)}`); }
   $(shortcuts, "[data-close]").onclick = () => shortcuts.close();
   document.addEventListener("keydown", (e) => {
     const typing = (e.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable]");
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "s") { if (bench) { e.preventDefault(); bench.saveProject(); rememberProject(bench.projectFile()); } return; }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "s") { if (bench) { e.preventDefault(); bench.saveProject(); if (!embedded?.project) rememberProject(bench.projectFile()); } return; }
     if (e.key === "?" && !typing && !e.ctrlKey && !e.metaKey) { e.preventDefault(); if (shortcuts.open) shortcuts.close(); else shortcuts.showModal(); }
   });
   app.querySelectorAll<HTMLElement>("[data-export]").forEach((b) => { b.onclick = () => bench && void bench.exportAs(b.dataset.export as "png"); });
