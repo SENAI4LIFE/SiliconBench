@@ -1,8 +1,10 @@
 import { PCB_METADATA } from "./pcb-metadata.ts";
+import { PROFESSIONAL_PARTS } from "./parts/library.ts";
 const unoPcb = PCB_METADATA["arduino-uno-r3"];
 import { EXTRA_BOARDS, pcbPins, pcbSize, pcbStyle, type BoardStyle } from "./boards.ts";
 
-export type Role = "breadboard" | "perfboard" | "avr" | "board" | "esp32-devkitc" | "fpga" | "led" | "resistor" | "button" | "switch" | "seg7" | "capacitor" | "jumper";
+export type Role = "breadboard" | "perfboard" | "avr" | "board" | "esp32-devkitc" | "fpga" | "led" | "resistor" | "button" | "switch" | "seg7" | "capacitor" | "jumper" | "component" | "logic" | "contacts" | "indicator" | "network" | "custom";
+export type PinType = "input" | "output" | "bidirectional" | "power" | "ground" | "passive";
 
 export interface PinDef {
   id: string;
@@ -11,6 +13,8 @@ export interface PinDef {
   label?: string;
   power?: 0 | 1;
   fpga?: string;
+  kind?: PinType;
+  number?: string;
 }
 
 export interface PropDef { label: string; kind: "text" | "select" | "color"; options?: string[]; default: string }
@@ -36,6 +40,15 @@ export interface PartDef {
   /** Schematics, datasheets and design files. */
   docs?: { label: string; url: string }[];
   style?: BoardStyle;
+  family?: string;
+  simulation?: "simulated" | "placement only";
+  logic?: string;
+  supply?: [string, string];
+  diodes?: { a: string; k: string; key: string; color?: string }[];
+  resistors?: [string, string][];
+  contacts?: "dip" | "keypad" | "encoder" | "shunt";
+  physical?: { unit: "mm"; body: [number, number]; origin?: [number, number]; pad: [number, number]; pins: { id: string; x: number; y: number }[]; color?: string; label?: string };
+  truthTable?: { inputs: string[]; outputs: string[]; rows: { in: string; out: string }[] };
 }
 
 
@@ -158,9 +171,10 @@ export const CATALOG: PartDef[] = [
   arduinoUno, ...EXTRA_BOARDS, esp32,
   breadboard("breadboard-full", "Breadboard, 830 points", 63), breadboard("breadboard-half", "Breadboard, 400 points", 30),
   perfboard("perfboard", "Perfboard (pads)", 30, 20, false), perfboard("stripboard", "Stripboard", 30, 20, true),
-  led, resistor, button, sw, seg7,
+  led, resistor, button, sw, seg7, ...PROFESSIONAL_PARTS,
   { type: "capacitor", name: "Electrolytic capacitor", category: "components", role: "capacitor", w: 3, h: 4,
     pins: [{ id: "+", x: 0, y: 3 }, { id: "-", x: 2, y: 3 }],
+    simulation: "placement only", family: "Passives", source: { label: "Datasheet", url: "https://www.nichicon.co.jp/english/products/pdfs/e-uvr.pdf" },
     note: "DC open circuit. Reverse voltage above 1 V vents the capacitor (heuristic)." },
   { type: "jumper", name: "Jumper", category: "components", role: "jumper", w: 3, h: 1,
     pins: [{ id: "1", x: 0, y: 0 }, { id: "2", x: 2, y: 0 }],

@@ -6,6 +6,7 @@ import type { PartDef } from "./catalog.ts";
 import type { DCResult } from "./dc.ts";
 import { FailureTracker } from "./ratings.ts";
 import type { SimInput } from "./sim.ts";
+import type { LogicMemory } from "./parts/logic.ts";
 
 export interface CircuitInputs { powered: boolean; running: boolean; testing: boolean; pins: Record<string, number | null> }
 export interface McuSnapshot { serial: string; serialOffset?: number; serialStartsLine?: boolean; pendingCycles: number; speedRatio: number; diagnostic: string | null; error?: string }
@@ -27,10 +28,14 @@ export class CircuitRuntime {
   private doc!: CircuitDoc;
   private failures = new FailureTracker();
   private electricalInput: SimInput = {};
+  private readonly logicState: LogicMemory = new Map();
   private mappings: { id: string; role: string; pins: { id: string; name: string; fpga?: string }[] }[] = [];
   configure(doc: CircuitDoc, extra: PartDef[] = []) {
+    const previousDefs = this.nets?.defs;
     this.doc = doc; this.failures = new FailureTracker();
-    this.nets = buildNets(doc, extra); this.evaluator = createEvaluator(doc, this.nets);
+    this.nets = buildNets(doc, extra);
+    for (const id of this.logicState.keys()) if (!doc.parts.some(p => p.id === id && this.nets.defs.get(id)?.logic) || previousDefs?.get(id)?.type !== this.nets.defs.get(id)?.type) this.logicState.delete(id);
+    this.evaluator = createEvaluator(doc, this.nets, this.logicState);
     this.mappings = doc.parts.map(p => ({ id: p.id, role: this.nets.defs.get(p.id)?.role ?? "", pins: (this.nets.defs.get(p.id)?.pins ?? []).map(q => ({ id: q.id, name: q.label ?? q.id, fpga: q.fpga })) }));
     for (const [id, m] of this.mcus) if (doc.firmware?.[id] !== m.hex || !doc.parts.some(p => p.id === id)) this.mcus.delete(id);
     for (const p of this.mappings) if (p.role === "avr" && doc.firmware?.[p.id] && !this.mcus.has(p.id)) {
@@ -45,7 +50,7 @@ export class CircuitRuntime {
   advance(ms: number, budget = 12) {
     if (this.inputs.testing) return;
     if (this.evaluator?.state.dc && this.failures.update(this.doc, this.nets, this.evaluator.state.dc, ms / 1000, this.electricalInput)) {
-      this.evaluator = createEvaluator(this.doc, this.nets); this.resolve();
+      this.evaluator = createEvaluator(this.doc, this.nets, this.logicState); this.resolve();
     }
     if (!this.inputs.running) return;
     const stop = performance.now() + budget, list = [...this.mcus].filter(([id]) => !this.doc.damage?.[id] && !this.doc.damage?.[`${id}:polyfuse`]).map(([, m]) => m), first = this.turn++ % Math.max(1, list.length);
@@ -78,7 +83,7 @@ export class CircuitRuntime {
       // Observe every GPIO transition: a safe interval breaks continuous exposure,
       // and the heuristic catastrophic threshold acts without waiting for a frame.
       if (st.dc && this.failures.update(this.doc, this.nets, st.dc, 0, this.electricalInput)) {
-        this.evaluator = createEvaluator(this.doc, this.nets); st = this.evaluator.update(this.electricalInput).state;
+        this.evaluator = createEvaluator(this.doc, this.nets, this.logicState); st = this.evaluator.update(this.electricalInput).state;
       }
       let resetChanged = false;
       for (const p of this.mappings) {

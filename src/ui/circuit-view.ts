@@ -17,11 +17,13 @@ import { ALLOYS, AMBIENT, heatColor, MAX_MOLTEN, solderAt, TAU, WETTING_MARGIN, 
 import { AvrUno, UNO_PINS } from "../mcu/avr.ts";
 import { Esp32Link } from "../mcu/esp32-link.ts";
 import { $, esc, h, storage, svg } from "./dom.ts";
-import { addTranslations, t } from "./i18n.ts";
+import { addTranslations, t, translationIn } from "./i18n.ts";
 import { icon } from "./icons.ts";
 import type { Workbench } from "./workbench.ts";
 import { InstrumentPanel, type InstrumentSnapshot } from "./instruments/panel.ts";
 import { fitThumbnail, svgThumbnail } from "./thumbnail.ts";
+import { designPart } from "./designer/dialog.ts";
+import { CUSTOM_ERROR, CUSTOM_LIMITS, exportPartLibrary, importPartLibrary, readCustomParts } from "../circuit/parts/custom.ts";
 
 addTranslations("pt", {
   "Electrolytic capacitor": "Capacitor eletrolítico", "Jumper": "Jumper", "State": "Estado", "closed": "fechado", "open": "aberto",
@@ -93,6 +95,7 @@ export function boardThumbnail(def: PartDef, rasterize = svgThumbnail): Promise<
   return entry.raster;
 }
 
+const simulationFlag = (d: PartDef) => d.simulation ?? (["board", "esp32-devkitc"].includes(d.role) ? "placement only" : "simulated");
 const G = 10;
 const COLORS = ["#d93636", "#1f2937", "#2563eb", "#16a34a", "#e8a400", "#ffffff", "#9333ea"];
 const LED_RGB: Record<string, string> = { red: "#ff3b30", green: "#22d35a", yellow: "#ffd21f", blue: "#3b82ff", white: "#f4f7ff" };
@@ -250,6 +253,29 @@ export function drawPart(def: PartDef, inst: PartInst): string {
   if (def.style) return drawBoard(def);
   const body = (cls: string, rx = 0.3) => `<rect x="-0.5" y="-0.5" width="${def.w}" height="${def.h}" rx="${rx}" class="${cls}"/>`;
   const p = inst.props ?? {};
+  if (["logic", "component", "contacts", "indicator", "network", "custom"].includes(def.role)) {
+    let drawing = body("cv-ic") + label((def.w - 1) / 2, .65, def.physical?.label || def.name, Math.min(.55, def.w / Math.max(1, def.name.length * .6)), "cv-silk");
+    if (def.physical) {
+      const ph = def.physical, [ox, oy] = ph.origin ?? [0, 0];
+      drawing = `<rect x="${ox / 2.54}" y="${oy / 2.54}" width="${ph.body[0] / 2.54}" height="${ph.body[1] / 2.54}" fill="${esc(ph.color ?? "#28566b")}" stroke="#aebdca" stroke-width=".08"/>` + label((ox + ph.body[0] / 2) / 2.54, (oy + ph.body[1] / 2) / 2.54, ph.label || def.name, .5, "cv-silk") + def.pins.map(pin => `<rect x="${pin.x - ph.pad[0] / 5.08}" y="${pin.y - ph.pad[1] / 5.08}" width="${ph.pad[0] / 2.54}" height="${ph.pad[1] / 2.54}" fill="#dcb56b"/>`).join("");
+    }
+    if (def.role === "logic") drawing += `<circle cx=".25" cy="${def.h - 1.5}" r=".14" fill="#eee"/>`;
+    drawing += def.pins.map(pin => label(pin.x, pin.y + .5, `${pin.number ?? pin.id} ${pin.label ?? ""}`, .3, "cv-silk")).join("");
+    if (def.diodes) {
+      if (def.type.startsWith("seg7-4")) {
+        const paths = ["M.2 0h.6", "M.9 .1v.6", "M.9 .9v.6", "M.2 1.6h.6", "M.1 .9v.6", "M.1 .1v.6", "M.2 .8h.6", "M1.1 1.6h.04"];
+        drawing += Array.from({ length: 4 }, (_, i) => `<g transform="translate(${1 + i * 4.5} 1.4) scale(3)">${SEGMENTS.map((s, j) => `<path d="${paths[j]}" data-seg="${i + 1}.${s}" class="cv-seg" fill="none" stroke="#ff493d" stroke-width=".15"/>`).join("")}</g>`).join("");
+      } else drawing += def.diodes.map((s, i) => {
+        const matrix = def.type === "led-matrix-8x8", x = matrix ? 1 + i % 8 * 1.45 : .4 + i * (def.w - 1) / def.diodes!.length, y = matrix ? 1.2 + Math.floor(i / 8) * 1.45 : def.h / 2;
+        return `<circle cx="${x}" cy="${y}" r="${matrix ? .4 : .3}" fill="${LED_RGB[s.color ?? "red"]}" data-seg="${esc(s.key)}" class="cv-seg"/>`;
+      }).join("");
+    }
+    if (def.contacts === "dip") drawing += Array.from({ length: def.pins.length / 2 }, (_, i) => `<g data-contact="${i}"><rect x="${i - .32}" y="1" width=".64" height="1.2" fill="#991e27"/><rect x="${i - .22}" y="${(p.switches ?? "")[i] === "1" ? 1.05 : 1.65}" width=".44" height=".5" fill="#fff"/></g>`).join("");
+    if (def.contacts === "keypad") drawing += Array.from({ length: 16 }, (_, i) => `<g data-contact="${i}"><rect x="${i % 4 * 2}" y="${1.6 + Math.floor(i / 4) * 1.7}" width="1.7" height="1.4" rx=".2" fill="${p.key === String(i + 1) ? "#3186a0" : "#53667a"}"/>${label(i % 4 * 2 + .85, 2.5 + Math.floor(i / 4) * 1.7, ["1", "2", "3", "A", "4", "5", "6", "B", "7", "8", "9", "C", "*", "0", "#", "D"][i], .65, "cv-silk")}</g>`).join("");
+    if (def.contacts === "shunt") { const shunt = p.shunt ?? "1-2"; if (shunt !== "removed") drawing += `<rect x="${shunt === "2-3" ? .8 : -.2}" y=".65" width="1.4" height=".7" rx=".1" fill="#e3bc32"/>`; }
+    if (def.contacts === "encoder") drawing += `<circle data-encoder="dial" cx="2.5" cy="2.5" r="1.4" fill="#789"/><path d="M2.5 2.5v-1.2" stroke="#fff" stroke-width=".2" transform="rotate(${Number(p.phase ?? 0) * 90} 2.5 2.5)" pointer-events="none"/><circle data-encoder="push" cx="2.5" cy="2.5" r=".55" fill="${p.push === "pressed" ? "#1ca" : "#345"}"/><text data-encoder="back" x=".3" y="4" fill="white" font-size="1.2">↶</text><text data-encoder="forward" x="4" y="4" fill="white" font-size="1.2">↷</text>`;
+    return drawing;
+  }
   switch (def.role) {
     case "breadboard": {
       const cols = def.w - 3;
@@ -321,6 +347,7 @@ export class CircuitView {
   doc: CircuitDoc;
   private readonly fpga: PartDef;
   private readonly extra: PartDef[];
+  private get definitions(): PartDef[] { return [...(this.extra ?? []), ...(this.doc?.customParts ?? [])]; }
   private svgEl!: SVGSVGElement;
   private world!: SVGGElement;
   private overlay!: SVGGElement;
@@ -384,7 +411,7 @@ export class CircuitView {
       return legacy && Array.isArray(v?.parts) && !this.source ? v : null;
     }, doc => JSON.stringify({ source: this.source, doc }));
     const initial = saved ?? bench.project.circuit;
-    this.doc = initial ? readCircuit(initial, this.extra) : this.starter();
+    this.doc = initial ? readCircuit(initial, this.definitions) : this.starter();
     this.animatedFailures = new Set(Object.keys(this.doc.damage ?? {}));
     this.workerRequired = true;
     if (typeof Worker !== "undefined") {
@@ -394,7 +421,7 @@ export class CircuitView {
         this.remote = createCircuitHost(packet => this.receiveCircuit(packet), error => this.workerFailed(error));
         this.remotePending = false;
         this.mcus.clear(); clearTimeout(this.raf); this.raf = 0;
-        this.remote.configure(this.doc, this.extra); this.simulate();
+        this.remote.configure(this.doc, this.definitions); this.simulate();
       }).catch(() => this.workerFailed(t("Circuit worker unavailable; MCU execution stopped.")));
     } else this.runtimeError = t("Circuit worker unavailable; MCU execution stopped.");
     this.rebuild();
@@ -418,8 +445,8 @@ export class CircuitView {
   }
 
   private async mountThumbnails() {
-    await Promise.all([this.fpga, ...CATALOG.filter(d => d.category === "boards")].map(async def => {
-      try { await loadBoardGeometry(def.type); } catch { /* Retain the available board drawing. */ }
+    await Promise.all([this.fpga, ...CATALOG, ...(this.doc.customParts ?? [])].map(async def => {
+      if (def.category === "boards") try { await loadBoardGeometry(def.type); } catch { /* Retain the available board drawing. */ }
       if (this.disposed) return;
       const button = [...this.root.querySelectorAll<HTMLElement>("[data-place]")].find(b => b.dataset.place === def.type);
       const svg = button?.querySelector("svg"); if (!svg) return;
@@ -440,13 +467,11 @@ export class CircuitView {
   }
 
   private template(): string {
-    const lib = (["boards", "prototyping", "components"] as const).map((cat) => {
-      const items = [...(cat === "boards" ? [this.fpga] : []), ...CATALOG.filter((d) => d.category === cat)];
-      return `<div class="cv-cat"><h4>${t(cat === "boards" ? "Boards" : cat === "prototyping" ? "Prototyping" : "Parts")}</h4>${items.map((d) => `<button class="cv-item" data-place="${esc(d.type)}" draggable="true" title="${esc(t(d.name))}"><svg viewBox="${-0.7} ${-0.9} ${d.w + 0.4} ${d.h + 0.6}" aria-hidden="true">${drawThumbnail(d)}</svg><span>${esc(t(d.name))}</span></button>`).join("")}</div>`;
-    }).join("");
+    const lib = CircuitView.prototype.libraryMarkup.call(this);
     const tool = (id: Tool, ic: string, name: string, key: string) => `<button class="sb-btn sb-icon-only" data-tool="${id}" aria-pressed="${id === this.tool}" title="${t(name)} (${key})" aria-label="${t(name)}">${icon(ic)}</button>`;
     return `<div class="cv"><style>
       .cv-dc-effects{pointer-events:none}.cv-dc-warm{fill:#ff8b29;opacity:var(--dc-warm,0);filter:blur(.25px)}
+      .cv .cv-cat{display:block}.cv-cat summary{cursor:pointer;font-weight:600;padding:9px 0}.cv-cat .cv-item{width:100%;margin-bottom:5px}.cv-cat [hidden]{display:none}.cv-item small{display:block;color:var(--sb-text-3);font-size:10px}.cv-lib>input{width:100%;margin:8px 0}.cv-lib>.sb-btn{width:100%;margin:3px 0}.cv .cv-cat[hidden]{display:none}.cv .cv-cat:not([open])>.cv-item{display:none}@media(max-width:850px){.cv .cv-lib{display:block;max-height:25vh}}
       .cv-dc-label{font-size:.65px;fill:var(--sb-text);paint-order:stroke;stroke:var(--sb-bg);stroke-width:.12px}
       .cv-dc-smoke{fill:none;stroke:#6b6461;stroke-width:.18;opacity:0;animation:cv-dc-wisp 1.4s ease-out 1}
       @keyframes cv-dc-wisp{0%{opacity:0;transform:translateY(0)}20%{opacity:.4}100%{opacity:0;transform:translateY(-3px)}}
@@ -481,12 +506,52 @@ export class CircuitView {
       </div></div>`;
   }
 
+  private libraryMarkup(): string {
+    const categories = new Map<string, PartDef[]>();
+    for (const d of [this.fpga, ...CATALOG, ...(this.doc?.customParts ?? [])]) { const name = d.family ?? (d.category === "boards" ? "Boards" : d.category === "prototyping" ? "Prototyping" : "Parts"); if (!categories.has(name)) categories.set(name, []); categories.get(name)!.push(d); }
+    return `<button class="sb-btn" data-design>${t("Design part")}</button><button class="sb-btn" data-library-export>${t("Export part library")}</button><label class="sb-btn">${t("Import part library")}<input type="file" accept=".json,application/json" data-library-import hidden></label><input class="sb-input" type="search" data-search aria-label="${t("Search parts")}" placeholder="${t("Search parts")}"><p class="sb-note" data-library-message role="status"></p>` + [...categories].map(([name, items]) => `<details class="cv-cat"${["Parts", "Indicators", "Custom parts"].includes(name) ? " open" : ""}><summary>${t(name)} (${items.length})</summary>${items.map(d => `<button class="cv-item" data-place="${esc(d.type)}" data-search-text="${esc(`${d.name} ${translationIn(d.name, "pt")} ${d.type} ${name} ${translationIn(name, "pt")}`)}" draggable="true" title="${esc(t(d.name))}"><svg viewBox="-.7 -.9 ${d.w + .4} ${d.h + .6}" aria-hidden="true">${drawThumbnail(d)}</svg><span>${esc(t(d.name))}<small>${t(simulationFlag(d))}</small></span></button>`).join("")}</details>`).join("");
+  }
+
+  private refreshLibrary() { $(this.root, ".cv-lib").innerHTML = this.libraryMarkup(); this.wireLibrary(); void this.mountThumbnails(); }
+
+  private wireLibrary() {
+    const library = $(this.root, ".cv-lib");
+    const query = library.querySelector?.<HTMLInputElement>("[data-search]");
+    if (!query) return;
+    query.oninput = () => {
+      const normalize = (v: string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(), terms = normalize(query.value).split(/\s+/).filter(Boolean);
+      library.querySelectorAll<HTMLDetailsElement>("details").forEach(group => {
+        if (group.dataset.wasOpen === undefined) group.dataset.wasOpen = String(group.open);
+        group.querySelectorAll<HTMLElement>("[data-place]").forEach(b => b.hidden = !terms.every(term => normalize(b.dataset.searchText ?? "").includes(term)));
+        group.hidden = ![...group.querySelectorAll<HTMLElement>("[data-place]")].some(b => !b.hidden);
+        group.open = terms.length ? !group.hidden : group.dataset.wasOpen === "true";
+        if (!terms.length) delete group.dataset.wasOpen;
+      });
+    };
+    library.querySelectorAll<HTMLElement>("[data-place]").forEach(b => {
+      b.onclick = () => { const on = this.placing !== b.dataset.place; this.setTool("select"); this.placing = on ? b.dataset.place! : null; library.querySelectorAll(".cv-active").forEach(el => el.classList.remove("cv-active")); b.classList.toggle("cv-active", on); };
+      b.addEventListener("dragstart", e => e.dataTransfer?.setData("text/x-siliconbench-part", b.dataset.place!));
+    });
+    library.querySelector<HTMLButtonElement>("[data-design]")!.onclick = () => {
+      let index = 1; while (this.doc.customParts?.some(p => p.type === `custom-part-${index}`)) index++;
+      designPart(this.root, `custom-part-${index}`, part => { const parts = readCustomParts([...(this.doc.customParts ?? []), part]); this.snapshot(); this.doc.customParts = parts; this.changed(); this.refreshLibrary(); });
+    };
+    library.querySelector<HTMLButtonElement>("[data-library-export]")!.onclick = () => {
+      const url = URL.createObjectURL(new Blob([exportPartLibrary(this.doc.customParts ?? [])], { type: "application/json" })); const a = document.createElement("a"); a.href = url; a.download = "parts.json"; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
+    library.querySelector<HTMLInputElement>("[data-library-import]")!.onchange = async e => {
+      const file = (e.target as HTMLInputElement).files?.[0]; if (!file) return;
+      try { if (file.size > CUSTOM_LIMITS.bytes + 1024) throw new Error(CUSTOM_ERROR); const imported = importPartLibrary(await file.text()), parts = readCustomParts([...(this.doc.customParts ?? []), ...imported]); this.snapshot(); this.doc.customParts = parts; this.changed(); this.refreshLibrary(); $(this.root, "[data-library-message]").textContent = t("Part library imported."); }
+      catch { $(this.root, "[data-library-message]").textContent = t("Part library could not be imported."); }
+    };
+  }
+
   private grid(e: { clientX: number; clientY: number }): [number, number] {
     const r = this.svgEl.getBoundingClientRect();
     return [(e.clientX - r.left - this.view.x) / this.view.k / G, (e.clientY - r.top - this.view.y) / this.view.k / G];
   }
 
-  private def(p: PartInst): PartDef | undefined { return partDef(p.type, this.extra); }
+  private def(p: PartInst): PartDef | undefined { return partDef(p.type, this.definitions); }
 
   private pinAt(x: number, y: number, preferHost = false): PinHit | null {
     let best: PinHit | null = null, bd = 0.45;
@@ -511,7 +576,7 @@ export class CircuitView {
     this.lastElectrical = performance.now(); this.failures = new FailureTracker(); this.localEvaluator = null;
     const ids = new Set(this.doc.parts.map(p => p.id));
     for (const id of this.partMarkup.keys()) if (!ids.has(id)) this.partMarkup.delete(id);
-    this.nets = buildNets(this.doc, this.extra);
+    this.nets = buildNets(this.doc, this.definitions);
     this.pins = [];
     for (const p of this.doc.parts) {
       const d = this.def(p);
@@ -530,7 +595,7 @@ export class CircuitView {
   }
 
   private syncMcus() {
-    if (this.remote) { this.remote.configure(this.doc, this.extra); return; }
+    if (this.remote) { this.remote.configure(this.doc, this.definitions); return; }
     if (this.remotePending || this.workerRequired) return;
     const fw = this.doc.firmware ?? {};
     for (const id of [...this.mcus.keys()]) if (fw[id] !== this.mcus.get(id)!.hex || !this.doc.parts.some((p) => p.id === id)) this.mcus.delete(id);
@@ -576,8 +641,8 @@ export class CircuitView {
     const id = this.moving; this.moving = null;
     const p = this.doc.parts.find(p => p.id === id), def = p && this.def(p);
     if (!p || !def) return;
-    this.nets = buildNets(this.doc, this.extra);
-    this.remote?.configure(this.doc, this.extra);
+    this.nets = buildNets(this.doc, this.definitions);
+    this.remote?.configure(this.doc, this.definitions);
     for (const pin of this.pins) if (splitKey(pin.key)[0] === id) {
       const q = def.pins.find(q => q.id === splitKey(pin.key)[1]);
       if (q) [pin.x, pin.y] = pinWorld(def, p, q);
@@ -824,7 +889,7 @@ export class CircuitView {
     this.highlightNet(this.hoverKey);
     this.paintElectrical(st);
       this.world.querySelectorAll<SVGGElement>(".cv-r-led").forEach((g) => g.classList.toggle("cv-lit", !!st.leds.get(g.dataset.part!)));
-      this.world.querySelectorAll<SVGGElement>(".cv-r-seg7").forEach((g) => { const seg = st.segments.get(g.dataset.part!); g.querySelectorAll<SVGElement>("[data-seg]").forEach((e) => e.classList.toggle("cv-on", !!seg?.[e.dataset.seg!])); });
+      this.world.querySelectorAll<SVGGElement>(".cv-r-seg7,.cv-r-indicator").forEach((g) => { const seg = st.segments.get(g.dataset.part!); g.querySelectorAll<SVGElement>("[data-seg]").forEach((e) => e.classList.toggle("cv-on", !!seg?.[e.dataset.seg!])); });
       for (const p of this.doc.parts) {
         const d13 = this.def(p)?.role === "avr" ? this.avrPin(p, "D13") : undefined;
         if (d13) this.world.querySelectorAll(`[data-part="${CSS.escape(p.id)}"] [data-led=L], [data-part="${CSS.escape(p.id)}"] [data-led=D13]`).forEach((e) => e.classList.toggle("cv-on", st.level(pinKey(p.id, d13)) === 1));
@@ -877,6 +942,7 @@ export class CircuitView {
     for (const [id, m] of this.mcuDisplay()) if (m.diagnostic) msgs.push(t("{part}: {feature} not emulated; execution stopped.", { part: id, feature: t(m.diagnostic) }));
     if (st.warnings.some(w => w.startsWith("supply-conflict:"))) msgs.push(t("Incompatible supply rails are joined (3.3 V / 5 V)."));
     if (st.warnings.some(w => w.startsWith("not-modelled:"))) msgs.push(t("Not modelled: divider, diode network or unknown analog voltage. Do not rely on displayed states."));
+    if (st.warnings.includes("not-modelled:logic-feedback")) msgs.push(t("Unstable logic feedback; behaviour is not modelled."));
     if ([...this.mcuDisplay().values()].some(m => m.pendingCycles > 160000)) msgs.push(t("MCU slowdown: {percent}% of 16 MHz; outstanding simulation time is retained.", { percent: Math.round(Math.min(...[...this.mcuDisplay().values()].map(m => m.speedRatio)) * 100) }));
     if (this.doc.parts.some(p => this.def(p)?.role === "resistor" && !resistanceBands(p.props?.value ?? "330 \u03a9"))) msgs.push(t("Unsupported resistance value; colour bands are unavailable."));
     if (st.warnings.some((w) => w.startsWith("short:"))) msgs.push(t("Short circuit: supply and ground are joined."));
@@ -924,11 +990,12 @@ export class CircuitView {
     const p = this.doc.parts.find((q) => q.id === this.selected);
     const d = p && this.def(p);
     if (!p || !d) { el.innerHTML = `<p class="sb-note">${t("Nothing selected. Pick a part from the library, then click the canvas to place it.")}</p>`; return; }
-    el.innerHTML = `<h4>${esc(t(d.name))}</h4><p class="sb-note"><code>${esc(p.id)}</code></p>
+    el.innerHTML = `<h4>${esc(t(d.name))}</h4><p class="sb-note"><code>${esc(p.id)}</code> · ${t(simulationFlag(d))}${simulationFlag(d) === "placement only" ? ` · ${t("not modelled")}` : ""}</p>
       ${Object.entries(this.doc.damage ?? {}).filter(([key]) => key === p.id || splitKey(key)[0] === p.id).map(([key, damage]) => `<p class="sb-error">${esc(damageLabel(key, damage))}</p>`).join("")}
       <button class="sb-btn" data-replace>${t("Replace")}</button>
       ${Object.entries(d.props ?? {}).map(([k, pd]) => `<label class="cv-prop">${t(pd.label)}${pd.kind === "select" ? `<select class="sb-select" data-prop="${esc(k)}">${pd.options!.map((o) => `<option${(p.props?.[k] ?? pd.default) === o ? " selected" : ""} value="${esc(o)}">${esc(t(o))}</option>`).join("")}</select>` : `<input class="sb-input" data-prop="${esc(k)}" maxlength="24" value="${esc(p.props?.[k] ?? pd.default)}">`}</label>`).join("")}
       ${d.note ? `<p class="sb-note">${esc(t(d.note))}</p>` : ""}
+      ${d.contacts ? `<p class="sb-note">${t("Click a segment to toggle a DIP switch; click a key to press or release it. Click the encoder arrows or drag its dial; click the centre to toggle its push button.")}</p>` : ""}
       ${d.source ? `<p><a class="sb-btn sb-ghost" href="${esc(d.source.url)}" target="_blank" rel="noopener noreferrer">${icon("external")}<span>${esc(t(d.source.label))}</span></a></p>` : ""}
       <p class="sb-note">${t("Pins")}: ${d.pins.length}</p>
       ${d.mcu || d.licence || d.docs?.length ? `<dl class="cv-facts">${d.mcu ? `<dt>${t("Processor")}</dt><dd>${esc(d.mcu)}</dd>` : ""}${d.run ? `<dt>${t("Simulation")}</dt><dd>${esc(t(d.run))}</dd>` : ""}${d.licence ? `<dt>${t("Licence")}</dt><dd>${esc(t(d.licence))}</dd>` : ""}</dl>${(d.docs ?? []).map((x) => `<a class="sb-btn sb-ghost cv-doc" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${icon("doc")}<span>${esc(t(x.label))}</span></a>`).join("")}` : ""}
@@ -1012,7 +1079,7 @@ export class CircuitView {
   }
 
   private place(type: string, gx: number, gy: number) {
-    const d = partDef(type, this.extra);
+    const d = partDef(type, this.definitions);
     if (!d) return;
     if (this.doc.parts.length >= CIRCUIT_LIMITS.parts) { alert(t("Circuit exceeds document limits")); return; }
     this.snapshot();
@@ -1123,6 +1190,7 @@ export class CircuitView {
   }
 
   private wire() {
+    this.wireLibrary();
     $(this.root, "[data-act=instruments]").onclick = () => this.showInstruments(!!$(this.root, "[data-instruments]").hidden);
     const canvas = $(this.root, ".cv-canvas");
     canvas.dataset.tool = this.tool;
@@ -1134,15 +1202,12 @@ export class CircuitView {
     $(this.root, "[data-act=rotate]").onclick = () => this.rotateSelected();
     $(this.root, "[data-act=undo]").onclick = () => this.undoLast();
     $(this.root, "[data-act=fit]").onclick = () => { this.userView = false; this.fit(); };
-    $(this.root, "[data-act=clear]").onclick = () => { if (!confirm(t("Remove the whole circuit?"))) return; this.snapshot(); this.doc = emptyCircuit(); this.selected = null; this.changed(); };
-    this.root.querySelectorAll<HTMLElement>("[data-place]").forEach((b) => {
-      b.onclick = () => { const on = this.placing !== b.dataset.place; this.setTool("select"); this.placing = on ? b.dataset.place! : null; b.classList.toggle("cv-active", on); };
-      b.addEventListener("dragstart", (e) => { e.dataTransfer?.setData("text/x-siliconbench-part", b.dataset.place!); });
-    });
+    $(this.root, "[data-act=clear]").onclick = () => { if (!confirm(t("Remove the whole circuit?"))) return; this.snapshot(); this.doc = emptyCircuit(); this.selected = null; this.changed(); this.refreshLibrary(); };
     canvas.addEventListener("dragover", (e) => { if (e.dataTransfer?.types.includes("text/x-siliconbench-part")) e.preventDefault(); });
     canvas.addEventListener("drop", (e) => { const type = e.dataTransfer?.getData("text/x-siliconbench-part"); if (!type) return; e.preventDefault(); const [gx, gy] = this.grid(e); this.place(type, gx, gy); });
 
     const pointers = new Map<number, [number, number]>();
+    let encoderDrag: { id: string; x: number; steps: number; phase: number; snap: string } | null = null;
     let drag: { id: string; dx: number; dy: number; moved: boolean; snap: string } | null = null, pan: { x: number; y: number; vx: number; vy: number } | null = null, pinch: { d: number; k: number } | null = null;
     let pendingTouch: PointerEvent | null = null;
     const act = (e: PointerEvent) => {
@@ -1161,7 +1226,7 @@ export class CircuitView {
         const pin = this.pinAt(gx, gy);
         if (!pin) { this.wireFrom = null; this.overlay.innerHTML = ""; return; }
         if (!this.wireFrom) { this.wireFrom = pin; return; }
-        if (pin.key !== this.wireFrom.key && validEndpoint(this.doc, this.wireFrom.key, this.extra) && validEndpoint(this.doc, pin.key, this.extra)) {
+        if (pin.key !== this.wireFrom.key && validEndpoint(this.doc, this.wireFrom.key, this.definitions) && validEndpoint(this.doc, pin.key, this.definitions)) {
           if (this.doc.wires.length >= CIRCUIT_LIMITS.wires) { alert(t("Circuit exceeds document limits")); return; }
           const a = this.wireFrom.key; this.snapshot(); const id = nextId(this.doc, "w"); this.doc.wires.push({ id, a, b: pin.key, color: this.wireColor }); this.changed();
         }
@@ -1177,6 +1242,17 @@ export class CircuitView {
       if (partEl) {
         const p = this.doc.parts.find((q) => q.id === partEl.dataset.part)!;
         this.selected = p.id;
+        const d = this.def(p)!, control = target.closest<SVGElement>("[data-contact],[data-encoder]");
+        if (d.contacts === "encoder" && control?.dataset.encoder === "dial") {
+          encoderDrag = { id: p.id, x: e.clientX, steps: 0, phase: Number(p.props?.phase ?? 0), snap: JSON.stringify(this.doc) }; canvas.setPointerCapture(e.pointerId); return;
+        }
+        if (control && d.contacts) {
+          this.snapshot(); const props = p.props ??= {}, index = Number(control.dataset.contact);
+          if (d.contacts === "dip") { const bits = (props.switches ?? "0".repeat(d.pins.length / 2)).split(""); bits[index] = bits[index] === "1" ? "0" : "1"; props.switches = bits.join(""); }
+          if (d.contacts === "keypad") props.key = props.key === String(index + 1) ? "released" : String(index + 1);
+          if (d.contacts === "encoder") { if (control.dataset.encoder === "push") props.push = props.push === "pressed" ? "released" : "pressed"; else props.phase = String((Number(props.phase ?? 0) + (control.dataset.encoder === "back" ? 3 : 1)) % 4); }
+          this.changed(); return;
+        }
         drag = { id: p.id, dx: gx - p.x, dy: gy - p.y, moved: false, snap: JSON.stringify(this.doc) };
         canvas.setPointerCapture(e.pointerId);
         const role = this.def(p)?.role;
@@ -1202,6 +1278,14 @@ export class CircuitView {
       act(e);
     });
     canvas.addEventListener("pointermove", (e) => {
+      if (encoderDrag) {
+        const steps = Math.trunc((e.clientX - encoderDrag.x) / 12), p = this.doc.parts.find(p => p.id === encoderDrag!.id);
+        if (p && steps !== encoderDrag.steps) {
+          const direction = steps > encoderDrag.steps ? 1 : -1;
+          while (encoderDrag.steps !== steps) { encoderDrag.steps += direction; (p.props ??= {}).phase = String(((encoderDrag.phase + encoderDrag.steps) % 4 + 4) % 4); this.rebuild(); }
+        }
+        return;
+      }
       if (pointers.has(e.pointerId)) pointers.set(e.pointerId, [e.clientX, e.clientY]);
       if (pinch && pointers.size === 2) { const [a, b] = [...pointers.values()]; this.zoomAt((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (pinch.k * Math.hypot(a[0] - b[0], a[1] - b[1])) / pinch.d / this.view.k); return; }
       if (pendingTouch) {
@@ -1228,6 +1312,7 @@ export class CircuitView {
       }
     });
     const cancel = () => {
+      if (encoderDrag) { pushHistory(this.undo, encoderDrag.snap); encoderDrag = null; this.persist(); }
       if (this.solderHold) { cancelAnimationFrame(this.solderHold.raf); this.solderHold = null; this.overlay.innerHTML = ""; $(this.root, "[data-thermo]").hidden = true; }
       if (drag) {
         const p = this.doc.parts.find((q) => q.id === drag!.id);
@@ -1240,6 +1325,11 @@ export class CircuitView {
     };
     this.cancelGesture = () => { pendingTouch = null; cancel(); };
     const up = (e: PointerEvent) => {
+      if (encoderDrag) {
+        const p = this.doc.parts.find(p => p.id === encoderDrag!.id);
+        if (p && encoderDrag.steps === 0) (p.props ??= {}).phase = String((encoderDrag.phase + 1) % 4);
+        pushHistory(this.undo, encoderDrag.snap); encoderDrag = null; this.changed();
+      }
       if (pendingTouch?.pointerId === e.pointerId && !pinch) { const tap = pendingTouch; pendingTouch = null; pan = null; act(tap); }
       pointers.delete(e.pointerId);
       if (pointers.size < 2) pinch = null;
@@ -1256,7 +1346,8 @@ export class CircuitView {
           else p.pressed = false;
         }
         if (p && role === "switch" && !drag.moved) { p.pos = p.pos === 1 ? 0 : 1; }
-        if (drag.moved || role === "switch") { pushHistory(this.undo, drag.snap); this.persist(); }
+        if (p && this.def(p)?.contacts === "shunt" && !drag.moved) { const props = p.props ??= {}, options = this.def(p)!.props!.shunt.options!; props.shunt = options[(options.indexOf(props.shunt ?? "1-2") + 1) % options.length]; }
+        if (drag.moved || role === "switch" || p && this.def(p)?.contacts === "shunt") { pushHistory(this.undo, drag.snap); this.persist(); }
         drag = null;
         this.rebuild();
       }
@@ -1304,11 +1395,12 @@ export class CircuitView {
     if (!s) return;
     const restored = JSON.parse(s) as CircuitDoc;
     this.doc = readCircuit({ ...restored, damage: { ...restored.damage, ...this.doc.damage } }, this.extra);
+    if (this.mounted) this.refreshLibrary();
     this.changed();
   }
 
   /** Replaces the circuit (for example from an opened project file). */
-  load(raw: unknown) { this.snapshot(); this.doc = readCircuit(raw, this.extra); this.animatedFailures = new Set(Object.keys(this.doc.damage ?? {})); this.selected = null; this.changed(); this.fit(); }
+  load(raw: unknown) { this.snapshot(); this.doc = readCircuit(raw, [this.fpga]); this.animatedFailures = new Set(Object.keys(this.doc.damage ?? {})); this.selected = null; this.changed(); if (this.mounted) this.refreshLibrary(); this.fit(); }
 
   frameChanged() { this.simulate(false); }
 

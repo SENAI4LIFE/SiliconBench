@@ -157,11 +157,21 @@ npm run build:single
 |---|---|
 | Breadboards (830 and 400 points) | Columns a–e and f–j joined, rails along each edge |
 | Perfboard and stripboard | Pads or copper strips; a part connects only once its hole is soldered |
-| LED, resistor, push button, slide switch, jumper, 7-segment display, electrolytic capacitor | Digital levels plus DC voltage/current/power, open/closed contacts and persistent component damage |
+| LED, resistor, push button, slide switch, jumper, 7-segment display | Digital levels plus DC voltage/current/power, open/closed contacts and persistent component damage |
+| RGB LEDs (common cathode/anode), 10-segment bar graph, multiplexed 4-digit displays, 1088AS 8×8 matrix | Individual LED branches in digital and DC models; each segment needs current limiting |
+| DIP switches (4/8), removable 2/3-pin shunts, headers/sockets (1×1–20, 2×1–20), tactile/toggle switches, 4×4 keypad, encoder with push button, bussed SIP resistor networks | Electrical contacts, quadrature and resistive branches |
+| 74HC00/02/04/08/32/86, 74HC74/138/161/165/595, CD4511 | Datasheet logic tables and input-net clock edges; VCC/GND required, unpowered outputs float |
+| Potentiometer, LDR, capacitors, inductor, HC-49 crystal, 1N4148/1N4007/Zener, BC547/2N2222/BC557/IRLZ44N, NE555/LM358, LM7805/AMS1117 | Placement and wiring; behaviour **not modelled**, DC open circuits (electrolytic reverse-voltage failure retained) |
+| Relays, buzzer, SG90, DC motor/L298N, 28BYJ-48/ULN2003, HD44780 LCD, SSD1306 OLED, DHT22, HC-SR04/501, VS1838B, DS3231, microSD | Placement and wiring; behaviour **not modelled** |
+| JST-XH 2–6, 5 mm screw terminals 2/3, USB-B/C breakouts, barrel jack, IDC 2×5 | Placement and wiring; approximate module geometry is labelled in properties |
 
 ## Circuit builder
 
 The **Circuit** view is a bench around the simulated design. Pick a part in its library and click the canvas, or drag it in.
+
+The library has collapsible categories, accent-insensitive English/Portuguese search and cached raster thumbnails. Each part shows **simulated** or **placement only** in the library and properties. Properties link the part family's datasheet and identify approximate geometry. Click DIP segments, keypad keys or shunts to change contacts; click encoder arrows or drag its dial for quadrature, and click its centre for the push button.
+
+**Design part** opens a dimensioned live preview with mm, mil or inch units (1 inch = 25.4 mm; 1 mil = 0.0254 mm). Generate DIP (300/600 mil), SOIC, QFP/QFN, single/dual-row headers/connectors, leaded passives or 0402–1206 SMD passives. Edit body/pad dimensions, pitch, pin numbers, names and electrical types; paste CSV/TSV pin tables. Optional truth tables implement combinational logic and must cover every binary input combination. Custom parts retain millimetre geometry, including off-grid pads, and place and wire normally. **Import/Export part library** exchanges JSON. Validated `circuit.customParts` travels in `.sbproj` and HTML viewers: at most 64 parts, 128 pins/part, 8 truth-table inputs, 32 outputs, 256 rows, 64 KiB/part and 512 KiB total.
 
 | Action | How |
 |---|---|
@@ -416,7 +426,7 @@ In-app synthesis accepts Verilog and SystemVerilog supported by Yosys; VHDL stil
 | Area | Not modelled |
 |---|---|
 | HDL | X and Z states (X literals from synthesis are taken as 0; Z is rejected), signed extension and comparison, multiple clocks |
-| Circuit | No transient or AC behaviour, capacitance/inductance dynamics, diode reverse breakdown, transistor circuits, full nonlinear semiconductor curves, parasitics or board regulator behaviour. Floating/singular/non-convergent or oversized DC islands show **not modelled**. No temperature model except the documented soldering and failure heuristics; no resistor derating, LED photometry, MCU core consumption or cumulative damage. 7805/AMS1117 are not electrical parts in the library; regulator artwork has no accessible terminals or input/current limit model. |
+| Circuit | No transient or AC behaviour, capacitance/inductance dynamics, diode reverse breakdown, transistor circuits, full nonlinear semiconductor curves, parasitics or regulator behaviour. Placement-only parts have accessible terminals but no behaviour model. Floating/singular/non-convergent or oversized DC islands show **not modelled**. Logic ICs use ideal function tables and a heuristic output resistance; no propagation/setup/hold times, metastability or supply-current model. Sequential power-up state is unknown until reset or loaded. Unstable combinational feedback is not modelled. Custom behaviour is combinational only. No temperature model except the documented soldering and failure heuristics; no resistor derating, LED photometry, MCU core consumption or cumulative damage. |
 | Timing | FPGA and MCU clocks run independently; cross-device pulses and feedback timing are not modelled, and the speed control scales the FPGA only |
 | AVR | SLEEP, SPI, TWI and an external AREF stop with a not-emulated message; the Mega's ATmega2560 is not emulated |
 | Other boards | RP2040, STM32, iCE40 and ESP32 GPIO are pinout and wiring only |

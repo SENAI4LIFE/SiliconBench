@@ -1,6 +1,6 @@
 import { pinKey, splitKey, type CircuitDoc } from "./model.ts";
 import type { Nets } from "./nets.ts";
-import { supplyVoltage, SEGMENTS, type SimInput } from "./sim.ts";
+import { evaluate, supplyVoltage, SEGMENTS, type SimInput } from "./sim.ts";
 
 /** Sources: ATmega328P output-voltage/current curves (typical, not guaranteed):
  * https://ww1.microchip.com/downloads/en/DeviceDoc/Atmel-7810-Automotive-Microcontrollers-ATmega328P_Datasheet.pdf
@@ -61,6 +61,7 @@ function linear(a: Float64Array[], z: Float64Array): Float64Array | null {
  * Signed currents follow pin 1→2, A→K, or output→board ground; source delivery is negative.
  */
 export function solveDC(doc: CircuitDoc, nets: Nets, input: SimInput = {}, maxIterations = DC_MODEL.iterations): DCResult {
+  if (!input.logicResolved && doc.parts.some(p => { const d = nets.defs.get(p.id); return d?.logic || d?.truthTable; })) { const state = evaluate(doc, nets, input); input = { ...input, drive: state.drive, voltages: state.driveVoltages }; }
   const nodeVoltages: DCResult["nodeVoltages"] = Object.create(null), branchCurrents: DCResult["branchCurrents"] = Object.create(null), parts: DCResult["parts"] = Object.create(null);
   const warnings: string[] = [], branches: Branch[] = [], grounds = new Set<string>();
   const net = (id: string, pin: string) => nets.net(pinKey(id, pin));
@@ -76,9 +77,15 @@ export function solveDC(doc: CircuitDoc, nets: Nets, input: SimInput = {}, maxIt
       if (r === null) warnings.push(`dc:resistance:${p.id}`);
       else if (!dead) add({ key: p.id, part: p.id, a: net(p.id, "1"), b: net(p.id, "2"), r: r || DC_MODEL.shortOhms, e: 0 });
     }
-    const diode = (key: string, a: string, b: string) => {
-      if (!dead) add({ key, part: p.id, a, b, r: DC_MODEL.ledOhms, e: DC_MODEL.vf[p.props?.color ?? "red"] ?? DC_MODEL.vf.red, diode: true });
+    for (const [i, [a, b]] of (d.resistors ?? []).entries()) {
+      const r = parseResistance(p.props?.value ?? d.props?.value?.default ?? "10k");
+      if (r === null) warnings.push(`dc:resistance:${p.id}`);
+      else if (!dead) add({ key: `${p.id}.R${i + 1}`, part: p.id, a: net(p.id, a), b: net(p.id, b), r: r || DC_MODEL.shortOhms, e: 0 });
+    }
+    const diode = (key: string, a: string, b: string, color?: string) => {
+      if (!dead) add({ key, part: p.id, a, b, r: DC_MODEL.ledOhms, e: DC_MODEL.vf[color ?? p.props?.color ?? "red"] ?? DC_MODEL.vf.red, diode: true });
     };
+    for (const s of d.diodes ?? []) diode(`${p.id}.${s.key}`, net(p.id, s.a), net(p.id, s.k), s.color);
     if (d.role === "led") diode(p.id, net(p.id, "A"), net(p.id, "K"));
     if (d.role === "seg7") for (const s of SEGMENTS) diode(`${p.id}.${s}`, net(p.id, p.props?.common === "anode" ? "COM" : s), net(p.id, p.props?.common === "anode" ? s : "COM"));
     if (["led", "resistor", "capacitor", "seg7"].includes(d.role) && dead) parts[p.id] = { voltage: null, current: 0, power: 0 };
@@ -97,8 +104,8 @@ export function solveDC(doc: CircuitDoc, nets: Nets, input: SimInput = {}, maxIt
   for (const [map, isWeak] of [[input.drive, false], [input.weak, true]] as const) for (const [key, level] of map ?? []) {
     const [id] = splitKey(key), d = nets.defs.get(id);
     if (!d || !d.pins.some(pin => pinKey(id, pin.id) === key) || isWeak && input.drive?.has(key) || damaged(key) || damaged(id) || doc.damage?.[`${id}:polyfuse`] || input.unpowered?.has(id)) continue;
-    const ground = d.pins.find(pin => pin.power === 0), fpga = d.role === "fpga";
-    add({ key, part: id, a: nets.net(key), b: ground ? net(id, ground.id) : null,
+    const ground = d.pins.find(pin => pin.power === 0 || pin.id === d.supply?.[1]), fpga = d.role === "fpga";
+    add({ key, part: id, a: nets.net(key), b: ground && key !== pinKey(id, ground.id) ? net(id, ground.id) : null,
       r: isWeak ? DC_MODEL.pullupOhms : fpga ? DC_MODEL.fpgaOhms : DC_MODEL.avrOhms,
       e: input.voltages?.get(key) ?? (level ? fpga ? 3.3 : 5 : 0) });
   }

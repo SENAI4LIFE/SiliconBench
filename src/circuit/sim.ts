@@ -2,9 +2,12 @@ import { pinKey, type CircuitDoc } from "./model.ts";
 import type { Nets } from "./nets.ts";
 import type { PinDef } from "./catalog.ts";
 import type { DCResult } from "./dc.ts";
+import { chipTable, logicMemory, type LogicMemory, type ChipState } from "./parts/logic.ts";
 
 export type Level = 0 | 1 | null;
 export interface CircuitState {
+  drive?: Map<string, 0 | 1>;
+  driveVoltages?: Map<string, number>;
   dc?: DCResult;
   level: (key: string) => Level;
   voltage: (key: string) => number | null;
@@ -13,6 +16,7 @@ export interface CircuitState {
   warnings: string[];
 }
 export interface SimInput {
+  logicResolved?: boolean;
   drive?: Map<string, 0 | 1>;
   weak?: Map<string, 0 | 1>;
   voltages?: Map<string, number>;
@@ -30,7 +34,7 @@ export function supplyVoltage(pin: PinDef): number | null {
 }
 
 /** Digital connectivity, with nominal voltage domains; no conductance/current solver. */
-export function evaluate(doc: CircuitDoc, nets: Nets, input: SimInput = {}): CircuitState {
+function evaluatePassive(doc: CircuitDoc, nets: Nets, input: SimInput = {}): CircuitState {
   const strong = new Map<string, Set<number>>(), weak = new Map<string, Set<number>>();
   const volts = new Map<string, Set<number | null>>(), weakVolts = new Map<string, Set<number | null>>();
   const put = (key: string, v: 0 | 1, voltage: number | null, isWeak = false) => {
@@ -62,9 +66,12 @@ export function evaluate(doc: CircuitDoc, nets: Nets, input: SimInput = {}): Cir
   const edges = new Map<string, string[]>();
   const link = (a: string, b: string) => { if (!edges.has(a)) edges.set(a, []); edges.get(a)!.push(b); };
   for (const p of doc.parts) {
-    if (nets.defs.get(p.id)?.role !== "resistor" || doc.damage?.[p.id]) continue;
-    const a = nets.net(pinKey(p.id, "1")), b = nets.net(pinKey(p.id, "2"));
-    if (a !== b) { link(a, b); link(b, a); }
+    const d = nets.defs.get(p.id);
+    if (!d || doc.damage?.[p.id]) continue;
+    for (const [pa, pb] of d.resistors ?? (d.role === "resistor" ? [["1", "2"]] : [])) {
+      const a = nets.net(pinKey(p.id, pa)), b = nets.net(pinKey(p.id, pb));
+      if (a !== b) { link(a, b); link(b, a); }
+    }
   }
   const seen = new Set<string>();
   for (const start of new Set([...edges.keys(), ...weak.keys()])) {
@@ -95,7 +102,8 @@ export function evaluate(doc: CircuitDoc, nets: Nets, input: SimInput = {}): Cir
     }
   };
   for (const p of doc.parts) {
-    const role = nets.defs.get(p.id)?.role;
+    const def = nets.defs.get(p.id), role = def?.role;
+    for (const d of def?.diodes ?? []) diode(pinKey(p.id, d.a), pinKey(p.id, d.k), `${p.id}.${d.key}`);
     if (role === "led") diode(pinKey(p.id, "A"), pinKey(p.id, "K"), p.id);
     if (role === "seg7") for (const s of SEGMENTS) {
       const com = pinKey(p.id, "COM"), segment = pinKey(p.id, s);
@@ -122,6 +130,7 @@ export function evaluate(doc: CircuitDoc, nets: Nets, input: SimInput = {}): Cir
   };
   for (const p of doc.parts) {
     const d = nets.defs.get(p.id);
+    if (d?.diodes) segments.set(p.id, Object.fromEntries(d.diodes.map(s => [s.key, doc.damage?.[p.id] ? false : branch(pinKey(p.id, s.a), pinKey(p.id, s.k), `${p.id}.${s.key}`)])));
     if (d?.role === "led") leds.set(p.id, doc.damage?.[p.id] ? false : branch(pinKey(p.id, "A"), pinKey(p.id, "K"), p.id));
     else if (d?.role === "seg7") {
       const anode = p.props?.common === "anode", com = pinKey(p.id, "COM");
@@ -131,4 +140,33 @@ export function evaluate(doc: CircuitDoc, nets: Nets, input: SimInput = {}): Cir
     }
   }
   return { level: lv, voltage: key => voltage.get(nets.net(key)) ?? null, leds, segments, warnings };
+}
+
+/** Settle combinational nets, then retain one edge transition per input-net change. */
+export function evaluate(doc: CircuitDoc, nets: Nets, input: SimInput = {}, memory: LogicMemory = logicMemory(doc)): CircuitState {
+  const active = doc.parts.filter(p => { const d = nets.defs.get(p.id); return d?.logic || d?.truthTable; });
+  if (!active.length) return evaluatePassive(doc, nets, input);
+  let drive = new Map(input.drive), driveVoltages = new Map(input.voltages), state = evaluatePassive(doc, nets, input);
+  let nextStates = new Map<string, ChipState>();
+  for (let iteration = 0; iteration < 64; iteration++) {
+    const next = new Map(input.drive), nextVolts = new Map(input.voltages); nextStates = new Map();
+    for (const p of active) {
+      const d = nets.defs.get(p.id)!, get = (id: string) => state.level(pinKey(p.id, id));
+      if (input.unpowered?.has(p.id) || doc.damage?.[p.id] || d.supply && (get(d.supply[0]) !== 1 || get(d.supply[1]) !== 0)) { nextStates.set(p.id, {}); continue; }
+      if (d.logic) {
+        const result = chipTable(d.logic, Object.fromEntries(d.pins.map(pin => [pin.label ?? pin.id, get(pin.id)])), memory.get(p.id));
+        nextStates.set(p.id, result.state);
+        for (const pin of d.pins) { const value = result.outputs[pin.label ?? pin.id]; if (value === 0 || value === 1) { next.set(pinKey(p.id, pin.id), value); nextVolts.set(pinKey(p.id, pin.id), value ? state.voltage(pinKey(p.id, d.supply![0])) ?? 5 : 0); } }
+      } else if (d.truthTable) {
+        const table = d.truthTable, values = table.inputs.map(get), row = values.includes(null) ? undefined : table.rows.find(r => r.in === values.join(""));
+        table.outputs.forEach((id, i) => { const value = row?.out[i]; if (value === "0" || value === "1") { next.set(pinKey(p.id, id), Number(value) as 0 | 1); nextVolts.set(pinKey(p.id, id), value === "0" ? 0 : d.supply ? state.voltage(pinKey(p.id, d.supply[0])) ?? 5 : 5); } });
+      }
+    }
+    const same = next.size === drive.size && [...next].every(([k, v]) => drive.get(k) === v && nextVolts.get(k) === driveVoltages.get(k));
+    drive = next; driveVoltages = nextVolts; state = evaluatePassive(doc, nets, { ...input, drive, voltages: driveVoltages });
+    if (same) { for (const [id, value] of nextStates) memory.set(id, value); return { ...state, drive, driveVoltages }; }
+  }
+  // Unstable feedback has no well-defined combinational result.
+  state = evaluatePassive(doc, nets, input); state.warnings.push("not-modelled:logic-feedback");
+  return { ...state, drive: new Map(input.drive) };
 }

@@ -1,5 +1,6 @@
 import { legacyPcbPins } from "./boards.ts";
 import { partDef, type PartDef, type PinDef } from "./catalog.ts";
+import { readCustomParts } from "./parts/custom.ts";
 
 export type Rot = 0 | 90 | 180 | 270;
 export interface PartInst { id: string; type: string; x: number; y: number; rot?: Rot; props?: Record<string, string>; pressed?: boolean; pos?: 0 | 1 }
@@ -7,7 +8,7 @@ export interface WireInst { id: string; a: string; b: string; color?: string }
 export type JointQuality = "good" | "cold" | "bridge";
 export interface Joint { at: string; quality: JointQuality; bridge?: string; peak?: number }
 export interface Damage { kind: "open" | "pin" | "polyfuse" | "vented" | "pad"; measured: number; limit: number; unit: "mA" | "W" | "V" | "s"; cause: "led" | "resistor" | "pin" | "mcu" | "polyfuse" | "reverse" | "pad" }
-export interface CircuitDoc { format: "siliconbench-circuit"; version: 2; parts: PartInst[]; wires: WireInst[]; joints: Joint[]; firmware?: Record<string, string>; legacySeating?: Record<string, string | null>; damage?: Record<string, Damage> }
+export interface CircuitDoc { format: "siliconbench-circuit"; version: 2; parts: PartInst[]; wires: WireInst[]; joints: Joint[]; customParts?: PartDef[]; firmware?: Record<string, string>; legacySeating?: Record<string, string | null>; damage?: Record<string, Damage> }
 
 export const emptyCircuit = (): CircuitDoc => ({ format: "siliconbench-circuit", version: 2, parts: [], wires: [], joints: [] });
 
@@ -45,14 +46,14 @@ export const CIRCUIT_LIMITS = { min: -1000, max: 5000, parts: 2000, wires: 5000,
 
 /** Snap the first physical header contact to the integer hole grid. */
 export function snapOrigin(def: PartDef, x: number, y: number, rot: Rot = 0): [number, number] {
-  const [ax, ay] = def.category === "boards" && def.pins.length ? rotate(def, def.pins[0], rot) : [0, 0];
+  const [ax, ay] = (def.category === "boards" || def.physical) && def.pins.length ? rotate(def, def.pins[0], rot) : [0, 0];
   const snap = (v: number, a: number) => Math.max(CIRCUIT_LIMITS.min, Math.min(CIRCUIT_LIMITS.max, Math.round(v + a) - a));
   return [snap(x, ax), snap(y, ay)];
 }
 
 export function validEndpoint(doc: CircuitDoc, key: string, extra: PartDef[] = []): boolean {
   const [id, pin] = splitKey(key), p = doc.parts.find(p => p.id === id);
-  return !!p && !!partDef(p.type, extra)?.pins.some(p => p.id === pin);
+  return !!p && !!partDef(p.type, [...(doc.customParts ?? []), ...extra])?.pins.some(p => p.id === pin);
 }
 
 const ID = /^[A-Za-z][\w-]{0,40}$/;
@@ -61,6 +62,7 @@ const num = (v: unknown, lo: number, hi: number) => typeof v === "number" && Num
 export function assertCircuitLimits(raw: unknown) {
   if (!raw || typeof raw !== "object") return;
   const r = raw as Partial<CircuitDoc>;
+  readCustomParts(r.customParts);
   for (const name of ["parts", "wires", "joints"] as const) {
     if (Array.isArray(r[name]) && r[name]!.length > CIRCUIT_LIMITS[name]) throw new Error("Circuit exceeds document limits");
   }
@@ -72,6 +74,9 @@ export function readCircuit(raw: unknown, extra: PartDef[] = []): CircuitDoc {
   if (!raw || typeof raw !== "object") return doc;
   const r = raw as Partial<Omit<CircuitDoc, "version">> & { version?: number };
   assertCircuitLimits(r);
+  const customParts = readCustomParts(r.customParts);
+  if (customParts.length) doc.customParts = customParts;
+  extra = [...customParts, ...extra];
   const original = new Map<string, { inst: PartInst; def: PartDef }>();
   const ids = new Set<string>();
   for (const p of Array.isArray(r.parts) ? r.parts.slice(0, 2000) : []) {

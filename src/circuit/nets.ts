@@ -1,4 +1,5 @@
 import { partDef, type PartDef } from "./catalog.ts";
+import { contactPairs } from "./parts/electrical.ts";
 import { pinKey, pinWorld, splitKey, type CircuitDoc, type Joint } from "./model.ts";
 
 class UnionFind {
@@ -28,7 +29,7 @@ export interface Nets {
 export function buildNets(doc: CircuitDoc, extra: PartDef[] = []): Nets {
   const uf = new UnionFind();
   const defs = new Map<string, PartDef>();
-  for (const p of doc.parts) { const d = partDef(p.type, extra); if (d) defs.set(p.id, d); }
+  for (const p of doc.parts) { const d = partDef(p.type, [...(doc.customParts ?? []), ...extra]); if (d) defs.set(p.id, d); }
   const joints = new Map(doc.joints.map((j) => [j.at, j]));
   const lifted = (k: string) => doc.damage?.[k]?.kind === "pad";
   const holes = new Map<string, string>();
@@ -40,6 +41,7 @@ export function buildNets(doc: CircuitDoc, extra: PartDef[] = []): Nets {
   for (const p of doc.parts) {
     const d = defs.get(p.id);
     if (!d) continue;
+    for (const [a, b] of contactPairs(d, p)) uf.join(pinKey(p.id, a), pinKey(p.id, b));
     for (const group of d.groups ?? []) { const g = group.filter(pin => !lifted(pinKey(p.id, pin))); for (let i = 1; i < g.length; i++) uf.join(pinKey(p.id, g[0]), pinKey(p.id, g[i])); }
     if (d.role === "jumper" && (p.props?.state ?? "closed") === "closed") uf.join(pinKey(p.id, "1"), pinKey(p.id, "2"));
     if (d.role === "button" && p.pressed) uf.join(pinKey(p.id, "1"), pinKey(p.id, "3"));

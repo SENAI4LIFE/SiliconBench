@@ -384,6 +384,9 @@ export function addTranslations(target: Lang, entries: Record<string, string>) {
   Object.assign(dictionaries[target] ??= {}, entries);
 }
 
+/** Search indexes need both languages without changing the active interface language. */
+export const translationIn = (s: string, target: Lang) => dictionaries[target]?.[s] ?? s;
+
 export const t = (s: string, vars?: Record<string, string | number>) => {
   let r = dictionaries[lang]?.[s] ?? s;
   for (const k in vars ?? {}) r = r.replaceAll(`{${k}}`, () => String(vars![k]));

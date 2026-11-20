@@ -3,9 +3,28 @@ import { pinKey, type CircuitDoc } from "./model.ts";
 import type { Nets } from "./nets.ts";
 import type { PartDef } from "./catalog.ts";
 import { solveDC, type DCResult } from "./dc.ts";
+import { logicMemory, type LogicMemory } from "./parts/logic.ts";
 
 /** Partition independent electrical networks once per topology change. */
-export function createEvaluator(doc: CircuitDoc, nets: Nets) {
+export function createEvaluator(doc: CircuitDoc, nets: Nets, memory: LogicMemory = logicMemory(doc)) {
+  if ([...nets.defs.values()].some(d => d.logic || d.truthTable || d.diodes || d.resistors)) {
+    let state: CircuitState = evaluate(doc, nets, {}, new Map());
+    return {
+      get state() { return state; },
+      update(input: SimInput = {}) {
+        state = evaluate(doc, nets, input, memory);
+        state.dc = solveDC(doc, nets, { ...input, drive: state.drive ?? input.drive, voltages: state.driveVoltages ?? input.voltages, logicResolved: true });
+        for (const p of doc.parts) {
+          const d = nets.defs.get(p.id);
+          if (d?.diodes) state.segments.set(p.id, Object.fromEntries(d.diodes.map(s => [s.key, doc.damage?.[p.id] ? false : state.dc!.branchCurrents[`${p.id}.${s.key}`] == null ? null : state.dc!.branchCurrents[`${p.id}.${s.key}`]! > 1e-6])));
+          if (d?.role === "led") state.leds.set(p.id, doc.damage?.[p.id] ? false : state.dc.branchCurrents[p.id] == null ? null : state.dc.branchCurrents[p.id]! > 1e-6);
+          if (d?.role === "seg7") state.segments.set(p.id, Object.fromEntries(SEGMENTS.map(s => [s, doc.damage?.[p.id] ? false : state.dc!.branchCurrents[`${p.id}.${s}`] == null ? null : state.dc!.branchCurrents[`${p.id}.${s}`]! > 1e-6])));
+        }
+        state.warnings.push(...state.dc.warnings);
+        return { state, evaluated: 1 };
+      }
+    };
+  }
   const parent = new Map<string, string>();
   const root = (n: string): string => { let r = n; while (parent.has(r)) r = parent.get(r)!; return r; };
   const join = (a: string, b: string) => { a = root(a); b = root(b); if (a !== b) parent.set(a, b); };

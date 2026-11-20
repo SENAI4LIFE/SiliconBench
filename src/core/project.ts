@@ -1,4 +1,5 @@
 import { assertCircuitLimits } from "../circuit/model.ts";
+import { readCustomParts } from "../circuit/parts/custom.ts";
 import { validateDocs, type DocPage } from "./docs.ts";
 import { validateTests, type TestSuite } from "./tests.ts";
 import { validateSources, type SourceFile } from "./synth.ts";
@@ -42,7 +43,8 @@ export function normalizeProject(raw: unknown): ProjectPackage {
     if (p.roles !== undefined && !(p.roles && typeof p.roles === "object" && !Array.isArray(p.roles) && Object.values(p.roles).every((v) => typeof v === "string"))) throw new Error("Project roles must map component ids to text");
     if (p.roleLabel !== undefined && typeof p.roleLabel !== "string") throw new Error("Project roleLabel must be a string");
     assertCircuitLimits(p.circuit);
-    return { ...p, clockHz: rate(p.clockHz), ...(p.sources !== undefined ? { sources: validateSources(p.sources) } : {}), ...(p.docs !== undefined ? { docs: validateDocs(p.docs) } : {}), ...(p.tests !== undefined ? { tests: validateTests(p.tests) } : {}) };
+    const circuit = p.circuit as { customParts?: unknown } | undefined;
+    return { ...p, ...(circuit?.customParts !== undefined ? { circuit: { ...circuit, customParts: readCustomParts(circuit.customParts) } } : {}), clockHz: rate(p.clockHz), ...(p.sources !== undefined ? { sources: validateSources(p.sources) } : {}), ...(p.docs !== undefined ? { docs: validateDocs(p.docs) } : {}), ...(p.tests !== undefined ? { tests: validateTests(p.tests) } : {}) };
   }
   if (r.format !== undefined) throw new Error(`Unknown project format ${String(r.format)}`);
   if (typeof r.netlist === "string") {
