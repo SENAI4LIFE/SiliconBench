@@ -3,6 +3,22 @@ import { storage } from "./dom.ts";
 export type Lang = "en" | "pt";
 
 const PT: Record<string, string> = {
+  "New jumper style": "Estilo dos novos jumpers",
+  "Routing style": "Estilo do traçado",
+  "Flexible": "Flexível",
+  "Straight": "Reto",
+  "Right-angle": "Ortogonal",
+  "Tidy jumpers": "Organizar jumpers",
+  "Colour by net": "Colorir por rede",
+  "Show crossings": "Mostrar cruzamentos",
+  "Bring to front": "Trazer para frente",
+  "Send to back": "Enviar para trás",
+  "{count} crossings": "{count} cruzamentos",
+  "Bend": "Ponto de dobra",
+  "Add bend": "Adicionar dobra",
+  "Remove bend": "Remover dobra",
+  "Drag a selected jumper to add a bend. Double-click a bend to remove it. Shift-click selects multiple jumpers.": "Arraste um jumper selecionado para adicionar uma dobra. Clique duas vezes na dobra para removê-la. Shift+clique seleciona vários jumpers.",
+  "Bend handles: arrow keys move one hole; Delete removes. Coordinates use the 0.1 inch grid.": "Pontos de dobra: as setas movem um furo; Delete remove. As coordenadas usam a grade de 0,1 polegada.",
   "ESP32-DevKitC V4 header spacing corrected to 1.0 in. J2 stays in place; J3 moves one row. Existing connections are retained until the board or its host is moved.": "Espa?amento dos conectores da ESP32-DevKitC V4 corrigido para 1,0 pol. J2 mant?m a posi??o; J3 muda uma linha. As conex?es existentes s?o mantidas at? que a placa ou seu suporte seja movido.",
   "position approximate; from {source} component layout": "posição aproximada; do leiaute de componentes de {source}",
   "Buck-boost input decoupling.": "Desacoplamento da entrada do conversor buck-boost.",

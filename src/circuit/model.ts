@@ -4,7 +4,8 @@ import { readCustomParts } from "./parts/custom.ts";
 
 export type Rot = 0 | 90 | 180 | 270;
 export interface PartInst { id: string; type: string; x: number; y: number; rot?: Rot; props?: Record<string, string>; pressed?: boolean; pos?: 0 | 1 }
-export interface WireInst { id: string; a: string; b: string; color?: string }
+export type WireStyle = "flexible" | "straight" | "orthogonal";
+export interface WireInst { id: string; a: string; b: string; color?: string; route?: [number, number][]; style?: WireStyle; z?: number }
 export type JointQuality = "good" | "cold" | "bridge";
 export interface Joint { at: string; quality: JointQuality; bridge?: string; peak?: number }
 export interface Damage { kind: "open" | "pin" | "polyfuse" | "vented" | "pad"; measured: number; limit: number; unit: "mA" | "W" | "V" | "s"; cause: "device" | "led" | "resistor" | "pin" | "mcu" | "polyfuse" | "reverse" | "pad" }
@@ -45,6 +46,7 @@ export function sizeOf(def: PartDef, rot: Rot = 0): [number, number] {
 }
 
 export const CIRCUIT_LIMITS = { min: -1000, max: 5000, parts: 2000, wires: 5000, joints: 20000 };
+export const WIRE_ROUTE_LIMIT = 32;
 
 /** Snap the first physical header contact to the integer hole grid. */
 export function snapOrigin(def: PartDef, x: number, y: number, rot: Rot = 0): [number, number] {
@@ -127,7 +129,11 @@ export function readCircuit(raw: unknown, extra: PartDef[] = [], onMigration?: (
     const a = endpoint(w.a), b = endpoint(w.b);
     if (typeof w.id !== "string" || !ID.test(w.id) || wids.has(w.id) || !validKey(a) || !validKey(b) || a === b) continue;
     wids.add(w.id);
-    doc.wires.push({ id: w.id, a, b, ...(typeof w.color === "string" && /^#[0-9a-f]{6}$/i.test(w.color) ? { color: w.color } : {}) });
+    const route = Array.isArray(w.route) && w.route.length <= WIRE_ROUTE_LIMIT && Array.from(w.route).every(p => Array.isArray(p) && p.length === 2 && num(p[0], CIRCUIT_LIMITS.min, CIRCUIT_LIMITS.max) && num(p[1], CIRCUIT_LIMITS.min, CIRCUIT_LIMITS.max))
+      ? w.route.map(([x, y]): [number, number] => [x, y]) : undefined;
+    doc.wires.push({ id: w.id, a, b, ...(typeof w.color === "string" && /^#[0-9a-f]{6}$/i.test(w.color) ? { color: w.color } : {}),
+      ...(route ? { route } : {}), ...(["flexible", "straight", "orthogonal"].includes(w.style ?? "") ? { style: w.style } : {}),
+      ...(num(w.z, -Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER) ? { z: w.z } : {}) });
   }
   const adjacent = (a: string, b: string) => {
     const part = doc.parts.find((p) => p.id === splitKey(a)[0])!, def = partDef(part.type, extra)!;

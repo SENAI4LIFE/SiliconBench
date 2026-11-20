@@ -12,6 +12,8 @@ import { CATALOG, fpgaTemplate, partDef, type PartDef, type PinDef } from "../ci
 import { boardLabels, boardObstacles, boardLedState, boardButtonContacts, boardDCReport, type BoardComponent, type BoardLabel } from "../circuit/boards.ts";
 import { CIRCUIT_LIMITS, releaseLegacySeating, snapOrigin, validEndpoint, emptyCircuit, nextId, pinKey, pinWorld, readCircuit, sizeOf, splitKey, type CircuitDoc, type JointQuality, type PartInst, type Rot } from "../circuit/model.ts";
 import { buildNets, type Nets } from "../circuit/nets.ts";
+import { coloursByNet, findCrossings, tidyWires, wireGeometry, wirePath, type Crossing, type Point, type WireGeometry } from "../circuit/wire-routing.ts";
+import { WIRE_ROUTE_LIMIT, type WireStyle } from "../circuit/model.ts";
 import { SEGMENTS, type CircuitState, type SimInput } from "../circuit/sim.ts";
 import { ALLOYS, AMBIENT, heatColor, MAX_MOLTEN, solderAt, TAU, WETTING_MARGIN, type Alloy } from "../circuit/solder.ts";
 import { AvrUno, UNO_PINS } from "../mcu/avr.ts";
@@ -372,6 +374,14 @@ export class CircuitView {
   }
   private wireFrom: PinHit | null = null;
   private wireColor = COLORS[0];
+  private wireStyle: WireStyle = "flexible";
+  private showCrossings = true;
+  private crossingCount = 0;
+  private wireCacheKey = "";
+  private wireGeometryCache: WireGeometry[] = [];
+  private wireCrossings: Crossing[] = [];
+  private wireHighlight = "";
+  private selectedWires = new Set<string>();
   private view = { x: 20, y: 20, k: 1.6 };
   private nets: Nets | null = null;
   private state: CircuitState | null = null;
@@ -391,6 +401,7 @@ export class CircuitView {
   private movementFrame = 0;
   private moving: string | null = null;
   private undo: string[] = [];
+  private redo: string[] = [];
   private sent: Record<string, number | null> = {};
   private readonly storeKey: string;
   private hoverKey: string | null = null;
@@ -500,6 +511,10 @@ export class CircuitView {
         <button class="sb-btn" data-act="instruments" aria-expanded="false">${t("Serial plotter")}</button>
         <div class="cv-solder-set" data-solder-set hidden><label class="sb-field">${t("Solder")}<select class="sb-select" data-alloy>${Object.entries(ALLOYS).map(([k, a]) => `<option value="${k}"${k === this.alloy ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label><label class="sb-field">${t("Iron")}<select class="sb-select" data-tip>${[300, 330, 350, 370, 400, 450].map((v) => `<option value="${v}"${v === this.tipTemp ? " selected" : ""}>${v} °C</option>`).join("")}</select></label><details class="cv-model"><summary>${icon("info")}<span>${t("Model")}</span></summary><p>${t("First-order heating of the pad toward the tip temperature (time constant {tau} s, ambient {amb} °C). As a teaching heuristic, the joint counts as wetted at the liquidus plus {wet} °C, and staying molten for more than {max} s bridges to a neighbouring joint when one is there. Liquidus: Sn63/Pb37 183 °C, Sn60/Pb40 190 °C, SAC305 220 °C. Real wetting and bridging depend on flux, solder amount, tip size, pad copper and lead mass.", { tau: TAU, amb: AMBIENT, wet: WETTING_MARGIN, max: MAX_MOLTEN })}</p></details></div>
         <div class="cv-colors" title="${t("Wire colour")}">${COLORS.map((c, i) => `<button data-color="${c}" style="--c:${c}" aria-pressed="${i === 0}" aria-label="${t("Wire colour")} ${i + 1}"></button>`).join("")}</div>
+        <label class="sb-field">${t("New jumper style")}<select class="sb-select" data-wire-default>${CircuitView.prototype.wireStyleOptions(this.wireStyle ?? "flexible")}</select></label>
+        <button class="sb-btn" data-act="tidy">${t("Tidy jumpers")}</button>
+        <button class="sb-btn" data-act="net-colours">${t("Colour by net")}</button>
+        <label class="cv-crossings"><input type="checkbox" data-crossings checked>${t("Show crossings")}</label>
         <button class="sb-btn sb-icon-only" data-act="rotate" title="${t("Rotate")} (R)" aria-label="${t("Rotate")}">${icon("restart")}</button>
         <button class="sb-btn sb-icon-only" data-act="undo" title="${t("Undo")} (Ctrl+Z)" aria-label="${t("Undo")}">${icon("M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3")}</button>
         <button class="sb-btn sb-icon-only" data-act="fit" title="${t("Fit to view")}" aria-label="${t("Fit to view")}">${icon("maximize")}</button>
@@ -580,7 +595,8 @@ export class CircuitView {
     return best;
   }
 
-  private snapshot() { this.cancelGesture(); this.wireFrom = null; if (this.overlay) this.overlay.innerHTML = ""; pushHistory(this.undo, JSON.stringify(this.doc)); }
+  private recordUndo(snapshot: string) { this.redo = []; pushHistory(this.undo, snapshot); }
+  private snapshot() { this.cancelGesture(); this.wireFrom = null; if (this.overlay) this.overlay.innerHTML = ""; this.recordUndo(JSON.stringify(this.doc)); }
 
   private persist() {
     this.saveFailed = !storage.set(this.storeKey, JSON.stringify({ source: this.source, doc: this.doc }));
@@ -651,6 +667,36 @@ export class CircuitView {
     return cached.html;
   }
 
+  private wireStyleOptions(style: WireStyle): string {
+    return (["flexible", "straight", "orthogonal"] as const).map(value => `<option value="${value}"${style === value ? " selected" : ""}>${t({ flexible: "Flexible", straight: "Straight", orthogonal: "Right-angle" }[value])}</option>`).join("");
+  }
+
+  private wireEndpoints(): Map<string, Point> { return new Map(this.pins.map(p => [p.key, [p.x, p.y]])); }
+
+  private prepareWires() {
+    const endpoints = this.wireEndpoints(), key = JSON.stringify(this.doc.wires.map(w => [w.id, w.a, w.b, w.route, w.style, w.z, endpoints.get(w.a), endpoints.get(w.b)]));
+    if (key === this.wireCacheKey) return;
+    this.wireCacheKey = key;
+    this.wireGeometryCache = this.doc.wires.flatMap(w => { const a = endpoints.get(w.a), b = endpoints.get(w.b); return a && b ? [wireGeometry(w, a, b)] : []; });
+    this.wireCrossings = findCrossings(this.wireGeometryCache);
+    this.crossingCount = this.wireCrossings.length;
+  }
+
+  /** Preview only affected paths; recompute intersections when the gesture finishes. */
+  private previewWire(id: string) {
+    if (!this.world.classList.contains("cv-routing-preview")) {
+      this.world.classList.add("cv-routing-preview");
+      this.world.querySelectorAll<SVGGElement>("[data-hops]").forEach(node => node.querySelectorAll("path").forEach(path => path.setAttribute("d", node.dataset.base!)));
+    }
+    const w = this.doc.wires.find(w => w.id === id), node = this.world.querySelector(`[data-wire="${CSS.escape(id)}"]`);
+    if (!w || !node) return;
+    const a = this.pins.find(p => p.key === w.a), b = this.pins.find(p => p.key === w.b); if (!a || !b) return;
+    const d = wirePath(wireGeometry(w, [a.x, a.y], [b.x, b.y]));
+    node.querySelectorAll("path").forEach(path => path.setAttribute("d", d));
+    node.querySelectorAll<SVGCircleElement>("[data-end]").forEach(circle => { const p = circle.dataset.end === "a" ? a : b; circle.setAttribute("cx", String(p.x * G)); circle.setAttribute("cy", String(p.y * G)); });
+    node.querySelectorAll<SVGCircleElement>("[data-bend]").forEach(circle => { const p = w.route?.[Number(circle.dataset.bend)]; if (p) { circle.setAttribute("cx", String(p[0] * G)); circle.setAttribute("cy", String(p[1] * G)); } });
+  }
+
   private queueMovement(id: string) {
     this.moving = id;
     if (!this.movementFrame) this.movementFrame = requestAnimationFrame(() => { this.movementFrame = 0; this.updateMovement(); });
@@ -669,11 +715,7 @@ export class CircuitView {
     }
     this.world.querySelector(`[data-part="${CSS.escape(id)}"]`)?.setAttribute("transform", `translate(${p.x * G} ${p.y * G}) scale(${G})`);
     for (const w of this.doc.wires) if (splitKey(w.a)[0] === id || splitKey(w.b)[0] === id) {
-      const a = this.pins.find(p => p.key === w.a), b = this.pins.find(p => p.key === w.b), node = this.world.querySelector(`[data-wire="${CSS.escape(w.id)}"]`);
-      if (!a || !b || !node) continue;
-      const [x1,y1,x2,y2] = [a.x*G,a.y*G,b.x*G,b.y*G], sag = Math.min(40, Math.hypot(x2-x1,y2-y1)*0.15);
-      node.querySelectorAll("path").forEach(path => path.setAttribute("d", `M${x1} ${y1}Q${(x1+x2)/2} ${(y1+y2)/2+sag} ${x2} ${y2}`));
-      node.querySelectorAll("circle").forEach((circle, i) => { circle.setAttribute("cx", String(i ? x2 : x1)); circle.setAttribute("cy", String(i ? y2 : y1)); });
+      this.previewWire(w.id);
     }
     this.world.querySelectorAll(".cv-todo").forEach(node => node.remove());
     for (const hole of this.nets.unsoldered) {
@@ -701,12 +743,14 @@ export class CircuitView {
       s += `<circle cx="${a.x * G}" cy="${a.y * G}" r="${j.quality === "cold" ? 3.2 : 3.6}" class="cv-joint cv-${j.quality}" data-joint="${esc(j.at)}"><title>${t(j.quality === "good" ? "Good joint" : j.quality === "cold" ? "Cold joint: no contact" : "Solder bridge to the next pad")}${j.peak ? ` · ${t("peak")} ${j.peak} °C` : ""}</title></circle>`;
     }
     for (const hole of this.nets?.unsoldered ?? []) { const a = this.pins.find((q) => q.key === hole); if (a) s += `<circle cx="${a.x * G}" cy="${a.y * G}" r="4" class="cv-todo"/>`; }
-    for (const w of this.doc.wires) {
-      const a = this.pins.find((q) => q.key === w.a), b = this.pins.find((q) => q.key === w.b);
-      if (!a || !b) continue;
-      const [x1, y1, x2, y2] = [a.x * G, a.y * G, b.x * G, b.y * G], sag = Math.min(40, Math.hypot(x2 - x1, y2 - y1) * 0.15);
-      const d = `M${x1} ${y1}Q${(x1 + x2) / 2} ${(y1 + y2) / 2 + sag} ${x2} ${y2}`;
-      s += `<g class="cv-wire${w.id === this.selected ? " cv-sel" : ""}" data-wire="${esc(w.id)}"><path d="${d}" class="cv-wire-hit"/><path d="${d}" class="cv-wire-line" stroke="${esc(w.color ?? COLORS[0])}"/><circle cx="${x1}" cy="${y1}" r="1.8" fill="${esc(w.color ?? COLORS[0])}"/><circle cx="${x2}" cy="${y2}" r="1.8" fill="${esc(w.color ?? COLORS[0])}"/></g>`;
+    this.prepareWires();
+    this.world.classList.remove("cv-routing-preview");
+    const hops = new Map<string, Crossing[]>();
+    if (this.showCrossings) for (const crossing of this.wireCrossings) { if (!hops.has(crossing.over)) hops.set(crossing.over, []); hops.get(crossing.over)!.push(crossing); }
+    const wires = new Map(this.doc.wires.map(w => [w.id, w]));
+    for (const g of [...this.wireGeometryCache].sort((a, b) => (a.wire.z ?? 0) - (b.wire.z ?? 0))) {
+      const w = wires.get(g.wire.id)!, a = g.points[0], b = g.points.at(-1)!, selected = w.id === this.selected || this.selectedWires.has(w.id), d = wirePath(g, hops.get(w.id)), color = esc(w.color ?? COLORS[0]);
+      s += `<g class="cv-wire${selected ? " cv-sel" : ""}" data-wire="${esc(w.id)}" data-net="${esc(this.nets?.net(w.a) ?? "")}"${hops.has(w.id) ? ` data-hops data-base="${wirePath(g)}"` : ""} tabindex="0" role="button" aria-label="${t("Jumper")} ${esc(w.id)}" aria-pressed="${selected}"><path d="${d}" class="cv-wire-hit"/>${hops.has(w.id) ? `<path d="${d}" class="cv-wire-halo"/>` : ""}<path d="${d}" class="cv-wire-line" stroke="${color}"/><circle data-end="a" cx="${a[0] * G}" cy="${a[1] * G}" r="1.8" fill="${color}"/><circle data-end="b" cx="${b[0] * G}" cy="${b[1] * G}" r="1.8" fill="${color}"/>${selected ? (w.route ?? []).map((p, i) => `<circle class="cv-wire-bend" data-bend="${i}" cx="${p[0] * G}" cy="${p[1] * G}" r="4" tabindex="0" role="button" aria-label="${t("Bend")} ${i + 1}"/>`).join("") : ""}</g>`;
     }
     // Reconcile direct children so existing board nodes and geometry survive movement.
     const fragment = document.createElementNS("http://www.w3.org/2000/svg", "g");
@@ -720,6 +764,7 @@ export class CircuitView {
       return current;
     });
     this.world.replaceChildren(...children);
+    this.wireHighlight = "";
     this.applyView();
     this.renderProps();
     this.instruments?.update();
@@ -1007,7 +1052,7 @@ export class CircuitView {
     if (bridges) msgs.push(`${bridges} ${t("solder bridges")}`);
     if (cold) msgs.push(`${cold} ${t("cold joints")}`);
     const el = $(this.root, "[data-status]");
-    el.textContent = msgs.join(" · ");
+    el.textContent = [...msgs, t("{count} crossings", { count: this.crossingCount })].join(" · ");
     el.classList.toggle("cv-warn", msgs.length > 0);
     const hint = $(this.root, "[data-hint]");
     if (this.tool === "probe") { hint.textContent = t("Click a pin or wire, or select a pin here."); return; }
@@ -1041,6 +1086,37 @@ export class CircuitView {
 
   private renderProps() {
     const el = $(this.root, "[data-props]");
+    const wire = this.doc.wires.find(w => w.id === this.selected);
+    if (wire) {
+      el.innerHTML = `<h4>${t("Jumper")} ${esc(wire.id)}</h4><p class="sb-note">${esc(wire.a)} → ${esc(wire.b)}</p>
+        <label class="cv-prop">${t("Routing style")}<select class="sb-select" data-wire-style>${this.wireStyleOptions(wire.style ?? "flexible")}</select></label>
+        <button class="sb-btn" data-wire-order="front">${t("Bring to front")}</button><button class="sb-btn" data-wire-order="back">${t("Send to back")}</button>
+        <p class="sb-note">${t("Drag a selected jumper to add a bend. Double-click a bend to remove it. Shift-click selects multiple jumpers.")}</p>
+        <p class="sb-note">${t("Bend handles: arrow keys move one hole; Delete removes. Coordinates use the 0.1 inch grid.")}</p>
+        <button class="sb-btn" data-add-bend${(wire.route?.length ?? 0) >= WIRE_ROUTE_LIMIT ? " disabled" : ""}>${t("Add bend")}</button>
+        ${(wire.route ?? []).map((p, i) => `<fieldset class="cv-bend-fields"><legend>${t("Bend")} ${i + 1}</legend>${[0, 1].map(axis => `<label>${axis ? "Y" : "X"}<input class="sb-input" type="number" min="${CIRCUIT_LIMITS.min}" max="${CIRCUIT_LIMITS.max}" step="1" data-bend-coordinate="${i},${axis}" value="${p[axis]}"></label>`).join("")}<button class="sb-btn" data-remove-bend="${i}" aria-label="${t("Remove bend")} ${i + 1}">${t("Remove bend")}</button></fieldset>`).join("")}`;
+      el.querySelector<HTMLSelectElement>("[data-wire-style]")!.onchange = e => { this.snapshot(); wire.style = (e.target as HTMLSelectElement).value as WireStyle; this.changed(); el.querySelector<HTMLSelectElement>("[data-wire-style]")?.focus(); };
+      el.querySelectorAll<HTMLButtonElement>("[data-wire-order]").forEach(button => { button.onclick = () => {
+        this.snapshot();
+        // Normalize the ranks so repeatedly moving wires cannot exhaust numeric precision.
+        const ordered = [...this.doc.wires].sort((a, b) => (a.z ?? 0) - (b.z ?? 0)).filter(w => w !== wire);
+        if (button.dataset.wireOrder === "front") ordered.push(wire); else ordered.unshift(wire);
+        ordered.forEach((w, i) => { w.z = i; }); this.changed(); el.querySelector<HTMLButtonElement>(`[data-wire-order="${button.dataset.wireOrder}"]`)?.focus();
+      }; });
+      el.querySelector<HTMLButtonElement>("[data-add-bend]")!.onclick = () => {
+        const g = this.wireGeometryCache.find(g => g.wire.id === wire.id); if (!g) return;
+        const a = g.points[0], b = g.points.at(-1)!;
+        const bound = (n: number) => Math.max(CIRCUIT_LIMITS.min, Math.min(CIRCUIT_LIMITS.max, Math.round(n)));
+        this.snapshot(); (wire.route ??= []).push([bound((a[0] + b[0]) / 2), bound((a[1] + b[1]) / 2)]); this.changed(); el.querySelector<HTMLInputElement>(`[data-bend-coordinate="${wire.route.length - 1},0"]`)?.focus();
+      };
+      el.querySelectorAll<HTMLInputElement>("[data-bend-coordinate]").forEach(input => { input.onchange = () => {
+        const [i, axis] = input.dataset.bendCoordinate!.split(",").map(Number), value = Number(input.value);
+        if (!input.value || !Number.isFinite(value) || value < CIRCUIT_LIMITS.min || value > CIRCUIT_LIMITS.max) { this.renderProps(); return; }
+        this.snapshot(); wire.route![i][axis] = Math.round(value); this.changed(); el.querySelector<HTMLInputElement>(`[data-bend-coordinate="${i},${axis}"]`)?.focus();
+      }; });
+      el.querySelectorAll<HTMLButtonElement>("[data-remove-bend]").forEach(button => { button.onclick = () => { this.snapshot(); wire.route!.splice(Number(button.dataset.removeBend), 1); this.changed(); }; });
+      return;
+    }
     const p = this.doc.parts.find((q) => q.id === this.selected);
     const d = p && this.def(p);
     if (!p || !d) { el.innerHTML = `<p class="sb-note">${t("Nothing selected. Pick a part from the library, then click the canvas to place it.")}</p>`; return; }
@@ -1153,7 +1229,7 @@ export class CircuitView {
     if (!part && !wire && !joint) return;
     this.snapshot();
     if (joint) this.doc.joints = this.doc.joints.filter((j) => j.at !== joint);
-    else if (wire) this.doc.wires = this.doc.wires.filter((w) => w.id !== wire);
+    else if (wire) { this.doc.wires = this.doc.wires.filter((w) => w.id !== wire); this.selectedWires.delete(wire); if (this.selected === wire) this.selected = null; }
     else if (part) {
       this.doc.parts = this.doc.parts.filter((p) => p.id !== part);
       const keep = (k: string) => splitKey(k)[0] !== part;
@@ -1235,8 +1311,18 @@ export class CircuitView {
   }
 
   private highlightNet(key: string | null) {
-    const net = key && this.nets ? this.nets.net(key) : null;
     this.hoverKey = key;
+    const selected = this.selected ? this.doc.wires.find(w => w.id === this.selected) : undefined;
+    key = selected?.a ?? key;
+    const net = key && this.nets ? this.nets.net(key) : null;
+    const highlight = `${selected?.id ?? ""}:${selected ? net : ""}`;
+    if (this.wireHighlight !== highlight) {
+      this.wireHighlight = highlight;
+      this.world.querySelectorAll<SVGGElement>("[data-wire]").forEach(node => {
+        node.classList.toggle("cv-net-dim", !!selected && node.dataset.net !== net);
+        node.classList.toggle("cv-net-selected", !!selected && node.dataset.net === net);
+      });
+    }
     if (!net || !this.nets) { this.overlay.querySelectorAll(".cv-netdot").forEach((e) => e.remove()); return; }
     const same = this.pins.filter((q) => this.nets!.net(q.key) === net);
     this.overlay.querySelectorAll(".cv-netdot").forEach((e) => e.remove());
@@ -1245,6 +1331,7 @@ export class CircuitView {
   }
 
   private wire() {
+    this.selectedWires ??= new Set<string>();
     this.wireLibrary();
     $(this.root, "[data-act=instruments]").onclick = () => this.showInstruments(!!$(this.root, "[data-instruments]").hidden);
     const canvas = $(this.root, ".cv-canvas");
@@ -1252,6 +1339,19 @@ export class CircuitView {
     $(this.root, "[data-act=properties]").onclick = (e) => { const b = e.currentTarget as HTMLElement, el = $(this.root, "[data-props]"); el.hidden = !el.hidden; b.setAttribute("aria-expanded", String(!el.hidden)); };
     this.root.querySelectorAll<HTMLElement>("[data-tool]").forEach((b) => { b.onclick = () => this.setTool(b.dataset.tool as Tool); });
     this.root.querySelectorAll<HTMLElement>("[data-color]").forEach((b) => { b.onclick = () => { this.wireColor = b.dataset.color!; this.root.querySelectorAll("[data-color]").forEach((o) => o.setAttribute("aria-pressed", String(o === b))); const w = this.doc.wires.find((q) => q.id === this.selected); if (w) { this.snapshot(); w.color = this.wireColor; this.changed(); } }; });
+    $<HTMLSelectElement>(this.root, "[data-wire-default]").onchange = e => { this.wireStyle = (e.target as HTMLSelectElement).value as WireStyle; };
+    $<HTMLInputElement>(this.root, "[data-crossings]").onchange = e => { this.showCrossings = (e.target as HTMLInputElement).checked; this.render(); this.simulate(); };
+    $(this.root, "[data-act=tidy]").onclick = () => {
+      const selected = new Set(this.doc.wires.filter(w => this.selectedWires.has(w.id) || w.id === this.selected).map(w => w.id));
+      const targets = this.doc.wires.filter(w => !selected.size || selected.has(w.id)); if (!targets.length) return;
+      this.snapshot(); const tidied = new Map(tidyWires(targets, this.wireEndpoints()).map(w => [w.id, w]));
+      this.doc.wires = this.doc.wires.map(w => tidied.get(w.id) ?? w); this.changed();
+    };
+    $(this.root, "[data-act=net-colours]").onclick = () => {
+      if (!this.doc.wires.length || !this.nets) return;
+      const colours = coloursByNet(this.doc, this.nets); this.snapshot();
+      for (const w of this.doc.wires) w.color = colours.get(w.id); this.changed();
+    };
     $<HTMLSelectElement>(this.root, "[data-alloy]").onchange = (e) => { this.alloy = (e.target as HTMLSelectElement).value as Alloy; storage.set("solder-alloy", this.alloy); };
     $<HTMLSelectElement>(this.root, "[data-tip]").onchange = (e) => { this.tipTemp = Number((e.target as HTMLSelectElement).value); storage.set("solder-tip", String(this.tipTemp)); };
     $(this.root, "[data-act=rotate]").onclick = () => this.rotateSelected();
@@ -1270,6 +1370,7 @@ export class CircuitView {
       this.rebuild();
     };
     let encoderDrag: { id: string; x: number; steps: number; phase: number; snap: string } | null = null;
+    let bendDrag: { id: string; index: number | null; insertAt: number; x: number; y: number; snap: string; moved: boolean } | null = null;
     let drag: { id: string; dx: number; dy: number; moved: boolean; snap: string } | null = null, pan: { x: number; y: number; vx: number; vy: number } | null = null, pinch: { d: number; k: number } | null = null;
     let pendingTouch: PointerEvent | null = null;
     const act = (e: PointerEvent) => {
@@ -1290,7 +1391,7 @@ export class CircuitView {
         if (!this.wireFrom) { this.wireFrom = pin; return; }
         if (pin.key !== this.wireFrom.key && validEndpoint(this.doc, this.wireFrom.key, this.definitions) && validEndpoint(this.doc, pin.key, this.definitions)) {
           if (this.doc.wires.length >= CIRCUIT_LIMITS.wires) { alert(t("Circuit exceeds document limits")); return; }
-          const a = this.wireFrom.key; this.snapshot(); const id = nextId(this.doc, "w"); this.doc.wires.push({ id, a, b: pin.key, color: this.wireColor }); this.changed();
+          const a = this.wireFrom.key; this.snapshot(); const id = nextId(this.doc, "w"); this.doc.wires.push({ id, a, b: pin.key, color: this.wireColor, style: this.wireStyle }); this.changed();
         }
         this.wireFrom = null; this.overlay.innerHTML = "";
         return;
@@ -1302,6 +1403,7 @@ export class CircuitView {
       }
       const partEl = target.closest<SVGElement>("[data-part]"), wireEl = target.closest<SVGElement>("[data-wire]");
       if (partEl) {
+        this.selectedWires.clear();
         const p = this.doc.parts.find((q) => q.id === partEl.dataset.part)!;
         this.selected = p.id;
         const d = this.def(p)!, control = target.closest<SVGElement>("[data-contact],[data-encoder]");
@@ -1330,7 +1432,25 @@ export class CircuitView {
         else { this.render(); this.simulate(); }
         return;
       }
-      this.selected = wireEl?.dataset.wire ?? null;
+      const wireId = wireEl?.dataset.wire;
+      if (wireId && e.shiftKey) {
+        if (this.selected && this.doc.wires.some(w => w.id === this.selected)) this.selectedWires.add(this.selected);
+        if (this.selectedWires.has(wireId)) this.selectedWires.delete(wireId); else this.selectedWires.add(wireId);
+        this.selected = this.selectedWires.has(wireId) ? wireId : [...this.selectedWires].at(-1) ?? null;
+        this.render(); this.simulate(); return;
+      }
+      if (wireId && (wireId === this.selected || this.selectedWires.has(wireId))) {
+        const handle = target.closest<SVGElement>("[data-bend]"), g = this.wireGeometryCache.find(g => g.wire.id === wireId);
+        let insertAt = 0, distance = Infinity;
+        if (g) for (let i = 1; i < g.points.length; i++) {
+          const a = g.points[i - 1], b = g.points[i], dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((gx - a[0]) * dx + (gy - a[1]) * dy) / (dx * dx + dy * dy))), d = Math.hypot(gx - a[0] - dx * t, gy - a[1] - dy * t);
+          if (d < distance) { distance = d; insertAt = g.insertAt[i - 1]; }
+        }
+        bendDrag = { id: wireId, index: handle ? Number(handle.dataset.bend) : null, insertAt, x: e.clientX, y: e.clientY, snap: JSON.stringify(this.doc), moved: false };
+        if (handle) handle.setPointerCapture(e.pointerId); else canvas.setPointerCapture(e.pointerId); return;
+      }
+      this.selectedWires.clear();
+      this.selected = wireId ?? null;
       this.render(); this.simulate();
       pan = { x: e.clientX, y: e.clientY, vx: this.view.x, vy: this.view.y };
       canvas.setPointerCapture(e.pointerId);
@@ -1342,7 +1462,8 @@ export class CircuitView {
       if (e.pointerType === "touch") {
         pendingTouch = e; canvas.setPointerCapture(e.pointerId); pan = { x: e.clientX, y: e.clientY, vx: this.view.x, vy: this.view.y };
         // Solder heating is a preview; only releasing a single touch writes a joint.
-        if (!this.placing && this.tool === "solder") { pendingTouch = null; pan = null; act(e); }
+        const touchedWire = (e.target as Element).closest<SVGElement>("[data-wire]")?.dataset.wire;
+        if (!this.placing && (this.tool === "solder" || this.tool === "select" && touchedWire && (touchedWire === this.selected || this.selectedWires.has(touchedWire)))) { pendingTouch = null; pan = null; act(e); }
         return;
       }
       act(e);
@@ -1364,6 +1485,19 @@ export class CircuitView {
         if (!this.placing && this.tool === "select" && (start.target as Element).closest("[data-part]")) { pan = null; act(start); }
       }
       const [gx, gy] = this.grid(e);
+      if (bendDrag) {
+        if (!bendDrag.moved && Math.hypot(e.clientX - bendDrag.x, e.clientY - bendDrag.y) < 3) return;
+        const w = this.doc.wires.find(w => w.id === bendDrag!.id); if (!w) return;
+        const point: Point = [Math.max(CIRCUIT_LIMITS.min, Math.min(CIRCUIT_LIMITS.max, Math.round(gx))), Math.max(CIRCUIT_LIMITS.min, Math.min(CIRCUIT_LIMITS.max, Math.round(gy)))];
+        if (bendDrag.index === null) {
+          if ((w.route?.length ?? 0) >= WIRE_ROUTE_LIMIT) return;
+          bendDrag.index = bendDrag.insertAt; (w.route ??= []).splice(bendDrag.index, 0, point);
+          const node = this.world.querySelector(`[data-wire="${CSS.escape(w.id)}"]`);
+          node?.querySelectorAll("[data-bend]").forEach(n => n.remove());
+          (w.route ?? []).forEach((p, i) => { if (node) svg("circle", { class: "cv-wire-bend", "data-bend": i, cx: p[0] * G, cy: p[1] * G, r: 4 }, node); });
+        } else w.route![bendDrag.index] = point;
+        bendDrag.moved = true; this.previewWire(w.id); return;
+      }
       if (drag) {
         const p = this.doc.parts.find((q) => q.id === drag!.id);
         if (!p) { cancel(); return; }
@@ -1382,13 +1516,14 @@ export class CircuitView {
       }
     });
     const cancel = () => {
+      if (bendDrag) { const gesture = bendDrag; bendDrag = null; if (gesture.moved) { this.recordUndo(gesture.snap); this.changed(); } }
       releaseBoardButton();
-      if (encoderDrag) { pushHistory(this.undo, encoderDrag.snap); encoderDrag = null; this.persist(); }
+      if (encoderDrag) { this.recordUndo(encoderDrag.snap); encoderDrag = null; this.persist(); }
       if (this.solderHold) { cancelAnimationFrame(this.solderHold.raf); this.solderHold = null; this.overlay.innerHTML = ""; $(this.root, "[data-thermo]").hidden = true; }
       if (drag) {
         const p = this.doc.parts.find((q) => q.id === drag!.id);
         if (p?.pressed) p.pressed = false;
-        if (drag.moved) { pushHistory(this.undo, drag.snap); this.persist(); }
+        if (drag.moved) { this.recordUndo(drag.snap); this.persist(); }
         drag = null;
         this.rebuild();
       }
@@ -1396,10 +1531,11 @@ export class CircuitView {
     };
     this.cancelGesture = () => { pendingTouch = null; cancel(); };
     const up = (e: PointerEvent) => {
+      if (bendDrag) { const gesture = bendDrag; bendDrag = null; if (gesture.moved) { this.recordUndo(gesture.snap); this.changed(); } }
       if (encoderDrag) {
         const p = this.doc.parts.find(p => p.id === encoderDrag!.id);
         if (p && encoderDrag.steps === 0) (p.props ??= {}).phase = String((encoderDrag.phase + 1) % 4);
-        pushHistory(this.undo, encoderDrag.snap); encoderDrag = null; this.changed();
+        this.recordUndo(encoderDrag.snap); encoderDrag = null; this.changed();
       }
       if (pendingTouch?.pointerId === e.pointerId && !pinch) { const tap = pendingTouch; pendingTouch = null; pan = null; act(tap); }
       releaseBoardButton();
@@ -1419,23 +1555,39 @@ export class CircuitView {
         }
         if (p && role === "switch" && !drag.moved) { p.pos = p.pos === 1 ? 0 : 1; }
         if (p && this.def(p)?.contacts === "shunt" && !drag.moved) { const props = p.props ??= {}, options = this.def(p)!.props!.shunt.options!; props.shunt = options[(options.indexOf(props.shunt ?? "1-2") + 1) % options.length]; }
-        if (drag.moved || role === "switch" || p && this.def(p)?.contacts === "shunt") { pushHistory(this.undo, drag.snap); this.persist(); }
+        if (drag.moved || role === "switch" || p && this.def(p)?.contacts === "shunt") { this.recordUndo(drag.snap); this.persist(); }
         drag = null;
         this.rebuild();
       }
       pan = null;
     };
     canvas.addEventListener("pointerup", up);
+    canvas.addEventListener("dblclick", e => {
+      const target = e.target as Element, handle = target.closest<SVGElement>("[data-bend]"), id = target.closest<SVGElement>("[data-wire]")?.dataset.wire;
+      const w = this.doc.wires.find(w => w.id === id);
+      if (this.tool !== "select" || !handle || !w?.route) return;
+      e.preventDefault(); this.snapshot(); w.route.splice(Number(handle.dataset.bend), 1); this.changed();
+    });
     canvas.addEventListener("pointercancel", (e) => { pendingTouch = null; pointers.delete(e.pointerId); if (pointers.size < 2) pinch = null; cancel(); });
     canvas.addEventListener("pointerleave", () => { $(this.root, ".cv-tip").hidden = true; this.highlightNet(null); });
     canvas.addEventListener("wheel", (e) => { e.preventDefault(); this.zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
     canvas.addEventListener("keydown", (e) => {
       const k = e.key.toLowerCase();
       e.stopPropagation();
-      if ((e.ctrlKey || e.metaKey) && k === "z") { e.preventDefault(); this.undoLast(); return; }
+      const target = e.target as Element, handle = target.closest<SVGElement>("[data-bend]"), id = target.closest<SVGElement>("[data-wire]")?.dataset.wire;
+      const w = this.doc.wires.find(w => w.id === id);
+      if (w && !handle && !e.ctrlKey && !e.metaKey && !e.altKey && (k === "delete" || k === "backspace")) { e.preventDefault(); this.remove(target.closest("[data-wire]")); return; }
+      if (w && (k === "enter" || k === " ")) { e.preventDefault(); if (!e.shiftKey) this.selectedWires.clear(); this.selectedWires.add(w.id); this.selected = w.id; this.render(); this.simulate(); this.world.querySelector<SVGElement>(`[data-wire="${CSS.escape(w.id)}"]`)?.focus(); return; }
+      if (w?.route && handle && !e.ctrlKey && !e.metaKey && !e.altKey && ["arrowleft", "arrowright", "arrowup", "arrowdown", "delete", "backspace"].includes(k)) {
+        e.preventDefault(); const i = Number(handle.dataset.bend); this.snapshot();
+        if (k === "delete" || k === "backspace") w.route.splice(i, 1);
+        else { const axis = k === "arrowleft" || k === "arrowright" ? 0 : 1, delta = k === "arrowleft" || k === "arrowup" ? -1 : 1; w.route[i][axis] = Math.max(CIRCUIT_LIMITS.min, Math.min(CIRCUIT_LIMITS.max, Math.round(w.route[i][axis]) + delta)); }
+        this.changed(); this.world.querySelector<SVGElement>(`[data-wire="${CSS.escape(w.id)}"] [data-bend="${i}"]`)?.focus(); return;
+      }
+      if ((e.ctrlKey || e.metaKey) && (k === "z" || k === "y")) { e.preventDefault(); if (e.shiftKey || k === "y") this.redoLast(); else this.undoLast(); return; }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (k === "enter" && this.placing) { const r = this.svgEl.getBoundingClientRect(), [x, y] = this.grid({ clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }); this.place(this.placing, x, y); this.placing = null; }
-      else if (k === "escape") { this.setTool(this.tool); this.selected = null; this.render(); this.simulate(); }
+      else if (k === "escape") { this.setTool(this.tool); this.selected = null; this.selectedWires.clear(); this.render(); this.simulate(); }
       else if (k === "r") this.rotateSelected();
       else if (k === "delete" || k === "backspace") { const sel = this.selected && this.world.querySelector(`[data-part="${CSS.escape(this.selected)}"], [data-wire="${CSS.escape(this.selected)}"]`); if (sel) this.remove(sel); }
       else if (k === "v") this.setTool("select");
@@ -1465,10 +1617,20 @@ export class CircuitView {
     this.cancelGesture(); this.wireFrom = null; this.overlay.innerHTML = "";
     const s = this.undo.pop();
     if (!s) return;
+    pushHistory(this.redo ??= [], JSON.stringify(this.doc));
     const restored = JSON.parse(s) as CircuitDoc;
     this.doc = readCircuit({ ...restored, damage: { ...restored.damage, ...this.doc.damage } }, this.extra);
     if (this.mounted) this.refreshLibrary();
     this.changed();
+  }
+
+  private redoLast() {
+    this.cancelGesture(); this.wireFrom = null; this.overlay.innerHTML = "";
+    const s = this.redo?.pop(); if (!s) return;
+    pushHistory(this.undo, JSON.stringify(this.doc));
+    const restored = JSON.parse(s) as CircuitDoc;
+    this.doc = readCircuit({ ...restored, damage: { ...restored.damage, ...this.doc.damage } }, this.extra);
+    if (this.mounted) this.refreshLibrary(); this.changed();
   }
 
   /** Replaces the circuit (for example from an opened project file). */
