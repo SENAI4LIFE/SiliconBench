@@ -35,7 +35,7 @@ export function editHdl(options: EditorOptions): void {
       <label>${t("Constraints (.qsf, .xdc, .pcf)")}<textarea class="sb-input" data-constraints rows="6" spellcheck="false"></textarea></label>
       <label class="sb-btn">${t("Upload constraints")}<input class="sb-visually-hidden" type="file" accept=".qsf,.xdc,.pcf" data-upload-constraints></label>
     </fieldset>
-    <p data-progress role="status" aria-live="polite" hidden></p><progress data-meter hidden></progress>
+    <p data-progress role="status" aria-live="polite" hidden></p><progress data-meter aria-label="${t("Yosys download progress")}" hidden></progress>
     <div class="sb-error" data-error role="alert" hidden></div>
     <details data-log-panel hidden><summary>${t("Synthesis log")}</summary><pre data-log></pre></details>
     <div class="sb-group"><button class="sb-btn sb-primary" type="submit" data-compile>${t("Compile and simulate")}</button>
@@ -50,11 +50,11 @@ export function editHdl(options: EditorOptions): void {
   field<HTMLTextAreaElement>("[data-constraints]").value = original?.constraints.text ?? "";
   const report = (error: unknown) => { const el = field("[data-error]"); el.textContent = diagnostic(error); el.hidden = false; };
   let busy = false;
+  let compilation: AbortController | undefined;
   const setBusy = (value: boolean) => {
     busy = value;
     field<HTMLFieldSetElement>("[data-fields]").disabled = value;
     field<HTMLButtonElement>("[data-compile]").disabled = value;
-    field<HTMLButtonElement>("[data-close]").disabled = value;
   };
   const sources = () => [...dialog.querySelectorAll<HTMLElement>("[data-source]")].map(row => ({
     name: $<HTMLInputElement>(row, "input").value, text: $<HTMLTextAreaElement>(row, "textarea").value
@@ -65,6 +65,16 @@ export function editHdl(options: EditorOptions): void {
       <label>${t("Verilog / SystemVerilog")}<textarea class="sb-input" rows="10" spellcheck="false"></textarea></label>`;
     $<HTMLInputElement>(row, "input").value = source.name;
     $<HTMLTextAreaElement>(row, "textarea").value = source.text;
+    const labelSource = () => {
+      const name = $<HTMLInputElement>(row, "input").value || t("Unnamed source");
+      row.setAttribute("role", "group");
+      row.setAttribute("aria-label", t("Source file: {name}", { name }));
+      $<HTMLInputElement>(row, "input").setAttribute("aria-label", t("File name: {name}", { name }));
+      $<HTMLTextAreaElement>(row, "textarea").setAttribute("aria-label", t("Verilog / SystemVerilog: {name}", { name }));
+      $<HTMLButtonElement>(row, "button").setAttribute("aria-label", t("Remove source: {name}", { name }));
+    };
+    $<HTMLInputElement>(row, "input").oninput = labelSource;
+    labelSource();
     $<HTMLButtonElement>(row, "button").onclick = () => row.remove();
     field("[data-sources]").appendChild(row);
   };
@@ -106,10 +116,13 @@ export function editHdl(options: EditorOptions): void {
     } catch (error) { report(error); }
     finally { input.value = ""; setBusy(false); }
   };
-  const close = () => { if (!busy) dialog.close(); };
+  const close = () => {
+    if (compilation) { compilation.abort(); return; }
+    dialog.close();
+  };
   field("[data-close]").onclick = close;
-  dialog.addEventListener("cancel", event => { if (busy) event.preventDefault(); });
-  dialog.addEventListener("close", () => dialog.remove(), { once: true });
+  dialog.addEventListener("cancel", event => { event.preventDefault(); close(); });
+  dialog.addEventListener("close", () => { compilation?.abort(); dialog.remove(); }, { once: true });
   field<HTMLFormElement>("form").onsubmit = async event => {
     event.preventDefault();
     if (busy) return;
@@ -124,6 +137,8 @@ export function editHdl(options: EditorOptions): void {
       const clockHz = Number(field<HTMLInputElement>("[data-clock]").value);
       if (!Number.isFinite(clockHz) || clockHz < 1 || clockHz > 1e9) throw new Error("Clock must be between 1 and 1000000000 Hz");
       setBusy(true);
+      compilation = new AbortController();
+      const signal = compilation.signal;
       const progress = field("[data-progress]"), meter = field<HTMLProgressElement>("[data-meter]");
       progress.hidden = false;
       const backend = await loadYosys(value => {
@@ -133,8 +148,9 @@ export function editHdl(options: EditorOptions): void {
         } else {
           meter.hidden = true; progress.textContent = t(value.phase === "loading" ? "Loading Yosys" : "Synthesising Verilog");
         }
-      });
+      }, { signal });
       const result = await synthesize(checked, top, backend);
+      signal.throwIfAborted();
       field("[data-log]").textContent = result.log; field("[data-log-panel]").hidden = false;
       const project = normalizeProject({ ...original, format: PROJECT_FORMAT, formatVersion: PROJECT_FORMAT_VERSION,
         name: original?.name ?? top, board: field<HTMLSelectElement>("[data-board]").value,
@@ -144,6 +160,7 @@ export function editHdl(options: EditorOptions): void {
       else report(new Error("Could not load the compiled project; check the project error"));
     } catch (error) { report(error); }
     finally {
+      compilation = undefined;
       setBusy(false);
       field("[data-progress]").hidden = true; field("[data-meter]").hidden = true;
     }

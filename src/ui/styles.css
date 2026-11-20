@@ -75,6 +75,7 @@ a:hover { text-decoration: underline; }
 [hidden] { display: none !important; }
 .sb-icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .sb-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.sb-hdl-editor label.sb-btn:focus-within { box-shadow: var(--sb-focus); }
 
 /* Circuit instruments */
 .cv-instruments { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sb-space-3); padding: var(--sb-space-2); position: absolute; z-index: 20; left: 0; right: 0; bottom: 0; max-height: min(35%, max(0px, calc(100% - 160px))); overflow: auto; box-shadow: var(--sb-shadow-2); background: var(--sb-surface-2); border-bottom: 1px solid var(--sb-border); }

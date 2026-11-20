@@ -640,7 +640,26 @@ export class CircuitView {
     this.instruments?.update();
   }
 
-  private applyView() { this.world.setAttribute("transform", `translate(${this.view.x} ${this.view.y}) scale(${this.view.k})`); this.overlay.setAttribute("transform", this.world.getAttribute("transform")!); }
+  private applyView() {
+    this.world.setAttribute("transform", `translate(${this.view.x} ${this.view.y}) scale(${this.view.k})`);
+    this.overlay.setAttribute("transform", this.world.getAttribute("transform")!);
+    const canvas = this.svgEl.getBoundingClientRect();
+    for (const label of this.world.querySelectorAll<SVGGraphicsElement>(".cv-dc-label")) {
+      label.removeAttribute("transform");
+      let rect = label.getBoundingClientRect(), matrix = label.getScreenCTM();
+      if (!matrix || !rect.width || !canvas.width || !canvas.height) continue;
+      const scale = Math.min(1, canvas.width / rect.width, canvas.height / rect.height);
+      if (scale < 1) { const b = label.getBBox(); label.setAttribute("transform", `translate(${b.x} ${b.y}) scale(${scale}) translate(${-b.x} ${-b.y})`); rect = label.getBoundingClientRect(); matrix = label.getScreenCTM(); }
+      if (!matrix) continue;
+      const dx = rect.left < canvas.left ? canvas.left - rect.left : rect.right > canvas.right ? canvas.right - rect.right : 0;
+      const dy = rect.top < canvas.top ? canvas.top - rect.top : rect.bottom > canvas.bottom ? canvas.bottom - rect.bottom : 0;
+      const det = matrix.a * matrix.d - matrix.b * matrix.c;
+      if (det && (dx || dy)) {
+        const x = (matrix.d * dx - matrix.c * dy) / det, y = (-matrix.b * dx + matrix.a * dy) / det;
+        label.setAttribute("transform", `${label.getAttribute("transform") ?? ""} translate(${x} ${y})`);
+      }
+    }
+  }
 
   fit() {
     if (!this.svgEl) return;
@@ -648,6 +667,15 @@ export class CircuitView {
     if (!box.width || !this.doc.parts.length) return;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const p of this.doc.parts) { const d = this.def(p); if (!d) continue; const [w, hh] = sizeOf(d, p.rot); x0 = Math.min(x0, p.x - 1); y0 = Math.min(y0, p.y - 1); x1 = Math.max(x1, p.x + w); y1 = Math.max(y1, p.y + hh); }
+    for (const label of this.world.querySelectorAll<SVGGraphicsElement>(".cv-dc-label")) {
+      label.removeAttribute("transform");
+      const rect = label.getBoundingClientRect();
+      if (!rect.width || !rect.height || !this.view.k) continue;
+      x0 = Math.min(x0, (rect.left - box.left - this.view.x) / (G * this.view.k));
+      y0 = Math.min(y0, (rect.top - box.top - this.view.y) / (G * this.view.k));
+      x1 = Math.max(x1, (rect.right - box.left - this.view.x) / (G * this.view.k));
+      y1 = Math.max(y1, (rect.bottom - box.top - this.view.y) / (G * this.view.k));
+    }
     const k = Math.min(box.width / ((x1 - x0) * G), box.height / ((y1 - y0) * G), 6);
     this.view = { k, x: (box.width - (x1 - x0) * G * k) / 2 - x0 * G * k, y: (box.height - (y1 - y0) * G * k) / 2 - y0 * G * k };
     this.applyView();
@@ -834,6 +862,7 @@ export class CircuitView {
       }
       layer.innerHTML = html;
     }
+    if (this.view && this.svgEl && this.overlay) this.applyView();
   }
 
   private status(st: CircuitState) {

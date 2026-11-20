@@ -2,7 +2,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { gunzipSync } from "node:zlib";
 import { Worker as ThreadWorker } from "node:worker_threads";
 import { synthesize, validateSources, type SynthBackend } from "../src/core/synth.ts";
@@ -12,7 +11,7 @@ import { Engine } from "../src/engine/engine.ts";
 import { buildViewer } from "../src/ui/viewer-export.ts";
 import { diagnostic } from "../src/ui/diagnostics.ts";
 import { getLang, setLang, t } from "../src/ui/i18n.ts";
-import { loadYosys, YOSYS_CONFIRM, YOSYS_URL } from "../src/ui/yosys-loader.ts";
+import { loadYosys, YOSYS_CONFIRM, YOSYS_ASSETS } from "../src/ui/yosys-loader.ts";
 
 const sources = [{ name: "top.sv", text: "module top(input clk, output reg [3:0] count = 0); always @(posedge clk) count <= count + 1'b1; endmodule" }];
 const netlist = "module top(input clk, output reg [3:0] count); initial count = 4'd0; always @(posedge clk) count <= count + 4'd1; endmodule";
@@ -77,7 +76,7 @@ test("new interface and diagnostic strings have Brazilian Portuguese translation
 });
 
 test("loader asks before creating a worker and relays progress, output and stderr", async () => {
-  const keys = ["confirm", "Worker", "localStorage"] as const;
+  const keys = ["confirm", "Worker", "localStorage", "fetch", "crypto"] as const;
   const old = keys.map(key => Object.getOwnPropertyDescriptor(globalThis, key));
   const values = new Map<string, string>();
   let accepted = false, created = 0, requests = 0;
@@ -86,11 +85,11 @@ test("loader asks before creating a worker and relays progress, output and stder
     onmessage?: (event: { data: unknown }) => void;
     onerror?: (event: unknown) => void;
     constructor(_url: string, options: WorkerOptions) { instance = this; created++; assert.equal(options.type, "module"); }
-    postMessage(data: { id: number; url: string }) {
-      requests++; assert.equal(data.url, YOSYS_URL);
+    postMessage(data: { blobs: Record<string, Blob> }) {
+      requests++; assert.deepEqual(Object.keys(data.blobs), Object.keys(YOSYS_ASSETS));
       queueMicrotask(() => {
-        this.onmessage?.({ data: { id: data.id, progress: { phase: "download", done: 12, total: 80 } } });
-        this.onmessage?.({ data: requests === 1 ? { id: data.id, output: { "out.v": netlist, "synth.log": "ok" } } : { id: data.id, error: "exit 1", stderr: "ERROR: bad HDL" } });
+        this.onmessage?.({ data: { progress: { phase: "running" } } });
+        this.onmessage?.({ data: requests === 1 ? { output: { "out.v": netlist, "synth.log": "ok" } } : { error: "exit 1", stderr: "ERROR: bad HDL" } });
       });
     }
     terminate() {}
@@ -99,6 +98,9 @@ test("loader asks before creating a worker and relays progress, output and stder
     Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => values.set(key, value) } });
     Object.defineProperty(globalThis, "confirm", { configurable: true, value: (text: string) => { assert.equal(text, t(YOSYS_CONFIRM)); return accepted; } });
     Object.defineProperty(globalThis, "Worker", { configurable: true, value: FakeWorker });
+    let assetIndex = 0;
+    Object.defineProperty(globalThis, "fetch", { configurable: true, value: async () => new Response(new Uint8Array(Object.values(YOSYS_ASSETS)[assetIndex++ % 6][0])) });
+    Object.defineProperty(globalThis, "crypto", { configurable: true, value: { subtle: { digest: async () => Uint8Array.from(Object.values(YOSYS_ASSETS)[(assetIndex - 1) % 6][1].match(/../g)!, x => parseInt(x, 16)).buffer } } });
     await assert.rejects(loadYosys(() => {}), /cancelled/);
     assert.equal(created, 0);
     accepted = true;
@@ -106,11 +108,12 @@ test("loader asks before creating a worker and relays progress, output and stder
     const backend = await loadYosys(event => events.push(event));
     assert.equal(created, 0);
     assert.equal((await synthesize(sources, "top", backend)).netlist, netlist);
-    assert.deepEqual(events, [{ phase: "download", done: 12, total: 80 }]);
+    assert.ok(events.some((event: any) => event.phase === "download"));
+    assert.ok(events.some((event: any) => event.phase === "running"));
     accepted = false;
     const cached = await loadYosys(() => {});
     await assert.rejects(synthesize(sources, "top", cached), /ERROR: bad HDL/);
-    assert.equal(created, 1);
+    assert.equal(created, 2);
   } finally {
     instance?.onerror?.({ preventDefault() {}, message: "test worker closed" });
     keys.forEach((key, i) => { if (old[i]) Object.defineProperty(globalThis, key, old[i]!); else Reflect.deleteProperty(globalThis, key); });
@@ -121,7 +124,7 @@ test("YoWASP synthesises a counter that simulates on C5G", { skip: !process.env.
   const folder = process.env.SB_YOWASP!;
   const metadata = JSON.parse(readFileSync(join(folder, "package.json"), "utf8"));
   assert.equal(metadata.version, "0.70.1258");
-  const entry = pathToFileURL(join(folder, metadata.exports.default)).href;
+
   // Execute the loader's actual blob worker in a thread, substituting only the
   // CDN URL with the installed package. No network or generated files are needed.
   const threads: ThreadWorker[] = [];
@@ -132,20 +135,23 @@ test("YoWASP synthesises a counter that simulates on C5G", { skip: !process.env.
     constructor(url: string) {
       this.ready = fetch(url).then(r => r.text()).then(script => {
         const thread = new ThreadWorker(`const { parentPort } = require('node:worker_threads');
+          const nativeFetch = globalThis.fetch;
           globalThis.postMessage = data => parentPort.postMessage(data);
-          parentPort.on('message', data => globalThis.onmessage({data}));\n${script}`, { eval: true });
+          parentPort.on('message', data => globalThis.onmessage({data}));\n${script.replace('url => import(url)', "async url => import('data:text/javascript;base64,' + Buffer.from(await (await nativeFetch(url)).text()).toString('base64'))")}`, { eval: true });
         threads.push(thread);
         thread.on("message", data => this.onmessage?.({ data }));
         thread.on("error", error => this.onerror?.({ message: error.message, preventDefault() {} }));
         return thread;
       });
     }
-    postMessage(data: object) { void this.ready.then(thread => thread.postMessage({ ...data, url: entry })); }
+    postMessage(data: object) { void this.ready.then(thread => thread.postMessage(data)); }
     terminate() { void this.ready.then(thread => thread.terminate()); }
   }
-  const keys = ["Worker", "confirm"] as const;
+  const keys = ["Worker", "confirm", "fetch"] as const;
+  const nativeFetch = globalThis.fetch;
   const old = keys.map(key => Object.getOwnPropertyDescriptor(globalThis, key));
   try {
+    Object.defineProperty(globalThis, "fetch", { configurable: true, value: (url: string) => url.startsWith("blob:") ? nativeFetch(url) : Promise.resolve(new Response(readFileSync(join(folder, "gen", url.split("/").pop()!)))) });
     Object.defineProperty(globalThis, "Worker", { configurable: true, value: BrowserWorker });
     Object.defineProperty(globalThis, "confirm", { configurable: true, value: () => true });
     const events: string[] = [];

@@ -285,11 +285,15 @@ A package (`format: "siliconbench-project"`) carries `name`, `board`, `top`, `cl
 
 Choose **Write Verilog** beside the drop area on the start page. Add, rename, remove or upload `.v` / `.sv` sources, paste or upload `.qsf`, `.xdc` or `.pcf` constraints, select the board, top entity and clock, then choose **Compile and simulate**. Sources are limited to 32 files, 1 MiB each and 4 MiB total; their order is the compilation order.
 
-The first compile asks before downloading about 80 MB of YoWASP Yosys 0.70.1258 (ISC licence) from jsDelivr. Download progress is shown, and synthesis runs in a Web Worker. Later compiles reuse the browser cache, subject to its settings. Projects with sources show **Edit HDL** in the simulator toolbar; recompiling keeps the current docs, tests and circuit. The optional `sources` array (`{name,text}[]`) travels in saved `.sbproj` packages and HTML viewers.
+The first compile asks before downloading about 80 MB of YoWASP Yosys 0.70.1258 (ISC licence) from jsDelivr. HDL is processed locally on your device and is not uploaded. jsDelivr receives your IP address and request metadata, such as browser and requested files; compiler downloads omit credentials and referrer information. Every JavaScript, WASM and resource file is checked against its pinned byte size and SHA-256 before execution. Synthesis runs in a dedicated Web Worker with verified blobs, a fetch allowlist and several network and storage APIs disabled. Messages are validated, and the worker is terminated after each compile. Download progress is shown; **Cancel** or Escape aborts downloads, terminates synthesis and restores the editor. Downloads and synthesis have a two-minute timeout.
+
+Later compiles may reuse the browser's HTTP cache, subject to settings and eviction. Offline compilation requires every compiler asset to remain cached and is not guaranteed, including in the desktop app and exported HTML viewers. If assets are unavailable, reconnect and choose **Compile and simulate** to retry. Projects with sources show **Edit HDL** in the simulator toolbar; recompiling keeps the current docs, tests and circuit. The optional `sources` array (`{name,text}[]`) travels in saved `.sbproj` packages and HTML viewers.
+
+**Português:** a primeira compilação pede autorização para baixar cerca de 80 MB do YoWASP Yosys 0.70.1258 (licença ISC) do jsDelivr. O HDL é processado localmente no dispositivo e não é enviado. O jsDelivr recebe seu endereço IP e metadados das requisições, como navegador e arquivos solicitados; os downloads omitem credenciais e informações de referência. O tamanho e o SHA-256 de todos os arquivos são verificados antes da execução em um Web Worker dedicado. O cache depende das configurações e pode ser removido; a compilação offline exige todos os arquivos em cache e não é garantida, inclusive no aplicativo desktop e nos visualizadores HTML. Se os arquivos estiverem indisponíveis, conecte-se à internet e escolha **Compilar e simular** para tentar novamente. **Cancelar** ou Escape interrompe o download e a síntese e restaura o editor; há um tempo limite de dois minutos.
 
 ## HTML viewer and single file
 
-**Export → HTML viewer of the project (single file)** writes one self-contained HTML file with the open project, its board, docs (images and PDFs embedded), tests and circuit, including the edits made in the app. It opens offline in a modern browser and can itself export again, so a project page is updated by opening it, editing and exporting, with no rebuild. The web build and the desktop app ship the viewer template (`viewer.html`); a single-file page carries it within itself.
+**Export → HTML viewer of the project (single file)** writes one self-contained HTML file with the open project, its board, docs (images and PDFs embedded), tests and circuit, including the edits made in the app. Simulation opens offline in a modern browser; in-app HDL compilation needs the separately downloaded compiler assets described above. The viewer can itself export again, so a project page is updated by opening it, editing and exporting, with no rebuild. The web build and the desktop app ship the viewer template (`viewer.html`); a single-file page carries it within itself.
 
 ## Single-file build
 
@@ -305,7 +309,7 @@ The page embeds the board, the project and the app, all compressed, and opens fr
 
 ## Desktop app
 
-The desktop app wraps the same build in [Tauri](https://tauri.app) and runs offline. Building it needs Rust ([rustup.rs](https://rustup.rs)) and, on Windows, the Microsoft C++ build tools:
+The desktop app wraps the same build in [Tauri](https://tauri.app) and runs simulations offline. In-app HDL compilation needs the separately downloaded compiler assets described above. Building it needs Rust ([rustup.rs](https://rustup.rs)) and, on Windows, the Microsoft C++ build tools:
 
 ```bash
 npm run desktop:build
