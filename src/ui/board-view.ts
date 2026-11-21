@@ -22,6 +22,13 @@ const safeValue = (v: string) => !/javascript:|data:|url\(\s*['"]?(?!#)/i.test(v
 let artSequence = 0;
 
 export function sanitizeSvg(text: string): SVGSVGElement {
+  if (text.length > 16 * 1024 * 1024) throw new Error("Board artwork exceeds the size limit");
+  let depth = 0, nodes = 0;
+  for (const [tag] of text.replace(/<!--[\s\S]*?-->|<\?[\s\S]*?\?>/g, "").matchAll(/<[^>]*>/g)) {
+    if (tag.startsWith("</")) depth--;
+    else if (!tag.startsWith("<!")) { if (++nodes > 100_000) throw new Error("Board artwork exceeds the node limit"); if (!tag.endsWith("/>")) depth++; }
+    if (depth > 64) throw new Error("Board artwork exceeds the depth limit");
+  }
   const doc = new DOMParser().parseFromString(text, "image/svg+xml");
   const root = doc.documentElement;
   if (root.nodeName !== "svg" || doc.querySelector("parsererror")) throw new Error("Board art is not valid SVG");

@@ -1,4 +1,3 @@
-"""Synthesise a VHDL project with GHDL and write a SiliconBench project package."""
 import argparse
 import json
 import os
@@ -93,7 +92,7 @@ def main():
     p.add_argument("--docs", help="JSON file with documentation pages shown in the Docs view")
     p.add_argument("--tests", help="JSON file with test suites shown in the Tests view")
     p.add_argument("--html", help="also write a single-file page with the project preloaded (needs Node and npm run build:single)")
-    p.add_argument("--extension", help="HTML snippet run after the app starts (single-file page only)")
+    p.add_argument("--extension", help="trusted executable HTML only; runs with full page privileges, including project data and browser storage (single-file page only); never pass untrusted snippets")
     p.add_argument("--legacy-api", action="store_true", help="expose the window.simulador API for older extensions")
     p.add_argument("--title")
     p.add_argument("--subtitle")

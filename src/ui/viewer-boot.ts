@@ -1,3 +1,4 @@
+import { runExtension } from "./extension.ts";
 import { validateBoard } from "../core/board.ts";
 import type { Embedded } from "../core/loader.ts";
 import { normalizeProject } from "../core/project.ts";
@@ -40,6 +41,7 @@ export async function bootViewer(embedded: Embedded): Promise<void> {
       layout: embedded.options?.layout
     });
     await bench.ready;
+    runExtension();
     app.querySelectorAll<HTMLElement>("[data-export]").forEach(b => { b.onclick = () => void bench!.exportAs(b.dataset.export as "png" | "svg"); });
     $(app, "[data-top=capture]").onclick = () => void bench!.capture(true);
     document.dispatchEvent(new CustomEvent("siliconbench:ready", { detail: bench }));

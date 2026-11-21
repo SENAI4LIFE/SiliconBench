@@ -1,5 +1,5 @@
 import { paintPolygons, strokePolygons, POLYGON_LIMIT, type PolygonPaint } from "../../core/pcb-polygons.ts";
-import { PCB_LIMITS, type PcbDocument, type PcbPoint, type PcbPath } from "../../core/pcb.ts";
+import { PCB_LIMITS, type PcbDocument, type PcbPoint } from "../../core/pcb.ts";
 export interface Primitive {
   id:string;
   sourceId?:string;
@@ -227,9 +227,4 @@ export function highlightedNet(doc:PcbDocument,id:string,groups:Record<string,st
   if(p?.net)return new Set(doc.nets[p.net]??all.filter(q=>q.net===p.net).map(q=>q.id));
   const group=groups[id];
   return new Set(group?Object.keys(groups).filter(k=>groups[k]===group):[id]);
-}
-export function pathFromPrimitive(p:Primitive):PcbPath{
-  return {
-    id:p.id,points:p.points,width:p.width,filled:p.filled
-  };
 }

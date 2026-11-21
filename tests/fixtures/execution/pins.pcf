@@ -1,0 +1,2 @@
+set_io clk PIN_R20
+set_io ledr PIN_F7

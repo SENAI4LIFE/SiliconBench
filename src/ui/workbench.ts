@@ -1,3 +1,7 @@
+import { assertPcb } from "../core/pcb.ts";
+import { assertDataBudget } from "../core/budgets.ts";
+import { normalizeProject } from "../core/project.ts";
+import { csv, paneRatio, RECORDING_LIMITS } from "./lifecycle.ts";
 import { PcbView } from "./pcb-view/view.ts";
 import { VIEWER_BUILD } from "./build-mode.ts";
 import { diagnostic } from "./diagnostics.ts";
@@ -6,7 +10,7 @@ import { pdfBlob } from "./resources.ts";
 import { analyserControls, analyserDetails, ANALYSER_HELP, LogicAnalyser } from "./analyser/view.ts";
 import { bindPaneFocus, inputAccessibility, supportsImageExport, toggleRun } from "./interaction.ts";
 import { projectIdentity } from "./identity.ts";
-import { inputCount, outputPins, type BoardPackage, type ComponentDef, type InputDef } from "../core/board.ts";
+import { inputCount, outputPins, validateBoard, type BoardPackage, type ComponentDef, type InputDef } from "../core/board.ts";
 import { bitOffset, type Port } from "../core/netlist.ts";
 import type { ProjectPackage } from "../core/project.ts";
 import type { EngineInfo, Frame } from "../engine/engine.ts";
@@ -42,11 +46,9 @@ export interface ViewerLayout { layout: string; views: ViewId[]; focus?: number;
 export interface WorkbenchOptions {
   viewer?: boolean;
   mainThread?: boolean; onError?: (m: string) => void; onEditHdl?: () => void;
-  /** Restricts the available views, e.g. a circuit-only viewer without the FPGA board views. */
   views?: ViewId[];
   layout?: ViewerLayout;
 }
-/** Views of a circuit-only viewer: the circuit, its documentation and its tests. */
 export const CIRCUIT_ONLY_VIEWS: ViewId[] = ["circuit", "notes", "tests"];
 
 export class Workbench {
@@ -87,7 +89,15 @@ export class Workbench {
   private readonly allowed?: ReadonlySet<ViewId>;
   private readonly onKeyUp: (e: KeyboardEvent) => void;
 
+  private schematicUrl: string | null = null;
+  private inspectorReturn: HTMLElement | null = null;
+
   constructor(root: HTMLElement, board: BoardPackage, project: ProjectPackage, opt: WorkbenchOptions = {}) {
+    assertDataBudget(board);
+    const errors = validateBoard(board.def);
+    if (errors.length) throw new Error(errors.join("\n"));
+    project = normalizeProject(project);
+    if (board.pcbDocument) assertPcb(board.pcbDocument);
     this.root = root;
     this.board = board;
     this.project = project;
@@ -97,64 +107,74 @@ export class Workbench {
     const allowed = Array.isArray(opt.views) ? opt.views.filter(known) : [];
     if (allowed.length) this.allowed = new Set(allowed);
     const def = board.def;
-    root.classList.add("sb-workbench");
-    root.innerHTML = this.template();
-    this.front = new BoardView(board.front, "front", def.name);
-    this.back = board.back ? new BoardView(board.back, "back", t("Board bottom")) : null;
-    root.querySelector(".sb-lens use")?.setAttribute("href", "#" + this.front.root.id);
-    this.front.addCables(def.model3d?.cables ?? [], def.units.mmPerUnit);
-    $(root, '[data-v="top"] .sb-board-frame').appendChild(this.front.svg);
-    if (this.back) $(root, '[data-v="bottom"] .sb-board-frame').appendChild(this.back.svg);
-    else root.querySelector('[data-view="bottom"]')?.remove();
-    const saved = this.viewer ? null : (() => { try { return JSON.parse(storage.get("layout:" + def.id) ?? "null") as Layout | null; } catch { return null; } })();
-    const raw = opt.layout as Partial<ViewerLayout> | undefined, name = typeof raw?.layout === "string" && Object.hasOwn(LAYOUTS, raw.layout) ? raw.layout : null;
-    const index = (n: unknown, panes: number) => typeof n === "number" && Number.isInteger(n) && n >= 0 && n < panes ? n : null;
-    const ratios = Object.fromEntries(Object.entries(raw?.ratios && typeof raw.ratios === "object" ? raw.ratios : {})
-      .filter(([k, v]) => /^[0-9.-]{0,16}$/.test(k) && typeof v === "number" && Number.isFinite(v)).slice(0, 8).map(([k, v]) => [k, Math.min(0.9, Math.max(0.1, v))]));
-    const given = name && Array.isArray(raw!.views) ? { layout: name, views: raw!.views.filter(known).slice(0, 4), ratios, layers: {} } as Layout : null;
-    this.layout = given ?? (saved && LAYOUTS[saved.layout] && Array.isArray(saved.views) ? saved : structuredClone(DEFAULT_LAYOUT));
-    if (this.allowed && !given) this.layout = { layout: "1", views: [...this.allowed], ratios: {}, layers: {} };
-    this.layout.views = this.layout.views.map((v) => (this.views().includes(v) ? v : this.views()[0]));
-    if (given) { const panes = leaves(LAYOUTS[given.layout]); this.focus = index(raw!.focus, panes) ?? 0; this.maximised = index(raw!.maximised, panes); }
-    while (this.layout.views.length < 4) this.layout.views.push(this.views()[this.layout.views.length % this.views().length]);
-    this.layout.layers ??= {};
-    // With fewer views than panes some panes would stay empty: offer only arrangements the views can fill.
-    if (this.allowed) {
-      const count = this.allowed.size;
-      for (const o of root.querySelectorAll<HTMLOptionElement>("[data-act=layout] option")) if (leaves(LAYOUTS[o.value]) > count) o.remove();
-      if (leaves(LAYOUTS[this.layout.layout]) > count) { this.layout.layout = "1"; this.maximised = null; this.focus = 0; }
-    }
+    try {
+      root.classList.add("sb-workbench");
+      root.innerHTML = this.template();
+      this.front = new BoardView(board.front, "front", def.name);
+      this.back = board.back ? new BoardView(board.back, "back", t("Board bottom")) : null;
+      root.querySelector(".sb-lens use")?.setAttribute("href", "#" + this.front.root.id);
+      this.front.addCables(def.model3d?.cables ?? [], def.units.mmPerUnit);
+      $(root, '[data-v="top"] .sb-board-frame').appendChild(this.front.svg);
+      if (this.back) $(root, '[data-v="bottom"] .sb-board-frame').appendChild(this.back.svg);
+      else root.querySelector('[data-view="bottom"]')?.remove();
+      const saved = this.viewer ? null : (() => { try { return JSON.parse(storage.get("layout:" + def.id) ?? "null") as Layout | null; } catch { return null; } })();
+      const raw = opt.layout;
+      const normalize = (value: unknown): Layout => {
+        const r = value && typeof value === "object" ? value as Partial<Layout> : {};
+        return {
+          layout: typeof r.layout === "string" && Object.hasOwn(LAYOUTS, r.layout) ? r.layout : DEFAULT_LAYOUT.layout,
+          views: Array.isArray(r.views) && r.views.some(known) ? r.views.filter(known).slice(0, 4) : [...DEFAULT_LAYOUT.views],
+          ratios: Object.fromEntries(Object.entries(r.ratios && typeof r.ratios === "object" ? r.ratios : {}).filter(([k,v]) => /^[01]{0,3}$/.test(k) && typeof v === "number" && Number.isFinite(v)).map(([k,v]) => [k, Math.max(.1, Math.min(.9, v))])),
+          layers: Object.fromEntries(Object.entries(r.layers && typeof r.layers === "object" ? r.layers : {}).filter(([k,v]) => LAYERS.some(l => l[0] === k) && typeof v === "boolean"))
+        };
+      };
+      const index = (n: unknown, panes: number) => typeof n === "number" && Number.isInteger(n) && n >= 0 && n < panes ? n : null;
+      const given = raw ? normalize(raw) : null;
+      this.layout = given ?? normalize(saved);
+      if (this.allowed && !given) this.layout = { layout: "1", views: [...this.allowed], ratios: {}, layers: {} };
+      this.layout.views = this.layout.views.map((v) => (this.views().includes(v) ? v : this.views()[0]));
+      if (given) { const panes = leaves(LAYOUTS[given.layout]); this.focus = index(raw!.focus, panes) ?? 0; this.maximised = index(raw!.maximised, panes); }
+      while (this.layout.views.length < 4) this.layout.views.push(this.views()[this.layout.views.length % this.views().length]);
+      this.layout.layers ??= {};
+      // With fewer views than panes some panes would stay empty: offer only arrangements the views can fill.
+      if (this.allowed) {
+        const count = this.allowed.size;
+        for (const o of root.querySelectorAll<HTMLOptionElement>("[data-act=layout] option")) if (leaves(LAYOUTS[o.value]) > count) o.remove();
+        if (leaves(LAYOUTS[this.layout.layout]) > count) { this.layout.layout = "1"; this.maximised = null; this.focus = 0; }
+      }
 
-    this.ready = new Promise((ok, fail) => { this.resolveReady = ok; this.rejectReady = fail; });
-    this.host = createHost(!opt.mainThread);
-    this.host.onReply((r) => {
-      if (r.type === "error") { this.rejectReady(new Error(r.message)); this.cancels.forEach((c) => c(r.message)); opt.onError?.(diagnostic(r.message)); this.toast(diagnostic(r.message)); return; }
-      if (r.type === "ready") { try { this.info = r.info; this.setup(); this.apply(r.frame); this.resolveReady(); } catch (error) { this.rejectReady(error); } return; }
-      this.apply(r.frame);
-      if (r.ack !== undefined) this.acks.forEach((f) => f(r));
-    });
-    this.host.send({ type: "init", board: def, project });
-    const pcbRoot = $(root, "[data-pcb-view]");
-    if(board.pcbDocument) this.pcbView = new PcbView(pcbRoot, board.pcbDocument);
-    else pcbRoot.textContent = t("No PCB document on this board. Import a PCB to inspect its layers.");
-    this.wireControls();
-    const editHdl = root.querySelector<HTMLElement>("[data-act=edit-hdl]");
-    if (editHdl) editHdl.onclick = () => opt.onEditHdl?.();
-    this.wireBoards();
-    this.phone.addEventListener("change", () => { if (this.info) this.mount(); }, { signal: this.disposer.signal });
-    this.onKeyDown = (e) => this.key(e, true);
-    this.onKeyUp = (e) => this.key(e, false);
-    document.addEventListener("keydown", this.onKeyDown);
-    document.addEventListener("keyup", this.onKeyUp);
-    window.addEventListener("blur", () => this.releaseHeld(), { signal: this.disposer.signal });
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden) this.releaseHeld();
-      if (document.hidden) { this.resumeOnShow = !!this.frame?.running; if (this.resumeOnShow) this.host.send({ type: "running", value: false }); }
-      else if (this.resumeOnShow) { this.resumeOnShow = false; this.host.send({ type: "running", value: true }); }
-    }, { signal: this.disposer.signal });
+      this.ready = new Promise((ok, fail) => { this.resolveReady = ok; this.rejectReady = fail; });
+      this.host = createHost(!opt.mainThread);
+      void this.ready.catch(() => {});
+      this.host.onReply((r) => {
+        if (this.disposer.signal.aborted) return;
+        if (r.type === "error") { this.rejectReady(new Error(r.message)); this.cancels.forEach((c) => c(r.message)); opt.onError?.(diagnostic(r.message)); this.toast(diagnostic(r.message)); return; }
+        if (r.type === "ready") { try { this.info = r.info; this.setup(); this.apply(r.frame); this.resolveReady(); } catch (error) { this.rejectReady(error); } return; }
+        this.apply(r.frame);
+        if (r.ack !== undefined) this.acks.forEach((f) => f(r));
+      });
+      this.host.send({ type: "init", board: def, project });
+      const pcbRoot = $(root, "[data-pcb-view]");
+      if(board.pcbDocument) this.pcbView = new PcbView(pcbRoot, board.pcbDocument);
+      else pcbRoot.textContent = t("No PCB document on this board. Import a PCB to inspect its layers.");
+      this.wireControls();
+      const editHdl = root.querySelector<HTMLElement>("[data-act=edit-hdl]");
+      if (editHdl) editHdl.onclick = () => opt.onEditHdl?.();
+      this.wireBoards();
+      this.phone.addEventListener("change", () => { if (this.info) this.mount(); }, { signal: this.disposer.signal });
+      this.onKeyDown = (e) => this.key(e, true);
+      this.onKeyUp = (e) => this.key(e, false);
+      document.addEventListener("keydown", this.onKeyDown);
+      document.addEventListener("keyup", this.onKeyUp);
+      window.addEventListener("blur", () => this.releaseHeld(), { signal: this.disposer.signal });
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) this.releaseHeld();
+        if (document.hidden) { this.resumeOnShow = !!this.frame?.running; if (this.resumeOnShow) this.host.send({ type: "running", value: false }); }
+        else if (this.resumeOnShow) { this.resumeOnShow = false; this.host.send({ type: "running", value: true }); }
+      }, { signal: this.disposer.signal });
+    } catch (error) { this.dispose(); throw error; }
   }
 
-  /** A circuit-only viewer: the FPGA board views, its controls and its library entry are absent. */
   get circuitOnly(): boolean { return !!this.allowed && !this.allowed.has("top") && !this.allowed.has("pcb"); }
 
   private views(): ViewId[] { return VIEWS.map((v) => v[0]).filter((v) => (v !== "bottom" || !!this.back) && (!this.allowed || this.allowed.has(v))); }
@@ -391,8 +411,9 @@ export class Workbench {
       let pdf: Blob;
       try { pdf = await pdfBlob(f); } catch (error) { this.toast(String(error)); return; }
       if (this.disposer.signal.aborted) return;
-      if (frame.src) URL.revokeObjectURL(frame.src);
-      frame.src = URL.createObjectURL(pdf);
+      if (this.schematicUrl) URL.revokeObjectURL(this.schematicUrl);
+      this.schematicUrl = URL.createObjectURL(pdf);
+      frame.src = this.schematicUrl;
       frame.hidden = false;
       $(r, "[data-schematic-note]").textContent = `${f.name} · ${t("local file, not uploaded")}`;
     };
@@ -515,7 +536,7 @@ export class Workbench {
     loupe.style.top = `${y}px`;
   }
 
-  private closeCard() { $(this.root, ".sb-card").hidden = true; this.mini?.close(); this.mini = null; }
+  private closeCard() { $(this.root, ".sb-card").hidden = true; this.mini?.close(); this.mini = null; this.inspectorReturn?.focus(); this.inspectorReturn = null; }
 
   openCard(c: ComponentDef | undefined) {
     if (!c) return;
@@ -526,7 +547,10 @@ export class Workbench {
       <div class="sb-card-body"><div class="sb-mini3d"><span class="sb-hint">${t("Drag to rotate")}</span></div><p>${esc(c.description)}</p>
       ${diagram ? `<h4>${t("Connections to the FPGA")}${def.wiring ? ` · ${esc(def.wiring.source)}` : ""}</h4>${diagram}` : ""}${this.pinsOf(c)}${this.role(c)}
       <div class="sb-links">${doc ? `<a class="sb-btn sb-primary" href="${esc(doc)}" target="_blank" rel="noopener noreferrer">${icon("doc")}<span>${t("Datasheet")}</span></a>` : ""}${def.docs?.manual ? `<a class="sb-btn" href="${esc(def.docs.manual.url)}" target="_blank" rel="noopener noreferrer">${icon("external")}<span>${esc(def.docs.manual.label)}</span></a>` : ""}</div></div>`;
+    if (card.hidden) this.inspectorReturn = document.activeElement as HTMLElement | null;
+    card.setAttribute("aria-label", c.name);
     card.hidden = false;
+    $(card, "[data-close]").focus();
     $(card, "[data-close]").onclick = () => this.closeCard();
     this.mini?.close();
     const box = $(card, ".sb-mini3d");
@@ -539,6 +563,7 @@ export class Workbench {
     const box = $(this.root, ".sb-3d");
     box.innerHTML = `<div class="sb-loading"><div><div class="sb-spinner"></div>${t("Loading 3D view")}</div></div>`;
     this.loading3d = loadThree().then((THREE) => {
+      if (this.disposer.signal.aborted) return;
       box.innerHTML = "";
       const probe = document.createElement("canvas");
       if (!(probe.getContext("webgl2") ?? probe.getContext("webgl"))) throw new Error("no-webgl");
@@ -615,17 +640,19 @@ export class Workbench {
       const ratio = this.layout.ratios[path] ?? 0.5;
       const ea = branch(a, path + "0"), eb = branch(b, path + "1");
       ea.style.flex = `${ratio} 1 0`; eb.style.flex = `${1 - ratio} 1 0`;
-      const div = h("div", { class: "sb-divider", role: "separator", "aria-orientation": dir === "row" ? "vertical" : "horizontal" });
+      const div = h("div", { class: "sb-divider", tabindex: "0", "aria-label": t("Resize panes"), "aria-valuemin": "10", "aria-valuemax": "90", "aria-valuenow": String(Math.round(ratio * 100)), role: "separator", "aria-orientation": dir === "row" ? "vertical" : "horizontal" });
+      const resize = (q: number) => { this.layout.ratios[path] = q; ea.style.flex = `${q} 1 0`; eb.style.flex = `${1 - q} 1 0`; div.setAttribute("aria-valuenow", String(Math.round(q * 100))); };
+      div.addEventListener("keydown", e => { const q = paneRatio(e.key, this.layout.ratios[path] ?? .5); if (q !== null) { e.preventDefault(); resize(q); this.save(); } });
       div.addEventListener("pointerdown", (e) => {
         e.preventDefault(); div.setPointerCapture(e.pointerId);
         const box = el.getBoundingClientRect();
         const span = dir === "row" ? box.width : box.height, min = Math.min(0.45, (dir === "row" ? 280 : 200) / span);
-        const move = (ev: PointerEvent) => { const q = Math.min(1 - min, Math.max(min, dir === "row" ? (ev.clientX - box.left) / box.width : (ev.clientY - box.top) / box.height)); this.layout.ratios[path] = q; ea.style.flex = `${q} 1 0`; eb.style.flex = `${1 - q} 1 0`; };
+        const move = (ev: PointerEvent) => { const q = Math.min(1 - min, Math.max(min, dir === "row" ? (ev.clientX - box.left) / box.width : (ev.clientY - box.top) / box.height)); resize(q); };
         const end = () => { div.removeEventListener("pointermove", move); div.removeEventListener("pointerup", end); this.save(); };
         div.addEventListener("pointermove", move); div.addEventListener("pointerup", end);
       });
       div.title = t("Double-click for equal sizes");
-      div.addEventListener("dblclick", () => { delete this.layout.ratios[path]; ea.style.flex = "0.5 1 0"; eb.style.flex = "0.5 1 0"; this.save(); });
+      div.addEventListener("dblclick", () => { resize(.5); this.save(); });
       el.append(ea, div, eb);
       return el;
     };
@@ -737,7 +764,6 @@ export class Workbench {
     if (this.viewer && kind !== "png" && kind !== "svg") return;
     if (kind === "viewer") { await this.exportViewer(); return; }
     const def = this.board.def, base = (this.project.name || def.id).replace(/[^\w.-]+/g, "_");
-    const csv = (rows: (string | number)[][]) => rows.map((r) => r.map((x) => `"${String(x).replace(/"/g, '""')}"`).join(",")).join("\r\n") + "\r\n";
     const view = this.focusedView();
     if ((kind === "png" || kind === "svg") && !supportsImageExport(view, kind)) { this.toast(t("Image export supports Top, Bottom, 3D and Logic analyser; SVG supports Top and Bottom.")); return; }
     if (kind === "png") {
@@ -759,19 +785,27 @@ export class Workbench {
   async capture(on?: boolean) {
     const active = on ?? !document.body.classList.contains("sb-capturing");
     document.body.classList.toggle("sb-capturing", active);
-    document.querySelector(".sb-capture-bar")?.remove();
+    this.captureAbort?.abort();
+    this.captureAbort = new AbortController();
+    this.captureBar?.remove();
     if (!active) { this.stopRecording(); return; }
     const bar = h("div", { class: "sb-capture-bar" });
     bar.innerHTML = `<button class="sb-btn" data-c="png">${icon("camera")}<span>${t("Save PNG")}</span></button><button class="sb-btn" data-c="rec">${icon("record")}<span>${t("Record video")}</span></button><button class="sb-btn sb-ghost" data-c="exit">${icon("close")}<span>${t("Exit")}</span></button>`;
+    this.captureBar = bar;
     document.body.appendChild(bar);
     $(bar, '[data-c="png"]').onclick = () => void this.exportAs("png");
     $(bar, '[data-c="exit"]').onclick = () => void this.capture(false);
     const rec = $(bar, '[data-c="rec"]');
     rec.onclick = () => { if (this.recorder) { this.stopRecording(); rec.innerHTML = `${icon("record")}<span>${t("Record video")}</span>`; } else if (this.startRecording()) rec.innerHTML = `${icon("record", "sb-icon sb-rec")}<span>${t("Stop recording")}</span>`; };
     const esc2 = (e: KeyboardEvent) => { if (e.key === "Escape") { document.removeEventListener("keydown", esc2); void this.capture(false); } };
-    document.addEventListener("keydown", esc2, { signal: this.disposer.signal });
+    document.addEventListener("keydown", esc2, { signal: this.captureAbort.signal });
   }
 
+  private captureAbort: AbortController | null = null;
+  private captureBar: HTMLElement | null = null;
+  private captureStream: MediaStream | null = null;
+  private releaseRecording: (() => void) | null = null;
+  private recordDeadline = 0;
   private recorder: MediaRecorder | null = null;
   private recordTimer = 0;
 
@@ -792,13 +826,33 @@ export class Workbench {
     }
     const type = typeof MediaRecorder === "undefined" || typeof source.captureStream !== "function" ? undefined : ["video/webm;codecs=vp9", "video/webm", "video/mp4"].find((m) => MediaRecorder.isTypeSupported(m));
     const chunks: Blob[] = [];
+    let bytes = 0;
     try {
       if (!type) throw new Error("unsupported");
-      this.recorder = new MediaRecorder(source.captureStream(30), { mimeType: type });
+      this.captureStream = source.captureStream(30);
+      const stream = this.captureStream;
+      let released = false;
+      const release = () => { if (released) return; released = true; stream.getTracks().forEach(track => track.stop()); };
+      this.releaseRecording = release;
+      const recorder = this.recorder = new MediaRecorder(stream, { mimeType: type });
       const kind = type.split(";")[0];
-      this.recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
-      this.recorder.onstop = () => download(`${(this.project.name || "siliconbench").replace(/[^\w.-]+/g, "_")}_${view}.${kind === "video/mp4" ? "mp4" : "webm"}`, new Blob(chunks, { type: kind }));
-      this.recorder.start(500);
+      recorder.ondataavailable = (e) => {
+        if (this.disposer.signal.aborted) return;
+        if (bytes + e.data.size > RECORDING_LIMITS.bytes) { if (this.recorder === recorder) this.stopRecording(); this.toast(t("Recording limit reached")); return; }
+        if (e.data.size) { chunks.push(e.data); bytes += e.data.size; }
+      };
+      recorder.onstop = () => {
+        release();
+        if (this.recorder === recorder) this.stopRecording();
+        if (!this.disposer.signal.aborted) download(`${(this.project.name || "siliconbench").replace(/[^\w.-]+/g, "_")}_${view}.${kind === "video/mp4" ? "mp4" : "webm"}`, new Blob(chunks, { type: kind }));
+        chunks.length = 0;
+        recorder.onstop = null;
+        recorder.ondataavailable = null;
+        recorder.onerror = null;
+      };
+      recorder.onerror = () => { if (this.recorder === recorder) this.stopRecording(true); release(); chunks.length = 0; };
+      recorder.start(500);
+      this.recordDeadline = window.setTimeout(() => { this.stopRecording(); this.toast(t("Recording limit reached")); }, RECORDING_LIMITS.milliseconds);
     } catch {
       this.stopRecording();
       this.toast(t("This browser cannot record video."));
@@ -808,10 +862,17 @@ export class Workbench {
     return true;
   }
 
-  private stopRecording() {
+  private stopRecording(discard = false) {
+    clearTimeout(this.recordDeadline);
+    this.recordDeadline = 0;
+    if (discard && this.recorder) { this.recorder.ondataavailable = null; this.recorder.onstop = null; this.recorder.onerror = null; }
     if (this.recordTimer) clearInterval(this.recordTimer);
     this.recordTimer = 0;
     try { if (this.recorder && this.recorder.state !== "inactive") this.recorder.stop(); } catch { /* already stopped */ }
+    if (this.releaseRecording) this.releaseRecording();
+    else this.captureStream?.getTracks().forEach(track => track.stop());
+    this.releaseRecording = null;
+    this.captureStream = null;
     this.recorder = null;
   }
 
@@ -850,7 +911,6 @@ export class Workbench {
     else this.host.send({ type: "frame" });
   }
 
-  /** Writes a self-contained HTML page that opens this project, with its docs, tests and circuit, on this board. */
   async exportViewer() {
     if (typeof __VIEWER_BUILD__ !== "undefined" && __VIEWER_BUILD__) return;
     if (this.viewer) return;
@@ -872,7 +932,6 @@ export class Workbench {
     } catch (e) { this.toast(diagnostic(e)); }
   }
 
-  /** The project with the current docs, tests and circuit, ready to save as a .sbproj file. */
   projectFile(): ProjectPackage {
     return { ...this.project, ...(this.notebook ? { docs: this.notebook.docs } : {}), ...(this.testsView ? { tests: this.testsView.tests } : {}), ...(this.circuit ? { circuit: this.circuit.doc } : {}) };
   }
@@ -884,17 +943,29 @@ export class Workbench {
   }
 
   dispose() {
+    if (this.disposer.signal.aborted) return;
     this.disposer.abort();
+    this.rejectReady?.(new Error("The project was closed"));
     this.pcbView?.dispose();
-    this.stopRecording();
+    this.notebook?.dispose();
+    if (this.schematicUrl) URL.revokeObjectURL(this.schematicUrl);
+    this.schematicUrl = null;
+    this.captureAbort?.abort();
+    this.captureBar?.remove();
+    this.captureBar = null;
+    document.body.classList.remove("sb-capturing");
+    this.stopRecording(true);
     this.cancels.forEach((c) => c("The project was closed"));
     this.circuit?.dispose();
-    this.host.close();
+    this.host?.close();
     this.mini?.close();
     this.view3d?.dispose();
     this.view3d = null;
     document.removeEventListener("keydown", this.onKeyDown);
     document.removeEventListener("keyup", this.onKeyUp);
+    this.listeners.length = 0;
+    this.interactions.length = 0;
+    this.externalTicks.length = 0;
     this.root.innerHTML = "";
   }
 }

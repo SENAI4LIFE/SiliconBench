@@ -80,8 +80,9 @@ export function miniViewer(THREE: Three, host: HTMLElement, c: ComponentDef) {
   const draw = () => {
     if (!alive || !host.isConnected) { alive = false; r.dispose(); return; }
     const w = host.clientWidth, h = host.clientHeight;
-    if (w && r.domElement.width !== Math.round(w * r.getPixelRatio())) { r.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
-    if (auto) orbit = [orbit[0] + 0.008, orbit[1]];
+    if (!w || !h || document.hidden || host.getClientRects().length === 0) { requestAnimationFrame(draw); return; }
+    if (r.domElement.width !== Math.round(w * r.getPixelRatio()) || r.domElement.height !== Math.round(h * r.getPixelRatio())) { r.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
+    if (auto && !matchMedia("(prefers-reduced-motion: reduce)").matches) orbit = [orbit[0] + 0.008, orbit[1]];
     const [th, ph] = orbit;
     cam.position.set(radius * Math.sin(ph) * Math.sin(th), radius * Math.cos(ph), radius * Math.sin(ph) * Math.cos(th));
     cam.up.set(0, 1, 0);

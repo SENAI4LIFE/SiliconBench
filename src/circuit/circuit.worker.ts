@@ -3,18 +3,25 @@ import type { CircuitDoc } from "./model.ts";
 import type { PartDef } from "./catalog.ts";
 const runtime = new CircuitRuntime();
 let configured = false, last = performance.now(), revision = 0;
+let lastPacket = "";
+function publish() {
+  const packet = runtime.packet(), key = JSON.stringify(packet);
+  if (key === lastPacket) return;
+  lastPacket = key;
+  self.postMessage({ revision, packet });
+}
 self.onmessage = (event: MessageEvent<{ type: string; doc: CircuitDoc; extra: PartDef[]; input: CircuitInputs; id: string; revision: number }>) => {
   const message = event.data;
   try {
-    if (message.type === "configure") { revision = message.revision; configured = false; runtime.configure(message.doc, message.extra); configured = true; }
+    if (message.type === "configure") { revision = message.revision; lastPacket = ""; configured = false; runtime.configure(message.doc, message.extra); configured = true; }
     else if (message.type === "input") runtime.update(message.input);
     else if (message.type === "reset") runtime.reset(message.id);
-    if (configured) self.postMessage({ revision, packet: runtime.packet() });
+    if (configured) publish();
   } catch (error) { self.postMessage({ revision, error: String(error) }); }
 };
 const tick = () => {
   const now = performance.now(), elapsed = now - last; last = now;
-  try { if (configured) { runtime.advance(elapsed, 15); self.postMessage({ revision, packet: runtime.packet() }); } }
+  try { if (configured && runtime.advance(elapsed, 15)) publish(); }
   catch (error) { self.postMessage({ revision, error: String(error) }); }
   setTimeout(tick, Math.max(0, 16 - (performance.now() - now)));
 };

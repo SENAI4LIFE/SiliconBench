@@ -1,0 +1,37 @@
+name: Executable board integration
+
+# Runs only on demand: it needs self-hosted runners labelled siliconbench-offline with Yosys, a
+# compiled AVR fixture toolchain and Espressif QEMU installed, which hosted runners do not provide.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  hdl:
+    runs-on: [self-hosted, siliconbench-offline, hdl]
+    timeout-minutes: 10
+    env:
+      SB_YOWASP: /opt/siliconbench/yowasp
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - run: npm ci --offline --ignore-scripts
+      - run: node tools/execution-integration.ts hdl
+      - run: node --test --test-isolation=none tests/synth.test.ts
+
+  avr:
+    runs-on: [self-hosted, siliconbench-offline, avr]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - run: npm ci --offline --ignore-scripts
+      - run: node tools/execution-integration.ts avr
+
+  esp32:
+    runs-on: [self-hosted, siliconbench-offline, esp32]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - run: npm ci --offline --ignore-scripts
+      - run: node tools/execution-integration.ts esp32

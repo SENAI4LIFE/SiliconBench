@@ -578,7 +578,7 @@ const PT: Record<string, string> = {
   "Front": "Frente", "Back": "Trás", "Right": "Direita", "Left": "Esquerda", "Iso": "Iso", "Acrylic": "Acrílico", "Loading 3D view": "Carregando a vista 3D",
   "The 3D library could not be loaded.": "Não foi possível carregar a biblioteca 3D.", "Drag to orbit · wheel to zoom · click switches and buttons": "Arraste para girar · roda para aproximar · clique nas chaves e botões",
   "Save project": "Salvar projeto", "HTML viewer of the project (single file)": "Visualizador HTML do projeto (arquivo único)", "Circuit": "Circuito",
-  "Simulator": "Simulador", "Import": "Importar", "Help": "Ajuda", "Language": "Idioma", "Theme": "Tema", "Export": "Exportar", "Capture": "Captura",
+  "Simulator": "Simulador", "Library": "Biblioteca", "Import": "Importar", "Help": "Ajuda", "Language": "Idioma", "Theme": "Tema", "Export": "Exportar", "Capture": "Captura",
   "System": "Sistema", "Light": "Claro", "Dark": "Escuro",
   "PNG image of the focused view": "Imagem PNG da vista em foco", "Board drawing (SVG)": "Desenho da placa (SVG)", "Component list (CSV)": "Lista de componentes (CSV)", "Pin table (CSV)": "Tabela de pinos (CSV)", "Workspace layout (JSON)": "Layout dos painéis (JSON)",
   "Save PNG": "Salvar PNG", "Record video": "Gravar vídeo", "Stop recording": "Parar gravação", "Exit": "Sair",
@@ -598,10 +598,11 @@ const PT: Record<string, string> = {
 
 let lang: Lang = storage.get("lang") === "pt" ? "pt" : "en";
 if (typeof document !== "undefined") document.documentElement.lang = lang === "pt" ? "pt-BR" : "en";
-const listeners: (() => void)[] = [];
 
 const dictionaries: Record<Lang, Record<string, string>> = { en: {}, pt: PT };
-const renderedTranslations = new Map<string, { source: string; vars: Record<string, string | number> }>();
+const renderedTranslations = new Map<string, { source: string; vars: Record<string, string | number>; size: number }>();
+const TRANSLATION_ENTRIES = 256, TRANSLATION_CHARACTERS = 65_536;
+let translationCharacters = 0;
 
 export function addTranslations(target: Lang, entries: Record<string, string>) {
   Object.assign(dictionaries[target] ??= {}, entries);
@@ -619,7 +620,18 @@ export const t = (s: string, vars?: Record<string, string | number>) => {
     r = `${dictionaries.pt[description] ?? description} ${(dictionaries.pt["position approximate; from {source} component layout"] ?? "").replace("{source}", source)}`;
   }
   for (const k in vars ?? {}) r = r.replaceAll(`{${k}}`, () => String(vars![k]));
-  if (vars) renderedTranslations.set(r, { source: s, vars: { ...vars } });
+  if (vars && !renderedTranslations.has(r)) {
+    const size = r.length + s.length + JSON.stringify(vars).length;
+    if (size <= 4096) {
+      while (renderedTranslations.size >= TRANSLATION_ENTRIES || translationCharacters + size > TRANSLATION_CHARACTERS) {
+        const key = renderedTranslations.keys().next().value!;
+        translationCharacters -= renderedTranslations.get(key)!.size;
+        renderedTranslations.delete(key);
+      }
+      renderedTranslations.set(r, { source: s, vars: { ...vars }, size });
+      translationCharacters += size;
+    }
+  }
   return r;
 };
 export const getLang = () => lang;
@@ -627,23 +639,23 @@ export function setLang(l: Lang) {
   lang = l;
   storage.set("lang", l);
   if (typeof document !== "undefined") { document.documentElement.lang = l === "pt" ? "pt-BR" : "en"; translateDocument(document.body); }
-  listeners.forEach((f) => f());
 }
-export const onLang = (f: () => void) => { listeners.push(f); };
 
 /** Translate existing interface nodes in place, preserving active sessions and listeners. */
 export function translateDocument(root: Element) {
   const reverse = new Map(Object.entries(dictionaries.pt).map(([en, pt]) => [pt, en]));
+  const rendered = [...renderedTranslations].sort((a,b) => b[0].length - a[0].length);
+  const phrases = Object.entries(dictionaries.pt).filter(([en]) => en.length > 30 && !en.includes("{")).sort((a,b) => b[0].length - a[0].length);
   const translate = (value: string) => {
     const trimmed = value.trim(), key = reverse.get(trimmed) ?? trimmed;
-    const rendered = renderedTranslations.get(trimmed);
-    if (rendered) return value.replace(trimmed, t(rendered.source, rendered.vars));
+    const exact = renderedTranslations.get(trimmed);
+    if (exact) return value.replace(trimmed, t(exact.source, exact.vars));
     const next = lang === "pt" ? dictionaries.pt[key] ?? trimmed : key;
     if (next !== trimmed) return value.replace(trimmed, next);
     let result = value;
-    for (const [text, rendered] of [...renderedTranslations].sort((a, b) => b[0].length - a[0].length)) result = result.replaceAll(text, t(rendered.source, rendered.vars));
-    for (const [en, pt] of Object.entries(dictionaries.pt).sort((a, b) => b[0].length - a[0].length)) {
-      if (en.length > 30 && !en.includes("{")) result = result.replaceAll(lang === "pt" ? en : pt, lang === "pt" ? pt : en);
+    for (const [text, entry] of rendered) result = result.replaceAll(text, t(entry.source, entry.vars));
+    for (const [en, pt] of phrases) {
+      result = result.replaceAll(lang === "pt" ? en : pt, lang === "pt" ? pt : en);
     }
     return result;
   };
@@ -826,4 +838,27 @@ addTranslations("pt", {
   "Board keys": "Teclas da placa",
   "Switches and buttons use the keys shown on each board control": "Chaves e botões usam as teclas indicadas em cada controle da placa",
   "Return to the start page? The open project closes; save it first to keep unsaved changes.": "Voltar para a página inicial? O projeto aberto será fechado; salve-o antes para manter alterações não salvas."
+});
+
+addTranslations("pt", {
+  "Resize panes": "Redimensionar painéis",
+  "Recording limit reached": "Limite de gravação atingido",
+  "Circuit canvas": "Área do circuito",
+  "Parts, pins and connections": "Componentes, pinos e conexões",
+  "Select part": "Selecionar componente",
+  "Keyboard cursor": "Cursor do teclado",
+  "Arrow keys move the keyboard cursor; Enter selects copper or a measurement point. Search lists parts and copper by name or net.": "As setas movem o cursor do teclado; Enter seleciona cobre ou um ponto de medição. A busca lista componentes e cobre por nome ou rede.",
+  "Only boards with an executable AVR runtime provide serial data; other boards are placement only.": "Somente placas com execução AVR fornecem dados seriais; as demais servem apenas para posicionamento.",
+  "Input exceeds the size limit": "A entrada excede o limite de tamanho",
+  "Input exceeds the collection limit": "A entrada excede o limite de itens ou de profundidade",
+  "Input exceeds the text limit": "A entrada excede o limite de texto",
+  "Documentation exceeds the collection limit": "A documentação excede o limite de itens",
+  "Documentation exceeds the text limit": "A documentação excede o limite de texto",
+  "Board artwork exceeds the size limit": "O desenho da placa excede o limite de tamanho",
+  "Board artwork exceeds the node limit": "O desenho da placa excede o limite de elementos",
+  "Board artwork exceeds the depth limit": "O desenho da placa excede o limite de profundidade",
+  "Board resource is unavailable": "O recurso da placa não está disponível",
+  "Resource is unavailable": "O recurso não está disponível",
+  "Invalid lead span": "Distância entre terminais inválida",
+  "Compression support is unavailable. Update Safari/WKWebView to 16.4+ or WebKitGTK to 2.42+, or use a current Chrome/Firefox browser.": "A compactação não está disponível. Atualize Safari/WKWebView para 16.4+ ou WebKitGTK para 2.42+, ou use Chrome/Firefox atual."
 });

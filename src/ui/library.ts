@@ -2,7 +2,7 @@ import { importedPcbPackages } from "./pcb-view/packages.ts";
 import { PCB_SCOPE } from "./pcb-view/translations.ts";
 import { CATALOG, type PartDef } from "../circuit/catalog.ts";
 import { loadBoardGeometry } from "../circuit/pcb-load.ts";
-import { esc, h } from "./dom.ts";
+import { esc } from "./dom.ts";
 import { addTranslations, t } from "./i18n.ts";
 import { icon } from "./icons.ts";
 import { boardViewBox, drawThumbnail } from "./circuit-view.ts";
@@ -87,4 +87,3 @@ export function buildLibrary(root: HTMLElement, base: string) {
   });
 }
 
-export const libraryHolder = () => h("div");

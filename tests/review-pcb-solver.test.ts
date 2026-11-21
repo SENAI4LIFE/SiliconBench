@@ -116,7 +116,7 @@ test("PCB 14: selection visits 100k coincident hits once without nested scans",(
   const candidates=Array.from({length:100_000},(_,i)=>primitive(String(i),"F.Cu",[[0,0],[1,0]],1,false,"path"));
   // No nested array scan is needed, even when there are many hits.
   candidates.some=()=>{throw Error("nested scan");};const d=emptyPcb();pcbLayer(d,"F.Cu");let message="";
-  const view={measure:false,scale:1,index:{query:()=>candidates},doc:d,visible:new Map([["F.Cu",true]]),paintOrder:new WeakMap(candidates.map((p,i)=>[p,i])),groups:{},status:(s:string)=>message=s,draw(){}};
+  const view={selectCopper: Reflect.get(PcbView.prototype,"selectCopper"),measure:false,scale:1,index:{query:()=>candidates},doc:d,visible:new Map([["F.Cu",true]]),paintOrder:new WeakMap(candidates.map((p,i)=>[p,i])),groups:{},status:(s:string)=>message=s,draw(){}};
   const start=performance.now();Reflect.get(PcbView.prototype,"select").call(view,[.5,0]);assert.equal(message,"Connected copper");assert.ok(performance.now()-start<2000);
 });
 test("PCB 15: duplicate overlaps are pruned and every remaining candidate is budgeted",()=>{

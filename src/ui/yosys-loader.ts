@@ -3,7 +3,6 @@ import { storage } from "./dom.ts";
 import { t } from "./i18n.ts";
 
 const BASE = "https://cdn.jsdelivr.net/npm/@yowasp/yosys@0.70.1258/gen/";
-export const YOSYS_URL = BASE + "bundle.js";
 export const YOSYS_ASSETS = {
   "bundle.js": [479434, "d8876e45078dbeac02f5d69bc3546fecd0ad29f9ab3faa6c8bc12f16e02787e8"],
   "yosys-resources.0.tar": [10567680, "99173527c83b864f4c7918084b282294d360b4a543bea2c0f59224693360deb5"],

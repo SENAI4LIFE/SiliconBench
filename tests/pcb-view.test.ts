@@ -183,6 +183,7 @@ test("PCB canvas controller renders on phones, traces named nets, measures, flip
       target:unit
     });
     assert.match(root.querySelector("[data-status]").textContent,/ inch$/);
+    root.querySelector("[data-measure]").click();
     const search=root.querySelector("[data-search]");
     search.value="j1";
     search.oninput?.({
@@ -191,6 +192,15 @@ test("PCB canvas controller renders on phones, traces named nets, measures, flip
     assert.equal(root.querySelector("[data-search-results]").children.length,1);
     root.querySelector("[data-search-results]").children[0].click();
     assert.equal(state.cx,5);
+    search.value="gnd";
+    search.oninput?.({target:search});
+    root.querySelector("[data-search-results]").children[0].click();
+    assert.deepEqual([...state.highlighted].sort(),["one","two"]);
+    root.querySelector("[data-measure]").click();
+    canvas.fire("keydown",{key:"Enter"});
+    canvas.fire("keydown",{key:"ArrowRight"});
+    canvas.fire("keydown",{key:"Enter"});
+    assert.match(root.querySelector("[data-status]").textContent,/^[\d.]+ inch$/);
     flush();
     assert.ok(canvas.coordinates.flat().every(Number.isFinite));
     view.dispose();

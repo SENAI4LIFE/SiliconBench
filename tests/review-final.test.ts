@@ -108,7 +108,7 @@ test("security 5: glTF decoded accessor, aggregate geometry, graph and texture b
   const png = new Uint8Array(24), view = new DataView(png.buffer); view.setUint32(0,0x89504e47); view.setUint32(4,0x0d0a1a0a); view.setUint32(12,0x49484452); view.setUint32(16,100000); view.setUint32(20,100000);
   assert.deepEqual(imageDimensions(png), [100000,100000]);
   assert.throws(() => validateGltfAllocations(gltf({ images: [{ uri: "data:image/png;base64," + Buffer.from(png).toString("base64") }] })), /allocation limits/);
-  assert.match(source("src/main.ts"), /validateGltfAllocations\(m.data\)/);
+  assert.match(source("src/ui/import-page.ts"), /validateGltfAllocations\(m.data\)/);
 });
 
 test("accuracy 1/7/8: Pico numbering stays official after swapping rows, licence and bridge wording", () => {

@@ -1,3 +1,4 @@
+import { assertDataBudget } from "./budgets.ts";
 import { assertCircuitLimits } from "../circuit/model.ts";
 import { readCustomParts } from "../circuit/parts/custom.ts";
 import { validateDocs, type DocPage } from "./docs.ts";
@@ -22,7 +23,6 @@ export interface ProjectPackage {
   roleLabel?: string;
   docs?: DocPage[];
   tests?: TestSuite[];
-  /** Circuit builder document (parts, wires and solder joints), validated when loaded. */
   circuit?: unknown;
 }
 
@@ -30,6 +30,7 @@ const rate = (v: unknown) => { const n = Number(v); return Number.isFinite(n) &&
 
 export function normalizeProject(raw: unknown): ProjectPackage {
   if (!raw || typeof raw !== "object") throw new Error("Project package must be a JSON object");
+  assertDataBudget(raw);
   const r = raw as Record<string, unknown>;
   const str = (v: unknown) => (typeof v === "string" && v.trim() ? v : undefined);
   if (r.format === PROJECT_FORMAT) {

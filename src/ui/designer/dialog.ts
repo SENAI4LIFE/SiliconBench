@@ -10,12 +10,13 @@ const pinTypes: PinType[] = ["input", "output", "bidirectional", "power", "groun
 
 export function designPart(parent: HTMLElement, type: string, save: (part: PartDef) => void) {
   const dialog = document.createElement("dialog"); dialog.className = "cv-designer";
+  dialog.setAttribute("aria-labelledby", "cv-design-title");
   const field = (key: string, name: string, value: string | number, numeric = false) => `<label>${esc(t(name))}<input class="sb-input" data-d="${key}" ${numeric ? `type="number" min="${key==="count"?1:key==="toe"||key==="heel"?0:.001}" max="${key==="count"?128:500}" step="${key==="count"?1:"any"}"` : 'maxlength="80"'} value="${esc(String(value))}"></label>`;
   const select = (key: string, name: string, options: string[]) => `<label>${esc(t(name))}<select class="sb-select" data-d="${key}">${options.map(o => `<option value="${esc(o)}">${esc(t(o))}</option>`).join("")}</select></label>`;
   dialog.innerHTML = `<style>
     .cv-designer{width:min(1050px,94vw);max-height:92vh;overflow:auto;background:var(--sb-bg,#101820);color:var(--sb-text,#eee);border:1px solid #677387;border-radius:12px;padding:22px}.cv-designer::backdrop{background:#0009}
     .cv-designer form{display:grid;gap:14px}.cv-designer h2,.cv-designer p{margin:0}.cv-design-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px}.cv-designer label{display:flex;flex-direction:column;gap:4px;font-size:13px}.cv-designer textarea{min-height:85px;font-family:monospace}.cv-design-preview{width:100%;height:270px;background:#182430;border:1px solid #536172;border-radius:6px}.cv-design-pins{max-height:230px;overflow:auto}.cv-design-pins table{width:100%;border-collapse:collapse}.cv-design-pins input{width:100%;min-width:50px}.cv-design-actions{display:flex;gap:10px;justify-content:flex-end}.cv-design-pins td{padding:3px}.cv-design-error{color:#ff9e8e;min-height:1.4em}
-    </style><form><h2>${t("Design part")}</h2><div class="cv-design-fields">
+    </style><form><h2 id="cv-design-title">${t("Design part")}</h2><div class="cv-design-fields">
     ${field("name", "Part name", t("Custom part"))}${select("unit", "Units", ["mm", "mil", "inch"])}${select("generator", "Generator", generators)}
     ${field("count", "Pin count / pins per side (QFP/QFN)", 8, true)}${select("rows", "Rows", ["1", "2"])}${select("dipSpacing", "DIP row spacing", ["300 mil", "600 mil"])}
     ${field("pitch", "Pitch", 2.54, true)}${field("spacing", "Row / lead-centre span X", 7.62, true)}${field("spacingY", "Opposing lead-centre span Y", 7.62, true)}${field("toe", "Toe allowance", 0, true)}${field("heel", "Heel allowance", 0, true)}${select("smd", "SMD size", Object.keys(SMD_SIZES))}

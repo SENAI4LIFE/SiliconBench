@@ -1,3 +1,4 @@
+import { CircuitRuntime } from "../src/circuit/runtime.ts";
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
@@ -64,19 +65,16 @@ test("B2: GPIO changes resolve before the very next dependent instruction and pr
 test("B2/B4/B10: Circuit view exchanges actual AVR nets, shares pull-ups and samples RESET", () => {
   const d = circuit([part("u", "arduino-uno-r3")], [["u:D13", "u:D2"]]);
   d.firmware = { u: firmware([0x9a25, 0x9a2d, 0xb109, 0x982d, 0xb119, 0xcfff]) };
-  const view = Object.assign(Object.create(CircuitView.prototype), {
-    doc: d, extra: [], mcus: new Map(), nets: buildNets(d), sent: {}, raf: 1, resolving: false,
-    bench: { frame: { powered: true, pins: {} }, info: { pins: {} }, host: { send() {} } },
-  }) as Internals;
-  view.syncMcus(); view.simulate(false);
-  const uno = view.mcus.get("u").uno as AvrUno;
+  const runtime = new CircuitRuntime(); runtime.configure(d);
+  const uno = runtime.mcus.get("u")!.uno!;
   uno.run(0.01, 1e9); assert.equal(uno.cpu.data[16] & 4, 4); assert.equal(uno.cpu.data[17] & 4, 0);
-  d.wires = [{ id: "w", a: "u:D2", b: "u:D3" }]; view.nets = buildNets(d);
-  uno.cpu.writeData(0x2b, 4); view.simulate(false);
-  assert.equal(uno.cpu.data[0x29] & 12, 12); assert.equal(view.state.level("u:RESET"), 1);
-  d.wires.push({ id: "reset", a: "u:RESET", b: "u:GND_6" }); view.nets = buildNets(d); view.simulate(false);
-  assert.equal(uno.resetHeld, true); assert.equal(uno.pin("D13"), "input"); assert.equal(view.state.level("u:D2"), null);
-  d.wires.pop(); view.nets = buildNets(d); view.simulate(false); assert.equal(uno.resetHeld, false);
+  d.wires = [{ id: "w", a: "u:D2", b: "u:D3" }]; runtime.configure(d);
+  uno.cpu.writeData(0x2b, 4); runtime.resolve();
+  const level = (key: string) => new Map(runtime.packet().levels).get(buildNets(d).net(key));
+  assert.equal(uno.cpu.data[0x29] & 12, 12); assert.equal(level("u:RESET"), 1);
+  d.wires.push({ id: "reset", a: "u:RESET", b: "u:GND_6" }); runtime.configure(d);
+  assert.equal(uno.resetHeld, true); assert.equal(uno.pin("D13"), "input"); assert.equal(level("u:D2"), null);
+  d.wires.pop(); runtime.configure(d); assert.equal(uno.resetHeld, false);
 });
 
 test("B5: 3.3 V ADC samples use AVCC and internal reference", () => {
@@ -166,7 +164,7 @@ function editor() {
   Object.assign(root, { querySelector: select });
   const view = Object.assign(Object.create(CircuitView.prototype), {
     root, bench: { interact() {} }, doc: emptyCircuit(), extra: [], undo: [], overlay: new Surface(), world: new Surface(), svgEl: canvas,
-    tool: "select", placing: null, wireFrom: null, pins: [], touchReleases: new Map(), view: { x: 0, y: 0, k: 1 },
+    tool: "select", placing: null, wireFrom: null, pins: [], uploadGeneration: new Map(), touchReleases: new Map(), view: { x: 0, y: 0, k: 1 },
     render() {}, simulate() {}, rebuild() {}, persist() {}, changed() {}, fit() {}, applyView() {}, showTip() {}, highlightNet() {},
   }) as Internals;
   const old = globalThis.ResizeObserver;

@@ -62,7 +62,7 @@ test("highlighted nets refresh their colour and pin positions when state or topo
     const dot = { attrs: {} as Record<string, string>, setAttribute(k: string, v: string) { this.attrs[k] = v; }, remove() { dots.splice(dots.indexOf(this), 1); } }; return dot;
   } } });
   const cv = Object.create(CircuitView.prototype); let level = 1;
-  Object.assign(cv, { mounted: true, nets: { net: () => "same-net" }, pins: [{ key: "a", x: 1, y: 2 }],
+  Object.assign(cv, { mounted: true, root: { offsetParent: {}, querySelectorAll: () => [], querySelector: () => null }, nets: { net: () => "same-net" }, pins: [{ key: "a", x: 1, y: 2 }],
     overlay: { querySelectorAll: () => [...dots], appendChild: (dot: typeof dots[number]) => dots.push(dot) },
     state: { level: () => level }, world: { querySelectorAll: () => [] }, doc: { parts: [] }, status: () => {} });
   try {

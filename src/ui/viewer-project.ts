@@ -5,7 +5,6 @@ import { readCustomParts } from "../circuit/parts/custom.ts";
 import type { BoardPackage } from "../core/board.ts";
 import { partDef } from "../circuit/catalog.ts";
 
-/** True when the circuit has parts but does not place the FPGA board template. */
 export function isCircuitOnly(project: ProjectPackage): boolean {
   const parts = (project.circuit as { parts?: { type?: string }[] } | undefined)?.parts;
   return Array.isArray(parts) && parts.length > 0 && !parts.some(p => p?.type === "fpga-board");
@@ -53,7 +52,8 @@ export function viewerProject(project: ProjectPackage): ProjectPackage {
   })) }));
   if (project.circuit && typeof project.circuit === "object") {
     const c = project.circuit as CircuitDoc;
-    const parts = (c.parts ?? []).map(part => structuredClone(pick(part, ["id", "type", "x", "y", "rot", "props", "pressed", "pos"])));
+    const parts = (c.parts ?? []).map(part => structuredClone(pick(part, ["id", "type", "x", "y", "rot", "props", "pressed", "pos", "leadSpan"])));
+    for (const part of parts) if (part.leadSpan !== undefined && (!Number.isFinite(part.leadSpan) || part.leadSpan < 1 || part.leadSpan > 25)) throw new Error("Invalid lead span");
     const types = new Set(parts.map(part => part.type)), ids = new Set(parts.map(part => part.id));
     const customParts = readCustomParts(c.customParts?.filter(part => types.has(part.type)));
     for (const part of parts) if (part.props) {

@@ -678,3 +678,5 @@ body.sb-capturing .sb-pane { border-radius: 0; }
 .sb-recent li .sb-note { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sb-shortcuts { max-width: min(520px, calc(100vw - 32px)); }
 .sb-shortcuts td:first-child { white-space: nowrap; padding-right: 16px; }
+
+.cv-text { flex: none; max-height: 40%; overflow: auto; padding: 4px 8px; }

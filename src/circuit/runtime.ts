@@ -48,14 +48,16 @@ export class CircuitRuntime {
   update(input: CircuitInputs) { this.inputs = input; if (!input.testing) this.resolve(); }
   reset(id: string) { this.mcus.get(id)?.uno?.reset(); this.resolve(); }
   advance(ms: number, budget = 12) {
-    if (this.inputs.testing) return;
+    if (this.inputs.testing) return false;
+    let changed = false;
     if (this.evaluator?.state.dc && this.failures.update(this.doc, this.nets, this.evaluator.state.dc, ms / 1000, this.electricalInput)) {
-      this.evaluator = createEvaluator(this.doc, this.nets, this.logicState); this.resolve();
+      this.evaluator = createEvaluator(this.doc, this.nets, this.logicState); this.resolve(); changed = true;
     }
-    if (!this.inputs.running) return;
+    if (!this.inputs.running || !this.mcus.size) return changed;
     const stop = performance.now() + budget, list = [...this.mcus].filter(([id]) => !this.doc.damage?.[id] && !this.doc.damage?.[`${id}:polyfuse`]).map(([, m]) => m), first = this.turn++ % Math.max(1, list.length);
     for (let i = 0; i < list.length; i++) list[(first + i) % list.length].uno?.run(ms, Math.max(0, stop - performance.now()) / (list.length - i));
     this.resolve();
+    return true;
   }
   resolve() {
     if (!this.evaluator || this.resolving || this.inputs.testing) return;

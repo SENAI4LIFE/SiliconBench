@@ -221,7 +221,7 @@ test("Replace UI invokes replacement and damage survives undoing older wiring", 
 test("worker failures persist before the editor mounts without touching its properties DOM", () => {
   const doc = ledCircuit(), runtime = new CircuitRuntime(); runtime.configure(doc);
   const packet = { ...runtime.packet(), damage: { d: ledDamage } }; let saves = 0;
-  const view: any = Object.assign(Object.create(CircuitView.prototype), { doc, nets: buildNets(doc), disposed: false, mounted: false, selected: null,
+  const view: any = Object.assign(Object.create(CircuitView.prototype), { doc, nets: buildNets(doc), disposed: false, mounted: false, selected: null, root: { offsetParent: null },
     persist() { saves++; }, renderProps() { throw new Error("Editor is not mounted"); }, sendExternal() {} });
   view.receiveCircuit(packet); assert.equal(doc.damage?.d.kind, "open"); assert.equal(saves, 1); assert.equal(view.state.dc, packet.dc);
   view.receiveCircuit(packet); assert.equal(saves, 1);

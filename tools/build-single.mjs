@@ -26,12 +26,13 @@ const { values: a } = parseArgs({
 if (a.help) {
   console.log(`Usage: node tools/build-single.mjs [--project p.json [--editor]] [--board id | --board-file b.json] [--out file.html]
        [--title text] [--subtitle text] [--extension snippet.html] [--docs docs.json] [--tests tests.json] [--legacy-api] [--main-thread]
+--extension accepts trusted executable HTML only. It runs with full page privileges and can access project data and browser storage. Never pass untrusted snippets.
 Builds one self-contained HTML file from dist-single (run "npm run build:single" first).`);
   process.exit(0);
 }
 
 // A page with a preloaded project is a finished-project viewer (read-only, lean runtime) unless --editor asks for the full app.
-const viewerPage = !!(a.template || (a.project && !a.editor));
+const viewerPage = !!(a.template || (a.project && !a.editor && !a["legacy-api"]));
 const dist = join(root, viewerPage ? "dist-viewer" : "dist-single");
 const entry = join(dist, viewerPage ? "viewer.html" : "index.html");
 if (!existsSync(entry)) throw new Error(viewerPage ? "Build the viewer entry first: vite build --mode viewer" : "dist-single/index.html not found: run `vite build --mode single` first");
@@ -47,7 +48,7 @@ const icon = readFileSync(join(root, "public", "icon.svg"), "utf8");
 html = html.replace(/<link rel="icon" href="[^"]*" type="image\/svg\+xml">/, `<link rel="icon" href="data:image/svg+xml;base64,${Buffer.from(icon).toString("base64")}" type="image/svg+xml">`);
 if (!scripts.length) throw new Error("No application script found in dist-single/index.html");
 
-const data = { options: { legacyApi: a["legacy-api"], mainThread: a["main-thread"] || a["legacy-api"], ...(a.project && !a.editor ? { viewer: true } : {}) } };
+const data = { options: { legacyApi: a["legacy-api"], mainThread: a["main-thread"] || a["legacy-api"], ...(viewerPage && a.project ? { viewer: true } : {}) } };
 if (a.title) data.options.title = a.title;
 if (a.subtitle) data.options.subtitle = a.subtitle;
 let project = null;
@@ -67,7 +68,7 @@ else if (boardId) {
 if (a.title) html = html.replace(/<title>[^<]*<\/title>/, () => `<title>${escAttr(a.title)}</title>`);
 
 const boot = `<script id="siliconbench-boot">(function(){var el=document.getElementById("siliconbench-app");if(typeof DecompressionStream==="undefined"){document.body.insertAdjacentHTML("beforeend","<p style=\\"font:16px sans-serif;margin:2em\\">This page needs a newer browser: Chrome or Edge 80, Firefox 113 or Safari 16.4.</p>");return}var bin=Uint8Array.from(atob(el.textContent),function(c){return c.charCodeAt(0)});new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream("gzip"))).text().then(function(code){var s=document.createElement("script");s.textContent=code;document.body.appendChild(s)})})();</script>`;
-const extension = a.extension ? `<template id="siliconbench-extension">\n${readFileSync(a.extension, "utf8")}\n</template>\n` : "";
+const extension = a.extension ? `<script type="application/octet-stream" id="siliconbench-extension">${Buffer.from(readFileSync(a.extension, "utf8"), "utf8").toString("base64")}</script>\n` : "";
 // Full single-file pages carry the separate viewer runtime for smaller offline exports.
 const viewerFile = join(root, "dist-viewer", "template.html");
 const viewer = !viewerPage && existsSync(viewerFile) ? `<script type="application/gzip+base64" id="siliconbench-viewer-template">${pack(readFileSync(viewerFile, "utf8"))}</script>\n` : "";

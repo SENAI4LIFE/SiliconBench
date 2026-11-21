@@ -1,3 +1,5 @@
+import { assertFileSize } from "../core/budgets.ts";
+import { pdfBlob, resourceBlob } from "./resources.ts";
 import { diagnostic } from "./diagnostics.ts";
 import { bindMomentary } from "./interaction.ts";
 import { fingerprint, readCache } from "./identity.ts";
@@ -30,6 +32,8 @@ export class Notebook {
   private readonly original: DocPage[];
   private live: (() => void)[] = [];
   private urls: string[] = [];
+  private resources = new AbortController();
+  private disposed = false;
   private saveFailed = false;
   private runner: TestRunner | null = null;
 
@@ -77,10 +81,25 @@ export class Notebook {
     if (this.saveFailed) this.error(t("Changes are shown but could not be saved. Export documentation before closing."));
   }
 
-  private render() {
-    this.live = [];
-    this.urls.forEach((u) => URL.revokeObjectURL(u));
+  private releaseResources() {
+    this.resources.abort();
+    this.resources = new AbortController();
+    this.urls.forEach(url => URL.revokeObjectURL(url));
     this.urls = [];
+  }
+
+  dispose() {
+    this.disposed = true;
+    this.runner?.cancel();
+    this.live = [];
+    this.releaseResources();
+    this.resources.abort();
+  }
+
+  private render() {
+    if (this.disposed) return;
+    this.live = [];
+    this.releaseResources();
     const page = this.pages[this.current];
     this.root.innerHTML = `<div class="sb-nb-bar">
         <div class="sb-seg" role="tablist">${this.pages.map((p, i) => `<button class="sb-btn" role="tab" data-page="${i}" aria-pressed="${i === this.current}">${esc(p.title)}</button>`).join("")}</div>
@@ -106,13 +125,14 @@ export class Notebook {
     $<HTMLInputElement>(this.root, "[data-act=import]").onchange = async (e) => {
       const f = (e.target as HTMLInputElement).files?.[0];
       if (!f) return;
-      try { this.pages = validateDocs(JSON.parse(await f.text())); this.current = 0; this.save(); this.render(); } catch (err) { this.error(err); }
+      try { assertFileSize(f); const text = await f.text(); if (this.disposed) return; this.pages = validateDocs(JSON.parse(text)); this.current = 0; this.save(); this.render(); } catch (err) { this.error(err); }
     };
     $<HTMLInputElement>(this.root, "[data-act=pdf]").onchange = async (e) => {
       const f = (e.target as HTMLInputElement).files?.[0];
       if (!f) return;
       if (f.size > 20 * 1024 * 1024) { this.error(t("PDF files larger than 20 MB are not embedded; link them with an https URL instead.")); return; }
       const src = await new Promise<string>((ok, fail) => { const r = new FileReader(); r.onload = () => ok(String(r.result).replace(/^data:[^;]*;/, "data:application/pdf;")); r.onerror = fail; r.readAsDataURL(f); });
+      if (this.disposed) return;
       const title = f.name.replace(/\.pdf$/i, "");
       this.pages.push({ id: `pdf-${Date.now().toString(36)}`, title, blocks: [{ type: "pdf", src, title }] });
       this.current = this.pages.length - 1;
@@ -145,6 +165,7 @@ export class Notebook {
         page.blocks = checked.blocks;
         err.hidden = !this.saveFailed;
         this.live = [];
+        this.releaseResources();
         preview.innerHTML = "";
         page.blocks.forEach((b) => preview.appendChild(this.block(b)));
         this.save();
@@ -180,17 +201,19 @@ export class Notebook {
       case "note": el.classList.add(`sb-tone-${b.tone ?? "info"}`); el.innerHTML = `${icon(b.tone === "warning" ? "warning" : "info")}<div>${renderMarkdown(b.text)}</div>`; break;
       case "image": el.innerHTML = `<figure><img src="${esc(b.src)}" alt="${esc(b.alt)}" loading="lazy">${b.caption ? `<figcaption>${esc(b.caption)}</figcaption>` : ""}</figure>`; break;
       case "pdf": {
-        el.innerHTML = `<div class="sb-nb-pdf-head"><h4>${esc(b.title)}</h4><a class="sb-btn sb-ghost" target="_blank" rel="noopener noreferrer">${icon("external")}<span>${t("Open in a new tab")}</span></a></div><iframe class="sb-nb-pdf-frame" title="${esc(b.title)}" style="height:${Math.min(2000, Math.max(240, b.height ?? 720))}px"></iframe>`;
-        let url = b.src;
-        if (b.src.startsWith("data:application/pdf;base64,")) {
-          try {
-            const bin = Uint8Array.from(atob(b.src.slice(b.src.indexOf(",") + 1)), (c) => c.charCodeAt(0));
-            url = URL.createObjectURL(new Blob([bin], { type: "application/pdf" }));
-            this.urls.push(url);
-          } catch { el.innerHTML = `<p class="sb-note">${t("This PDF could not be read.")}</p>`; break; }
-        }
-        $<HTMLIFrameElement>(el, "iframe").src = url;
-        $<HTMLAnchorElement>(el, "a").href = url;
+        el.innerHTML = `<div class="sb-nb-pdf-head"><h4>${esc(b.title)}</h4><a class="sb-btn sb-ghost" target="_blank" rel="noopener noreferrer">${icon("external")}<span>${t("Open in a new tab")}</span></a></div><iframe sandbox="" class="sb-nb-pdf-frame" title="${esc(b.title)}" style="height:${Math.min(2000, Math.max(240, b.height ?? 720))}px" hidden></iframe><p class="sb-note" data-pdf-status></p>`;
+        const signal = this.resources.signal;
+        const anchor = $<HTMLAnchorElement>(el, "a");
+        if (!b.src.startsWith("data:")) anchor.href = b.src;
+        void resourceBlob(b.src, signal).then(pdfBlob).then(blob => {
+          if (this.disposed || signal.aborted) return;
+          const url = URL.createObjectURL(blob);
+          this.urls.push(url);
+          const frame = $<HTMLIFrameElement>(el, "iframe");
+          frame.src = url;
+          frame.hidden = false;
+          anchor.href = url;
+        }).catch(() => { if (!signal.aborted && !this.disposed) $(el, "[data-pdf-status]").textContent = t("This PDF could not be read."); });
         break;
       }
       case "signals": {

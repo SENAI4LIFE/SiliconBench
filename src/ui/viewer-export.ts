@@ -1,3 +1,5 @@
+import { assertDataBudget, boundedBytes, compressionFeature, PACKAGE_BYTES } from "../core/budgets.ts";
+import { validateDocs } from "../core/docs.ts";
 import { resourceDataUrl } from "./resources.ts";
 import type { BoardPackage } from "../core/board.ts";
 import type { ProjectPackage } from "../core/project.ts";
@@ -10,7 +12,7 @@ export interface ViewerOptions { title?: string; subtitle?: string; views?: View
 const DATA = /(<script type="application\/gzip\+base64" id="siliconbench-data">)[\s\S]*?(<\/script>)/;
 
 async function gzipBase64(text: string): Promise<string> {
-  const stream = new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"));
+  const stream = new Blob([text]).stream().pipeThrough(compressionFeature("CompressionStream", "gzip"));
   const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
   let bin = "";
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
@@ -51,7 +53,7 @@ export async function viewerTemplate(base: string, doc: Document = document): Pr
   let text: string;
   if (local.packed) {
     const bytes = Uint8Array.from(atob(local.packed.trim()), c => c.charCodeAt(0));
-    text = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+    text = new TextDecoder().decode(await boundedBytes(new Blob([bytes]).stream().pipeThrough(compressionFeature("DecompressionStream", "gzip")), PACKAGE_BYTES));
   } else {
     const r = await fetch(`${base}viewer.html`);
     if (!r.ok) throw new Error("The HTML viewer template is not available in this build");
@@ -64,17 +66,21 @@ export async function viewerTemplate(base: string, doc: Document = document): Pr
 
 const escText = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 
-/** Builds a self-contained HTML page that opens the project on its board. */
 export async function buildViewer(template: string, board: BoardPackage, project: ProjectPackage, opt: ViewerOptions = {}): Promise<string> {
   if (!DATA.test(template)) throw new Error("The HTML viewer template has no data slot");
   const embedded = viewerProject(project);
   const resources = new Map<string, Promise<string>>();
+  let resourceCharacters = 0;
   for (const page of embedded.docs ?? []) for (const block of page.blocks) if (block.type === "image" || block.type === "pdf") {
     const key = block.type + ":" + block.src;
     if (!resources.has(key)) resources.set(key, resourceDataUrl(block.src, block.type));
     block.src = await resources.get(key)!;
+    resourceCharacters += block.src.length;
+    if (resourceCharacters > 48 * 1024 * 1024) throw new Error("Documentation exceeds the collection limit");
   }
+  if (embedded.docs) validateDocs(embedded.docs);
   const data = { options: { viewer: true, ...(opt.title ? { title: opt.title } : {}), ...(opt.subtitle ? { subtitle: opt.subtitle } : {}), ...(opt.views ? { views: opt.views } : {}), ...(opt.layout ? { layout: opt.layout } : {}) }, board: viewerBoard(board), project: embedded };
+  assertDataBudget(data);
   const packed = await gzipBase64(JSON.stringify(data));
   let html = template.replace(DATA, (_, a: string, b: string) => `${a}${packed}${b}`);
   if (opt.title) html = html.replace(/<title>[^<]*<\/title>/, () => `<title>${escText(opt.title!)}</title>`);

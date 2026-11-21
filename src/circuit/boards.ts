@@ -9,13 +9,9 @@ const s3Pcb = PCB_METADATA["esp32-s3-devkitc-1"];
 /** An on-board component drawn on a board, in the board's grid units (0.1 in). */
 export interface BoardComponent {
   kind: "ic" | "module" | "crystal" | "oscillator" | "button" | "led" | "usb" | "jack" | "regulator" | "jumper" | "connector" | "inductor" | "passive";
-  /** Top-left corner and size. */
   x: number; y: number; w: number; h: number;
-  /** Silkscreen designator or short name, for example U1 or RESET. */
   ref: string;
-  /** Part number or value, for example ATmega328P or 16 MHz. */
   name: string;
-  /** What it does on this board. */
   detail: string;
   /** For a LED: the pin label that lights it, for example D13. */
   pin?: string;
@@ -37,7 +33,6 @@ export interface BoardComponent {
   dc?: { rail: string; maxAmps?: number; supplyRange?: [number, number]; source: string };
 }
 
-/** Silkscreen text or mark printed on a board. */
 export interface BoardSilk { x: number; y: number; text: string; size: number; rotate?: 0 | 90 | 270; anchor?: "start" | "middle" | "end" }
 
 export interface BoardStyle {
@@ -46,9 +41,7 @@ export interface BoardStyle {
   outline?: [number, number][];
   /** Mounting holes: x, y, radius in grid units. */
   holes?: [number, number, number][];
-  /** Silkscreen texts such as the maker logo, board name and revision as printed on the real board. */
   silk?: BoardSilk[];
-  /** Solder mask colour finish: "glossy" or "matte". */
   finish?: "glossy" | "matte";
   color: string; chip?: [number, number, number, number, string]; usb?: [number, number, number, number]; led?: [number, number]; headers: [number, number, number, number][]; components?: BoardComponent[] }
 
@@ -288,7 +281,6 @@ export const arduinoNano: PartDef & { style: BoardStyle } = {
   note: "Pin numbers follow the Arduino documentation. The D13 LED is on the board. PCB geometry and header locations follow the official CAD layout."
 };
 
-// Arduino Mega 2560 Rev3.
 const MEGA_TOP = ["SCL", "SDA", "AREF", "GND", "D13", "D12", "D11", "D10", "D9", "D8"];
 const MEGA_TOP2 = ["D7", "D6", "D5", "D4", "D3", "D2", "D1", "D0"];
 const MEGA_COMM = ["D14", "D15", "D16", "D17", "D18", "D19", "D20", "D21"];
@@ -718,7 +710,6 @@ export const BOARD_ASSEMBLIES: Record<string, { source: string; layout: string; 
   },
 };
 
-/** Functions and values from the sourced assembly, keyed by designator, for boards drawn from official CAD. */
 export function assemblyInfo(type: string): Record<string, ComponentInfo> {
   // Electrical metadata (value, rails, controls, ratings) comes from the sourced assembly; geometry comes from the CAD file.
   return Object.fromEntries(BOARD_ASSEMBLIES[type].parts.filter(c => c.populated !== false).map(c => {

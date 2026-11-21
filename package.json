@@ -12,7 +12,7 @@
     "build:single": "vite build --configLoader native --mode single && vite build --configLoader native --mode viewer && node tools/build-single.mjs --template --out dist-viewer/template.html && node tools/build-single.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/*.test.ts",
+    "test": "node --test --test-isolation=none tests/*.test.ts",
     "test:project": "node tools/siliconbench-test.mjs",
     "mcp": "node tools/mcp/server.ts",
     "desktop:dev": "tauri dev",

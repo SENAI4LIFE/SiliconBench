@@ -8,7 +8,6 @@ type Token =
   | { k: "num"; v?: undefined; w: number; base: string; d: string; s?: boolean; implicitSigned?: boolean }
   | { k: "end"; v?: undefined };
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Node = { t: string; [key: string]: any };
 
 export type Direction = "input" | "output" | "inout" | null;

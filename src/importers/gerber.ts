@@ -1,3 +1,4 @@
+import { compressionFeature } from "../core/budgets.ts";
 import { paintPolygons } from "../core/pcb-polygons.ts";
 import { expandMacro, convexHull } from "./gerber-macro.ts";
 import { stitchPcbOutline, assertPcb, checkPcbText, emptyPcb, indexPcbNets, pcbLayer, PCB_LIMITS, type PcbDocument, type PcbPoint, type PcbPath } from "../core/pcb.ts";
@@ -496,7 +497,7 @@ export function parseExcellon(text:string,name="board.drl",doc=emptyPcb(name)):P
   return assertPcb(doc);
 }
 async function boundedInflate(data:Uint8Array,expected:number):Promise<ArrayBuffer>{
-  const stream=new Blob([data as BlobPart]).stream().pipeThrough(new DecompressionStream("deflate-raw")),reader=stream.getReader(),chunks:Uint8Array[]=[];
+  const stream=new Blob([data as BlobPart]).stream().pipeThrough(compressionFeature("DecompressionStream", "deflate-raw")),reader=stream.getReader(),chunks:Uint8Array[]=[];
   let size=0;
   try{
     for(;;){

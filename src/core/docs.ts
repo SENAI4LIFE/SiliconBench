@@ -1,3 +1,4 @@
+import { assertDataBudget } from "./budgets.ts";
 export type DocBlock =
   | { type: "markdown"; text: string }
   | { type: "note"; tone?: "info" | "warning" | "success"; text: string }
@@ -25,6 +26,8 @@ export const MAX_RUN = 50_000_000;
 
 export function validateDocs(raw: unknown): DocPage[] {
   if (!Array.isArray(raw)) throw new Error("Documentation must be an array of pages");
+  assertDataBudget(raw, { bytes: 48 * 1024 * 1024, nodes: 100_000, depth: 16, text: 48 * 1024 * 1024 });
+  if (raw.length > 128 || raw.reduce((n, p) => n + (Array.isArray(p?.blocks) ? p.blocks.length : 0), 0) > 2048) throw new Error("Documentation exceeds the collection limit");
   const ids = new Set<string>();
   return raw.map((p, i) => {
     if (!p || typeof p !== "object") throw new Error(`Page ${i + 1} is not an object`);
@@ -33,6 +36,7 @@ export function validateDocs(raw: unknown): DocPage[] {
     if (ids.has(page.id)) throw new Error(`Duplicate page id ${page.id}`);
     ids.add(page.id);
     if (typeof page.title !== "string" || !page.title.trim()) throw new Error(`Page ${page.id}: title is required`);
+    if (page.title.length > 4096 || page.id.length > 128) throw new Error("Documentation exceeds the text limit");
     if (!Array.isArray(page.blocks)) throw new Error(`Page ${page.id}: blocks must be an array`);
     page.blocks.forEach((b, k) => {
       const where = `Page ${page.id}, block ${k + 1}`;

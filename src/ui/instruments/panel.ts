@@ -1,3 +1,4 @@
+import { partDef } from "../../circuit/catalog.ts";
 import type { CircuitDoc } from "../../circuit/model.ts";
 import { pinKey } from "../../circuit/model.ts";
 import type { Nets } from "../../circuit/nets.ts";
@@ -69,7 +70,8 @@ export class InstrumentPanel {
     put("current", probe?.current == null ? t("not modelled") : `${(probe.current * 1000).toPrecision(5)} mA`);
     put("power", probe?.power == null ? t("not modelled") : `${probe.power.toPrecision(5)} W`);
     put("drivers", probe ? [...probe.drivers.map(d => `${d.key} (${t(d.kind)})`), ...(!probe.driversKnown ? [t("not modelled")] : [])].join(", ") || t("No modelled drivers") : t("not modelled"));
-    const boards = s.doc.parts.filter(p => p.type.startsWith("arduino-"));
+    const boards = s.doc.parts.filter(p => partDef(p.type)?.role === "avr");
+    this.board.title = t("Only boards with an executable AVR runtime provide serial data; other boards are placement only.");
     const boardSignature = JSON.stringify(boards.map(p => [p.id, p.type]));
     if (boardSignature !== this.boardSignature) {
       this.boardSignature = boardSignature; const previous = this.board.value;

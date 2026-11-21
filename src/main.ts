@@ -1,26 +1,20 @@
-import { PcbView } from "./ui/pcb-view/view.ts";
-import { importedPcbPackages, importedCircuitPart, loadImportedPcbs, pcbToBoard, saveImportedPcb } from "./ui/pcb-view/packages.ts";
-import { PCB_SCOPE } from "./ui/pcb-view/translations.ts";
-import { PCB_LIMITS, type PcbDocument } from "./core/pcb.ts";
+import { runExtension } from "./ui/extension.ts";
+import { assertDataBudget, assertFileSize, PACKAGE_BYTES } from "./core/budgets.ts";
+import { Generations } from "./ui/lifecycle.ts";
+import { importedCircuitPart, loadImportedPcbs } from "./ui/pcb-view/packages.ts";
 import { CATALOG } from "./circuit/catalog.ts";
 import { diagnostic } from "./ui/diagnostics.ts";
-import { validateGltfAllocations } from "./importers/gltf-limits.ts";
 import "./ui/viewer-export.ts";
 import "./ui/styles.css";
 import { validateBoard, type BoardIndexEntry, type BoardPackage } from "./core/board.ts";
 import { fetchBoard, fetchBoardIndex, readEmbedded, type Embedded } from "./core/loader.ts";
 import { normalizeProject, PROJECT_FORMAT, PROJECT_FORMAT_VERSION, type ProjectPackage } from "./core/project.ts";
-import { geometryToBoard } from "./importers/kicad-pcb.ts";
-import { importerFor, importers, type ImportResult } from "./importers/index.ts";
-import { $, download, esc, h, storage } from "./ui/dom.ts";
-import { addTranslations, getLang, setLang, t, type Lang } from "./ui/i18n.ts";
+import { $, esc, h, storage } from "./ui/dom.ts";
+import { getLang, setLang, t } from "./ui/i18n.ts";
 import { icon } from "./ui/icons.ts";
 import { installLegacyApi } from "./ui/legacy.ts";
-import { buildLibrary } from "./ui/library.ts";
 import { routeExternalLinks } from "./ui/external.ts";
-import { loadThree } from "./ui/view3d.ts";
-import { Workbench } from "./ui/workbench.ts";
-import { editHdl } from "./ui/hdl-editor.ts";
+import type { Workbench } from "./ui/workbench.ts";
 
 const BOARDS = `${import.meta.env.BASE_URL}boards`;
 const ICON_URL = `${import.meta.env.BASE_URL}icon.svg`;
@@ -28,7 +22,7 @@ const ICON_URL = `${import.meta.env.BASE_URL}icon.svg`;
 type Theme = "system" | "light" | "dark";
 const applyTheme = (th: Theme) => { if (th === "system") document.documentElement.removeAttribute("data-theme"); else document.documentElement.setAttribute("data-theme", th); storage.set("theme", th); };
 
-function shell(embedded: Embedded | null): HTMLElement {
+function shell(embedded: Embedded | null, addBoard: (board: BoardPackage) => void): HTMLElement {
   const title = embedded?.options?.title ?? "SiliconBench";
   document.title = title;
   const app = h("div", { class: "sb-app" });
@@ -70,10 +64,12 @@ function shell(embedded: Embedded | null): HTMLElement {
   const logo = $<HTMLImageElement>(app, "[data-logo]");
   const favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"][type="image/svg+xml"]')?.href ?? "";
   logo.src = favicon.startsWith("data:") ? favicon : ICON_URL;
-  let libraryMounted = false;
+  let libraryMounted = false, importMounted = false;
+  const mountImport = () => import("./ui/import-page.ts").then(({ buildImport }) => buildImport($(app, "[data-import]"), addBoard));
   document.addEventListener("siliconbench:pcbs-changed",()=>{libraryMounted=false;});
   const show = (tab: string) => {
-    if (tab === "library" && !libraryMounted) { buildLibrary($(app, "[data-library]"), import.meta.env.BASE_URL); libraryMounted = true; }
+    if (tab === "library" && !libraryMounted) { libraryMounted = true; void import("./ui/library.ts").then(({ buildLibrary }) => buildLibrary($(app, "[data-library]"), import.meta.env.BASE_URL)); }
+    if (tab === "import" && !importMounted) { importMounted = true; void mountImport(); }
     app.querySelectorAll<HTMLElement>("[data-tab]").forEach((b) => { const on = b.dataset.tab === tab; b.setAttribute("aria-selected", String(on)); b.classList.toggle("ativo", on); });
     app.querySelectorAll<HTMLElement>("[data-page]").forEach((p) => { const on = p.dataset.page === tab; p.classList.toggle("sb-visible", on); p.classList.toggle("visivel", on); });
     scrollTo(0, 0);
@@ -98,14 +94,14 @@ function shell(embedded: Embedded | null): HTMLElement {
   return app;
 }
 
-const readText = (f: File) => f.text();
+const readText = (f: File) => { assertFileSize(f); return f.text(); };
 
 async function start() {
   routeExternalLinks();
   let embedded: Embedded | null = null;
   try { embedded = await readEmbedded(); } catch (e) { document.body.textContent = diagnostic(e); return; }
   if (embedded?.options?.viewer === true) { await (await import("./ui/viewer-boot.ts")).bootViewer(embedded); return; }
-  const app = shell(embedded);
+  const app = shell(embedded, b => { boards.set(b.def.id, b); if (!CATALOG.some(d => d.type === b.def.id)) CATALOG.push(importedCircuitPart(b)); document.dispatchEvent(new CustomEvent("siliconbench:pcbs-changed")); const sel = welcome.querySelector<HTMLSelectElement>("[data-board]"); if (sel && ![...sel.options].some(o => o.value === b.def.id)) sel.insertAdjacentHTML("afterbegin", `<option value="${esc(b.def.id)}">${esc(b.def.name)}</option>`); });
   const welcome = $(app, "[data-welcome]"), mount = $(app, "[data-app]");
   const boot = h("div", { class: "sb-loading sb-boot" }, `<div><div class="sb-spinner"></div>${t("Starting simulation")}</div>`);
   boot.hidden = !embedded?.project;
@@ -127,7 +123,9 @@ async function start() {
     return b;
   };
   const error = (m: string) => { m = diagnostic(m); const el = welcome.querySelector<HTMLElement>("[data-error]"); if (el) { el.hidden = false; el.textContent = m; } else alert(m); };
-  const open = async (project: ProjectPackage, editing = false): Promise<boolean> => {
+  const opens = new Generations();
+  const open = async (project: ProjectPackage, editing = false, generation = opens.next()): Promise<boolean> => {
+    if (!opens.current(generation)) return false;
     welcome.querySelector<HTMLElement>("[data-error]")?.setAttribute("hidden", "");
     const status = welcome.querySelector<HTMLElement>("[data-loading]");
     if (status) status.hidden = false;
@@ -135,11 +133,15 @@ async function start() {
     const candidateRoot = h("div", { hidden: true });
     try {
       const board = await boardFor(project.board);
+      if (!opens.current(generation)) return false;
+      const { Workbench } = await import("./ui/workbench.ts");
+      if (!opens.current(generation)) return false;
       mount.appendChild(candidateRoot);
       // Only the embedded project of an exported viewer carries a fixed arrangement and view set.
       const fixed = embedded?.project && !editing ? { views: embedded.options?.views, layout: embedded.options?.layout } : {};
       candidate = new Workbench(candidateRoot, board, project, { mainThread: !!embedded?.options?.mainThread || !!embedded?.options?.legacyApi, onError: editing ? undefined : error, onEditHdl: () => showEditor(bench!.projectFile()), ...fixed });
       await candidate.ready;
+      if (!opens.current(generation)) { candidate.dispose(); candidateRoot.remove(); return false; }
       const previousRoot = bench?.root;
       bench?.dispose();
       previousRoot?.remove();
@@ -158,26 +160,28 @@ async function start() {
     } catch (e) {
       candidate?.dispose();
       candidateRoot.remove();
+      if (!opens.current(generation)) return false;
       if (editing) throw e;
       boot.hidden = true;
       welcome.hidden = false;
       error(`${t("Could not load the project:")}\n${diagnostic(e)}`);
       return false;
-    } finally { if (status) status.hidden = true; }
+    } finally { if (opens.current(generation) && status) status.hidden = true; }
   };
 
-  // The brand returns to the start page: the welcome screen, or the top of an embedded project.
   $(app, "[data-home]").onclick = (e) => {
     e.preventDefault();
     document.dispatchEvent(new CustomEvent("siliconbench:home"));
     if (bench && !embedded?.project) {
       if (!confirm(t("Return to the start page? The open project closes; save it first to keep unsaved changes."))) return;
+      opens.next();
       rememberProject(bench.projectFile());
       const root = bench.root; bench.dispose(); root.remove(); bench = null;
       delete (window as unknown as { siliconbench?: Workbench }).siliconbench;
       welcome.hidden = false; mount.hidden = true; renderRecent();
       $(app, "[data-subtitle]").textContent = embedded?.options?.subtitle ?? t("Simulator");
     }
+    opens.next();
     $<HTMLElement>(app, '[data-tab="board"]').click();
   };
   welcome.innerHTML = `<div class="sb-welcome">
@@ -195,9 +199,9 @@ async function start() {
       <div class="sb-error" data-error hidden></div></div>
     <div class="sb-panel"><h3>${icon("chip")}${t("Create a package")}</h3><p class="sb-note">${t("Synthesise the VHDL sources with GHDL and package the netlist, pins and clock:")}</p>
       <pre class="sb-cmd">python tools/package_project.py project.qsf -g CLK_HZ=1000 --clock-hz 1000</pre>
-      <ol class="sb-steps"><li><kbd>Space</kbd> ${t("Run or pause")} · <kbd>Ctrl</kbd>+<kbd>S</kbd> ${t("Save project")} · <kbd>?</kbd> ${t("Keyboard shortcuts")}</li><li>${t("Magnifier")} · ${t("Components")} · ${t("Wiring")} · ${t("Logic analyser")}</li></ol></div>
+      <ol class="sb-steps"><li><kbd>Space</kbd> <span>${t("Run or pause")}</span> · <kbd>Ctrl</kbd>+<kbd>S</kbd> <span>${t("Save project")}</span> · <kbd>?</kbd> <span>${t("Keyboard shortcuts")}</span></li><li><span>${t("Magnifier")}</span> · <span>${t("Components")}</span> · <span>${t("Wiring")}</span> · <span>${t("Logic analyser")}</span></li></ol></div>
   </div>`;
-  const showEditor = (project?: ProjectPackage) => editHdl({
+  const showEditor = async (project?: ProjectPackage) => (await import("./ui/hdl-editor.ts")).editHdl({
     boards: [...new Map([...index.map(b => [b.id, { id: b.id, name: b.name }] as const), ...[...boards.values()].map(b => [b.def.id, { id: b.def.id, name: b.def.name }] as const)]).values()],
     project,
     board: $<HTMLSelectElement>(welcome, "[data-board]").value,
@@ -207,23 +211,36 @@ async function start() {
   });
   $(welcome, "[data-write-verilog]").onclick = () => showEditor();
   const files = async (list: File[]) => {
+    const generation = opens.next();
     try {
+      if (list.length > 128 || list.reduce((n, file) => n + file.size, 0) > PACKAGE_BYTES) throw new Error("Input exceeds the size limit");
+      list.forEach(file => assertFileSize(file));
       const pkg = list.find((f) => /\.(json|sbproj)$/i.test(f.name));
       if (pkg) {
         const raw = JSON.parse(await readText(pkg));
+        if (!opens.current(generation)) return;
+        assertDataBudget(raw);
         if (raw && raw.def && raw.front) { const errors = validateBoard(raw.def); if (errors.length) throw new Error(errors.join("\n")); boards.set(raw.def.id, raw as BoardPackage); const sel = $<HTMLSelectElement>(welcome, "[data-board]"); sel.insertAdjacentHTML("afterbegin", `<option value="${esc(raw.def.id)}">${esc(raw.def.name)}</option>`); sel.value = raw.def.id; return; }
-        await open(normalizeProject(raw));
+        await open(normalizeProject(raw), false, generation);
         return;
       }
       const v = list.find((f) => /\.v$/i.test(f.name)), c = list.find((f) => /\.(qsf|xdc|pcf)$/i.test(f.name));
       if (!v || !c) { error(t("Choose the netlist and its constraints file together.")); return; }
-      await open({ format: PROJECT_FORMAT, formatVersion: PROJECT_FORMAT_VERSION, name: v.name.replace(/\.v$/i, ""), board: $<HTMLSelectElement>(welcome, "[data-board]").value, clockHz: Number($<HTMLInputElement>(welcome, "[data-hz]").value) || 1000, top: $<HTMLInputElement>(welcome, "[data-top-entity]").value.trim() || undefined, netlist: await readText(v), constraints: { name: c.name, text: await readText(c) } });
-    } catch (e) { error(`${t("Could not load the project:")}\n${diagnostic(e)}`); }
+      await open({ format: PROJECT_FORMAT, formatVersion: PROJECT_FORMAT_VERSION, name: v.name.replace(/\.v$/i, ""), board: $<HTMLSelectElement>(welcome, "[data-board]").value, clockHz: Number($<HTMLInputElement>(welcome, "[data-hz]").value) || 1000, top: $<HTMLInputElement>(welcome, "[data-top-entity]").value.trim() || undefined, netlist: await readText(v), constraints: { name: c.name, text: await readText(c) } }, false, generation);
+    } catch (e) { if (opens.current(generation)) error(`${t("Could not load the project:")}\n${diagnostic(e)}`); }
   };
   const example = welcome.querySelector<HTMLElement>("[data-example]");
   if (example) example.onclick = async () => {
-    try { const r = await fetch(`${import.meta.env.BASE_URL}examples/counter/counter.json`); if (!r.ok) throw new Error(String(r.status)); await open(normalizeProject(await r.json())); }
-    catch (e) { error(`${t("Could not load the project:")}
+    const generation = opens.next();
+    try {
+      const r = await fetch(`${import.meta.env.BASE_URL}examples/counter/counter.json`);
+      if (!opens.current(generation)) return;
+      if (!r.ok) throw new Error(String(r.status));
+      const data = await r.json();
+      if (!opens.current(generation)) return;
+      await open(normalizeProject(data), false, generation);
+    }
+    catch (e) { if (opens.current(generation)) error(`${t("Could not load the project:")}
 ${diagnostic(e)}`); }
   };
   const drop = $(welcome, "[data-drop]");
@@ -242,7 +259,6 @@ ${diagnostic(e)}`); }
     box.querySelectorAll<HTMLElement>("[data-recent-remove]").forEach((b) => { b.onclick = () => { forgetProject(Number(b.dataset.recentRemove)); renderRecent(); }; });
   };
   renderRecent();
-  // Keep the open project's latest state in the recent list when the page is hidden or closed.
   const autosave = () => { if (bench && !embedded?.project) rememberProject(bench.projectFile()); };
   addEventListener("pagehide", autosave);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") autosave(); });
@@ -266,100 +282,11 @@ ${diagnostic(e)}`); }
   });
   app.querySelectorAll<HTMLElement>("[data-export]").forEach((b) => { b.onclick = () => bench && void bench.exportAs(b.dataset.export as "png"); });
   $(app, "[data-top=capture]").onclick = () => bench && void bench.capture(true);
-  buildImport($(app, "[data-import]"), (b) => { boards.set(b.def.id, b); if(!CATALOG.some(d=>d.type===b.def.id)) CATALOG.push(importedCircuitPart(b)); document.dispatchEvent(new CustomEvent("siliconbench:pcbs-changed")); const sel = welcome.querySelector<HTMLSelectElement>("[data-board]"); if (sel && ![...sel.options].some((o) => o.value === b.def.id)) sel.insertAdjacentHTML("afterbegin", `<option value="${esc(b.def.id)}">${esc(b.def.name)}</option>`); });
+
   buildHelp($(app, "[data-help]"));
   if (embedded?.project) await open(normalizeProject(embedded.project));
 }
 
-function runExtension() {
-  (window as unknown as Record<string, unknown>).SiliconBenchI18n = { lang: getLang(), t, add: (lang: Lang, entries: Record<string, string>) => addTranslations(lang, entries) };
-  const tpl = document.getElementById("siliconbench-extension") as HTMLTemplateElement | null;
-  if (!tpl || tpl.dataset.done) return;
-  tpl.dataset.done = "1";
-  const frag = tpl.content.cloneNode(true) as DocumentFragment;
-  const scripts = [...frag.querySelectorAll("script")];
-  scripts.forEach((s) => s.remove());
-  document.body.appendChild(frag);
-  for (const s of scripts) {
-    const n = document.createElement("script");
-    for (const at of [...s.attributes]) n.setAttribute(at.name, at.value);
-    n.async = false;
-    n.textContent = s.textContent;
-    document.body.appendChild(n);
-  }
-}
-
-function buildImport(el: HTMLElement, addBoard: (b: BoardPackage) => void) {
-  el.innerHTML = `<div class="sb-doc"><h2>${t("Import")}</h2>
-    <label class="sb-drop" tabindex="0">${icon("import")}<b>${t("Choose a file to import")}</b><span>${importers.filter((i) => i.status === "ready").flatMap((i) => i.extensions).join(" · ")}</span><input type="file" multiple class="sb-visually-hidden" data-import-file></label>
-    <p class="sb-note">${t("Select PCB layers and drills together, or a fabrication ZIP.")} ${t(PCB_SCOPE)}</p><p class="sb-note">${t("PCB input limits")}: ${t("32 MiB per file, 64 MiB total, 128 files, 250,000 primitives, 2,000,000 points.")}</p>
-    <div data-import-result></div>
-    <h3>${t("Importers")}</h3><table class="sb-table sb-importers"><thead><tr><th>${t("Format")}</th><th>${t("Type")}</th><th>${t("Status")}</th></tr></thead><tbody>${importers.map((i) => `<tr><td>${esc(t(i.label))}<br><span class="sb-note">${esc(t(i.notes ?? ""))}</span></td><td><code>${esc(i.extensions.join(" "))}</code></td><td><span class="sb-tag${i.status === "ready" ? " sb-used" : ""}">${t(i.status)}</span></td></tr>`).join("")}</tbody></table></div>`;
-  const out = $(el, "[data-import-result]");
-  let preview: PcbView | undefined;
-  const showPcb = (doc:PcbDocument,existing?:BoardPackage) => {
-    preview?.dispose();
-    out.innerHTML=`<div class="sb-links"><button class="sb-btn sb-primary" data-save-pcb>${t("Save as board package")}</button><button class="sb-btn" data-download-pcb>${t("Download board package")}</button><output data-save-status aria-live="polite"></output></div><div class="pcb-import-preview"></div>`;
-    preview=new PcbView($(out,".pcb-import-preview"),doc);
-    let board=existing;
-    $(out,"[data-download-pcb]").onclick=()=>{board??=pcbToBoard(doc);download(`${board.def.id}.board.json`,JSON.stringify(board),"application/json");};
-    $(out,"[data-save-pcb]").onclick=async()=>{board??=pcbToBoard(doc);try{await saveImportedPcb(board);addBoard(board);$(out,"[data-save-status]").textContent=t("Board package saved");}catch{$(out,"[data-save-status]").textContent=t("Storage is unavailable or full.");}};
-  };
-  document.addEventListener("siliconbench:open-pcb",event=>{const board=importedPcbPackages.get((event as CustomEvent<string>).detail);if(board?.pcbDocument)showPcb(board.pcbDocument,board);});
-  $<HTMLInputElement>(el, "[data-import-file]").onchange = async (e) => {
-    const files = [...((e.target as HTMLInputElement).files ?? [])];
-    const f = files[0];
-    if (!f) return;
-    const imp = importerFor(f.name);
-    try {
-      if (!imp) throw new Error(`No importer for ${f.name}`);
-      if(files.length>PCB_LIMITS.files || files.some(file=>file.size>PCB_LIMITS.bytes) || files.reduce((n,f)=>n+f.size,0)>PCB_LIMITS.totalBytes)throw Error(t("PCB import failed. Check the file format and input limits."));
-      if(files.length>1 && !imp.importFiles)throw Error(t("PCB import failed. Check the file format and input limits."));
-      const sources=await Promise.all(files.map(async file=>({name:file.name,data:await file.arrayBuffer()})));
-      const r: ImportResult = files.length>1 ? await imp.importFiles!(sources) : await imp.import(sources[0]);
-      preview?.dispose();preview=undefined;
-      if (r.kind === "pcb-document") { showPcb(r.document); }
-      else if (r.kind === "board-package" && r.board.pcbDocument) { showPcb(r.board.pcbDocument,r.board); }
-      else if (r.kind === "board-geometry") {
-        const g = r.geometry, id = f.name.replace(/\.[^.]+$/, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "imported";
-        const b = geometryToBoard(g, { id, name: f.name.replace(/\.[^.]+$/, "") });
-        out.innerHTML = `<div class="sb-panel"><h3>${icon("board")}${t("Imported")} · ${esc(f.name)}</h3><p>${g.footprints.length} ${t("footprints")} · ${g.nets.length} ${t("nets")} · ${g.tracks.length} ${t("tracks")} · ${g.bbox[2].toFixed(1)} × ${g.bbox[3].toFixed(1)} mm</p><div class="sb-board-frame" style="position:relative;height:320px;border-radius:8px">${""}</div><div class="sb-links"><button class="sb-btn sb-primary" data-dl>${icon("download")}<span>board.json</span></button></div><ul class="sb-warnings">${validateBoard(b.def).map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`;
-        const frame = $(out, ".sb-board-frame");
-        const tmp = new DOMParser().parseFromString(b.front, "image/svg+xml").documentElement;
-        tmp.setAttribute("class", "sb-board");
-        frame.appendChild(document.importNode(tmp, true));
-        $(out, "[data-dl]").onclick = () => download(`${b.def.id}.board.json`, JSON.stringify(b), "application/json");
-        if (!validateBoard(b.def).filter((x) => x !== "clock.pin is not set").length && b.def.components.length) addBoard(b);
-      } else if (r.kind === "model3d") {
-        const m = r.model, size = m.bbox ? m.bbox.max.map((v, i) => (v - m.bbox!.min[i]).toFixed(2)).join(" × ") : "—";
-        out.innerHTML = `<div class="sb-panel"><h3>${icon("cube")}${t("Model loaded")} · ${esc(f.name)}</h3><p>${Number(m.meshes) || 0} ${t("meshes")} · ${Number(m.nodes) || 0} ${t("nodes")} · ${t("size")} ${esc(size)}</p><div class="sb-mini3d" style="height:320px"></div></div>`;
-        validateGltfAllocations(m.data);
-        const box = $(out, ".sb-mini3d");
-        const [THREE, { GLTFLoader }] = await Promise.all([loadThree(), import("three/examples/jsm/loaders/GLTFLoader.js")]);
-        const manager = new THREE.LoadingManager();
-        manager.setURLModifier((url) => (/^(data|blob):/.test(url) ? url : "data:,"));
-        new GLTFLoader(manager).parse(m.data, "", (gltf) => {
-          const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-          renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1));
-          renderer.outputColorSpace = THREE.SRGBColorSpace;
-          box.appendChild(renderer.domElement);
-          const scene = new THREE.Scene();
-          scene.add(new THREE.HemisphereLight(0xffffff, 0x334455, 2.5));
-          const sun = new THREE.DirectionalLight(0xffffff, 2.5); sun.position.set(3, 6, 4); scene.add(sun);
-          const bounds = new THREE.Box3().setFromObject(gltf.scene), c = bounds.getCenter(new THREE.Vector3()), s = bounds.getSize(new THREE.Vector3()).length() || 1;
-          gltf.scene.position.sub(c);
-          scene.add(gltf.scene);
-          const cam = new THREE.PerspectiveCamera(35, 1.6, s / 100, s * 20);
-          let a = 0.6;
-          const draw = () => { if (!box.isConnected) { renderer.dispose(); return; } const w = box.clientWidth, hh = box.clientHeight; renderer.setSize(w, hh, false); cam.aspect = w / hh; cam.updateProjectionMatrix(); a += 0.006; cam.position.set(Math.sin(a) * s * 1.4, s * 0.7, Math.cos(a) * s * 1.4); cam.lookAt(0, 0, 0); renderer.render(scene, cam); requestAnimationFrame(draw); };
-          draw();
-        }, (err) => { out.innerHTML += `<div class="sb-error">${esc(String(err))}</div>`; });
-      } else if (r.kind === "netlist") {
-        out.innerHTML = `<div class="sb-panel"><h3>${icon("chip")}${esc(f.name)}</h3><p>${r.text.split("\n").length} lines. ${t("Choose the netlist and its constraints file together.")}</p></div>`;
-      }
-    } catch (err) { out.innerHTML = `<div class="sb-error">${esc(t("PCB import failed. Check the file format and input limits."))}</div>`; console.error(err); }
-  };
-}
 
 function buildHelp(el: HTMLElement) {
   el.innerHTML = `<div class="sb-doc"><h2>${t("How it works")}</h2>
@@ -378,7 +305,6 @@ const RECENT_KEY = "siliconbench:recent-projects", RECENT_MAX = 6, RECENT_BYTES 
 function recentProjects(): RecentProject[] {
   try { const list = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]"); return Array.isArray(list) ? list.filter((r) => r && typeof r.name === "string" && typeof r.at === "number" && r.project && typeof r.project.board === "string") : []; } catch { return []; }
 }
-/** Browser-local list of recently opened projects; it never leaves this device. */
 function rememberProject(project: ProjectPackage) {
   try {
     const entry: RecentProject = { name: project.name || "Project", at: Date.now(), project };
