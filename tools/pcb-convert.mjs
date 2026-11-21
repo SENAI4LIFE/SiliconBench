@@ -3,13 +3,17 @@
 import { readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
 import { join, basename, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
 
 import { parseEagle, xml } from '../src/importers/eagle-brd.ts';
 import { parsePadsAsc } from '../src/importers/pads-asc.ts';
 import { parseKicadDocument } from '../src/importers/kicad-pcb.ts';
+import { POUR_GRID_MM } from '../src/importers/pcb-pour.ts';
+import { PCB_MODULE_BYTES } from '../src/circuit/pcb/types.ts';
 export { parsePadsAsc };
 export { parseEagle, xml };
 const grid = 2.54, rad = Math.PI / 180;
+const sideOf = l => l === 'B.Cu' ? 'bottom' : l === 'F.Cu' ? 'top' : l;
 const round = n => Math.round(n * 100) / 100;
 const point = (x, y) => [Number(x), Number(y)];
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -98,16 +102,23 @@ export function parseKicad(text) {
   }
   const document=parseKicadDocument(text);
   out.texts=document.layers.flatMap(l=>l.texts.map(t=>({...t,layer:l.id,side:l.side??'top'})));
+  out.fills = document.layers.filter(l => l.kind === 'copper').flatMap(l =>
+    l.paths.filter(p => p.pour && p.filled).map(p => ({ ...p, side: sideOf(l.id), group: p.id })));
+  out.omitted.push(...document.warnings.filter(w => w.includes('KiCad zone')));
   return out;
 }
 
 /** Adapts a PcbDocument (PADS importer) to the converter's raw shape: part bodies from their own decal outlines. */
 export function rawFromDocument(doc) {
-  const out = { tracks: [], vias: [], pads: [], parts: [], edges: [], silk: [], holes: [], texts: [], omitted: [] };
+  const out = { tracks: [], fills: [], vias: [], pads: [], parts: [], edges: [], silk: [], holes: [], texts: [], omitted: [...doc.warnings] };
   const side = l => /^B\./.test(l) ? 'bottom' : /^F\./.test(l) ? 'top' : l;
   const segments = (pts, closed) => { const e = []; for (let i = 1; i < pts.length; i++) e.push({ a: pts[i - 1], b: pts[i] }); if (closed && pts.length > 2 && dist(pts[0], pts.at(-1)) > 1e-6) e.push({ a: pts.at(-1), b: pts[0] }); return e; };
   for (const layer of doc.layers) {
-    if (layer.kind === 'copper') for (const path of layer.paths) { if (path.filled || path.closed || path.polarity === 'clear') continue; for (const e of segments(path.points, false)) out.tracks.push({ ...e, width: path.width, side: side(layer.id) }); }
+    if (layer.kind === 'copper') for (const path of layer.paths) {
+      if (path.polarity === 'clear') continue;
+      if (path.pour || path.filled) out.fills.push({ ...path, width: path.pour ? path.width : 0, side: sideOf(layer.id), group: path.filled ? path.id : undefined });
+      else if (!path.filled && !path.closed) for (const e of segments(path.points, false)) out.tracks.push({ ...e, width: path.width, side: side(layer.id) });
+    }
     if (layer.kind === 'silk') {
       for (const path of layer.paths) for (const e of segments(path.points, path.closed)) out.silk.push({ ...e, side: side(layer.id) });
       for (const t of layer.texts) out.texts.push({ ...t, layer: layer.id, side: side(layer.id) });
@@ -155,6 +166,54 @@ function polygon(edges) {
   // Edge.Cuts also contains closed internal cutouts: the largest loop is the perimeter.
   const area = p => Math.abs(p.reduce((a, q, i) => { const r = p[(i + 1) % p.length]; return a + q[0] * r[1] - r[0] * q[1]; }, 0));
   return loops.sort((a, b) => area(b) - area(a));
+}
+
+function fillPaths(raw, matrix, origin, native) {
+  const [a, b, c, d] = matrix, [ox, oy] = origin;
+  const units = native || 1e4;
+  const scale = native ? 1 / (units * grid) : 1;
+  const number = n => String(native ? n : n / units).replace(/^(-?)0\./, '$1.');
+  const coordinate = ([x, y]) => native
+    ? [Math.round((a * x + b * y) * units), Math.round((c * x + d * y) * units)]
+    : [Math.round(((a * x + b * y) / grid + ox) * units), Math.round(((c * x + d * y) / grid + oy) * units)];
+  const pair = (x, y) => `${number(x)}${y < 0 ? '' : ' '}${number(y)}`;
+  const ring = (points, closed) => {
+    const pts = points.map(coordinate);
+    if (closed && dist(pts[0], pts.at(-1)) === 0) pts.pop();
+    let [x, y] = pts[0], path = `M${pair(x, y)}`, command = 'M';
+    for (const [u, v] of pts.slice(1)) {
+      if (u === x && v === y) continue;
+      const alternatives = u === x ? [['V', number(v)], ['v', number(v - y)]]
+        : v === y ? [['H', number(u)], ['h', number(u - x)]]
+        : [['L', pair(u, v)], ['l', pair(u - x, v - y)]];
+      const [best, token] = alternatives.map(([cmd, value]) =>
+        [cmd, cmd === command || cmd === 'L' && command === 'M' ? `${value[0] === '-' ? '' : ' '}${value}` : cmd + value])
+        .reduce((left, right) => right[1].length < left[1].length ? right : left);
+      path += token;
+      command = best;
+      [x, y] = [u, v];
+    }
+    return path + (closed ? 'Z' : command === 'M' ? `L${pair(x, y)}` : '');
+  };
+  const bySide = new Map();
+  for (const fill of raw.fills ?? []) {
+    if (!fill.points.length) continue;
+    const groups = bySide.get(fill.side) ?? new Map();
+    bySide.set(fill.side, groups);
+    const width = +((fill.width / grid) / scale).toFixed(6);
+    const key = `${width}:${!!fill.filled}:${fill.group ?? ''}`, group = groups.get(key) ?? [width, [], fill.filled];
+    groups.set(key, group);
+    group[1].push(ring(fill.points, fill.closed || fill.filled));
+    for (const hole of fill.holes ?? []) if (hole.length) group[1].push(ring(hole, true));
+  }
+  const fills = { top: [], bottom: [], inner: {} };
+  if (native) fills.transform = [scale, ox, oy];
+  for (const [side, groups] of bySide) {
+    const paths = [...groups.values()].map(([width, paths, filled]) => [width, paths.join(''), ...(width && filled ? [true] : [])]);
+    if (side === 'top' || side === 'bottom') fills[side] = paths;
+    else fills.inner[side] = paths;
+  }
+  return fills;
 }
 
 const urls = [
@@ -333,6 +392,7 @@ export function convert(type, raw, source) {
     outline: perimeter.map(map).filter((p, i, a) => !i || key(p) !== key(a[i - 1])),
     cutouts: loops.slice(1).map(p => p.map(map)),
     tracks,
+    fills: fillPaths(raw, m, [ox, oy], type === 'icebreaker' ? 1e6 : type.startsWith('arduino') ? 1 / POUR_GRID_MM : 0),
     vias: raw.vias.map(([x, y, r]) => [...map([x, y]), round(r / grid)]),
     viaDrills: raw.vias.map(v => round(v[3] / grid)),
     pads: raw.pads.map(p => [...map(p.at), round(p.w / grid), round(p.h / grid), round(textAngle(p.rot)), p.shape, p.side, round(p.drill / grid), round(p.radius / grid)]),
@@ -357,8 +417,19 @@ export function convert(type, raw, source) {
   if (residual >= 0.05) throw Error(`Header fit residual ${residual}`);
   const dest = join(dirname(fileURLToPath(import.meta.url)), '../src/circuit/pcb'); mkdirSync(dest, { recursive: true });
   const notice = [source.creator, ...source.copyright, `${source.licence}: ${source.licenceUrl}`, `${source.file}: ${source.url}`, source.revision, source.changes].join('\n').replace(/\*\//g, '* /');
-  const text = `/*\n${notice}\n*/\nimport type { BoardPcb } from './types.ts';\nexport const pcb: BoardPcb = ${JSON.stringify(pcb)};\n`;
-  if (Buffer.byteLength(text) > 120_000) throw Error(`${type}: ${Buffer.byteLength(text)} bytes exceeds compact-module budget (${Object.entries(pcb).map(([k, v]) => `${k} ${JSON.stringify(v).length}`).join(', ')})`);
+  const empty = { top: [], bottom: [], inner: {} };
+  const module = () => {
+    const { fills, ...data } = pcb;
+    return `/*\n${notice}\n*/\nimport type { BoardPcb } from './types.ts';\nexport const pcb: BoardPcb = ${JSON.stringify(data).slice(0, -1)},fills:typeof __VIEWER_BUILD__ !== 'undefined' && __VIEWER_BUILD__ ? ${JSON.stringify(empty)} : ${JSON.stringify(fills)}};\n`;
+  };
+  let text = module();
+  if (Buffer.byteLength(text) > 120_000) {
+    const paths = JSON.stringify(pcb.fills);
+    if (Buffer.byteLength(paths) > 4 * 1024 * 1024) throw Error(`${type}: Model limit: PCB fill path budget exceeded`);
+    pcb.fills = { ...empty, gzip: gzipSync(paths, { level: 9 }).toString('base64') };
+    text = module();
+  }
+  if (Buffer.byteLength(text) > PCB_MODULE_BYTES) throw Error(`${type}: ${Buffer.byteLength(text)} bytes exceeds compact-module budget (${Object.entries(pcb).map(([k, v]) => `${k} ${JSON.stringify(v).length}`).join(', ')})`);
   writeFileSync(join(dest, `${type}.ts`), text);
   console.log(`${type}: maximum pin fit residual ${residual.toFixed(6)} grid units; ${Buffer.byteLength(text)} bytes; ${raw.parts.length} parts, ${raw.tracks.length} tracks, ${raw.pads.length} pads`);
   console.log('Excluded:', [...new Set([...raw.omitted, ...omittedSilk])].join('; ') || 'none');

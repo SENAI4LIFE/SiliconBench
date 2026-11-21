@@ -3,6 +3,8 @@ import { validateDocs } from "../core/docs.ts";
 import { resourceDataUrl } from "./resources.ts";
 import type { BoardPackage } from "../core/board.ts";
 import type { ProjectPackage } from "../core/project.ts";
+import type { CircuitDoc } from "../circuit/model.ts";
+import { exportBoardFills } from "../circuit/pcb-load.ts";
 import { viewerBoard, viewerProject } from "./viewer-project.ts";
 export { isCircuitOnly } from "./viewer-project.ts";
 
@@ -79,7 +81,9 @@ export async function buildViewer(template: string, board: BoardPackage, project
     if (resourceCharacters > 48 * 1024 * 1024) throw new Error("Documentation exceeds the collection limit");
   }
   if (embedded.docs) validateDocs(embedded.docs);
-  const data = { options: { viewer: true, ...(opt.title ? { title: opt.title } : {}), ...(opt.subtitle ? { subtitle: opt.subtitle } : {}), ...(opt.views ? { views: opt.views } : {}), ...(opt.layout ? { layout: opt.layout } : {}) }, board: viewerBoard(board), project: embedded };
+  const pcbFills = await exportBoardFills(((embedded.circuit as CircuitDoc | undefined)?.parts ?? []).map(p => p.type));
+  const data = { options: { viewer: true, ...(opt.title ? { title: opt.title } : {}), ...(opt.subtitle ? { subtitle: opt.subtitle } : {}), ...(opt.views ? { views: opt.views } : {}), ...(opt.layout ? { layout: opt.layout } : {}) }, board: viewerBoard(board), project: embedded,
+    ...(Object.keys(pcbFills).length ? { pcbFills } : {}) };
   assertDataBudget(data);
   const packed = await gzipBase64(JSON.stringify(data));
   let html = template.replace(DATA, (_, a: string, b: string) => `${a}${packed}${b}`);

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { CATALOG, fpgaTemplate, type PartDef } from "../src/circuit/catalog.ts";
-import { loadBoardGeometry } from "../src/circuit/pcb-load.ts";
+import { loadBoardGeometry, restoreBoardFills } from "../src/circuit/pcb-load.ts";
 import { boardViewBox, drawBoard, drawPart, drawThumbnail } from "../src/ui/circuit-view.ts";
 import { getLang, setLang, t } from "../src/ui/i18n.ts";
 import { buildLibrary } from "../src/ui/library.ts";
@@ -195,6 +195,14 @@ test("exported HTML round trip keeps every board and FPGA connection on the shar
   const board={def:c5g,front:readFileSync(new URL("../public/boards/c5g/front.svg",import.meta.url),"utf8")} as BoardPackage;
   const html=await buildViewer('<script type="application/gzip+base64" id="siliconbench-data"></script>',board,project);
   const data=JSON.parse(gunzipSync(Buffer.from(html.match(/id="siliconbench-data">([^<]+)/)![1],"base64")).toString());
+  const withCopper = boards.filter(d => d.style?.pcb);
+  assert.deepEqual(Object.keys(data.pcbFills).sort(), withCopper.map(d => d.type).sort());
+  for (const def of withCopper) {
+    const { top, bottom, transform } = def.style!.pcb!.fills;
+    assert.deepEqual(data.pcbFills[def.type], { top, bottom, ...(transform ? { transform } : {}) });
+  }
+  assert.throws(() => restoreBoardFills({ "arduino-nano": { top: [[0, 'M1 1" aria-hidden="true']], bottom: [] } }), /Invalid embedded PCB fills/);
+  restoreBoardFills(data.pcbFills);
   const restored=readCircuit(data.project.circuit,[fpga]);
   assert.equal(restored.parts.length,13);
   assert.deepEqual(restored.parts,circuit.parts);

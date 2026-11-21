@@ -265,7 +265,32 @@ export function parseKicadDocument(text: string, name = "PCB"): PcbDocument {
     if (/^gr_/.test(String(e[0])) || e[0] === "arc") { path(e); if(e[0] === "gr_text") textItem(e); }
     if(e[0] === "segment") { pcbLayer(d,layerOf(e)).paths.push({ id:`k${seq++}`, points:[xy(child(e,"start")),xy(child(e,"end"))],width:num(child(e,"width"),1),net:net(e) }); }
     if(e[0] === "via") { const at = xy(child(e,"at")), diameter = num(child(e,"size"),1), drill = num(child(e,"drill"),1); let ls = layerNames(e,"F.Cu"); const copper = d.layers.filter(l=>l.kind === "copper").sort((a,b)=>a.order-b.order); if(ls.length === 2) { const a=copper.findIndex(l=>l.id===ls[0]),b=copper.findIndex(l=>l.id===ls[1]); if(a>=0&&b>=0) ls=copper.slice(Math.min(a,b),Math.max(a,b)+1).map(l=>l.id); } ls.forEach(l=>pcbLayer(d,l)); d.vias.push({ id:`k${seq++}`,at,diameter,drill,layers:ls,net:net(e) }); d.drills.push({id:`k${seq++}`,at,diameter:drill,plated:true,layers:ls}); }
-    if(e[0] === "zone") { const ls = child(e,"layers")?.slice(1).filter((l):l is string=>typeof l === "string") ?? [layerOf(e)]; for(const l of ls) for(const poly of children(e,"polygon")) { const pts=children(child(poly,"pts") ?? [],"xy").map(xy); if(pts.length) pcbLayer(d,l).paths.push({id:`k${seq++}`,points:[...pts,pts[0]],width:0.08,closed:true,filled:false,net:net(e)}); } }
+    if(e[0] === "zone") {
+      const ls = layerNames(e, layerOf(e)), fills = children(e, "filled_polygon");
+      const zoneNet = str(child(e, "net_name"), 1) || net(e);
+      for (const poly of fills) {
+        const pts = children(child(poly, "pts") ?? [], "xy").map(xy);
+        const layer = layerOf(poly) || (ls.length === 1 ? ls[0] : "");
+        if (!layer || pts.length < 3) {
+          d.warnings.push("Model limit: KiCad zone fill has no unambiguous layer or contour");
+          continue;
+        }
+        pcbLayer(d, layer).paths.push({
+          id: `k${seq++}`, points: pts, width: child(e, "filled_areas_thickness")?.[1] === "yes" ? num(child(e, "min_thickness"), 1) : 0,
+          closed: true, filled: true, pour: true, net: zoneNet
+        });
+      }
+      if (!fills.length) for (const poly of children(e, "polygon")) {
+        const pts = children(child(poly, "pts") ?? [], "xy").map(xy);
+        if (pts.length) for (const l of ls) pcbLayer(d, l).paths.push({
+          id: `k${seq++}`, points: [...pts, pts[0]], width: 0.08, closed: true, nonImaging: true, net: zoneNet
+        });
+      }
+      if (!fills.length && ls.length && !child(e, "keepout") && child(e, "fill")?.[1] === "yes") {
+        const warning = "Model limit: KiCad zone has no stored filled_polygon";
+        if (!d.warnings.includes(warning)) d.warnings.push(warning);
+      }
+    }
   }
   const fps = root.filter((e): e is SExpr[]=>Array.isArray(e)&&(e[0]==="footprint"||e[0]==="module"));
   fps.forEach((f,i)=>{

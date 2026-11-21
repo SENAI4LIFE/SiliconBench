@@ -1,5 +1,6 @@
 import { boardLabels } from "../src/circuit/boards.ts";
 import { loadBoardGeometry } from "../src/circuit/pcb-load.ts";
+import { PCB_MODULE_BYTES } from "../src/circuit/pcb/types.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CATALOG, fpgaTemplate, GPIO_HEADER } from "../src/circuit/catalog.ts";
@@ -373,7 +374,7 @@ test("official PCB datasets parse, retain all physical parts and match every hea
   for (const [type, parts, pads, vias] of expected) {
     const def = CATALOG.find(d => d.type === type)!, pcb = def.style!.pcb!;
     assert.deepEqual(JSON.parse(JSON.stringify(pcb)), pcb);
-    assert.ok(Buffer.byteLength(readFileSync(new URL(`../src/circuit/pcb/${type}.ts`, import.meta.url))) < 120_000);
+    assert.ok(Buffer.byteLength(readFileSync(new URL(`../src/circuit/pcb/${type}.ts`, import.meta.url))) <= PCB_MODULE_BYTES);
     assert.equal(pcb.parts.length, parts); assert.equal(pcb.pads.length, pads); assert.equal(pcb.vias.length, vias);
     assert.equal(pcb.viaDrills.length, vias);
     assert.ok(pcb.viaDrills.every((r, i) => r > 0 && r < pcb.vias[i][2]));
@@ -432,8 +433,11 @@ test("PCB rendering batches copper and draws every pin label above all component
     assert.ok(drawing.indexOf('data-pcb-pads=""') < components);
     if (def.role === "avr") assert.match(drawing, /class="cv-smd-led" data-led="D13"/);
     for (const side of ["bottom", "top"] as const) {
-      const group = drawing.split(`data-pcb-layer="${side}"`)[1].split('</g>')[0];
-      assert.equal((group.match(/<path /g) ?? []).length, pcb.tracks[side].length);
+      const group = drawing.split(`data-pcb-layer="${side}"`)[1];
+      assert.match(group, /<g data-pcb-fill=""/);
+      const [fills, tracks] = group.split("</g>");
+      assert.equal((fills.match(/<path /g) ?? []).length, pcb.fills[side].length);
+      assert.equal((tracks.match(/<path /g) ?? []).length, pcb.tracks[side].length);
     }
   }
 });

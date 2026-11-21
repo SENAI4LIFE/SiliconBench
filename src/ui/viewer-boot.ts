@@ -4,6 +4,7 @@ import type { Embedded } from "../core/loader.ts";
 import { normalizeProject } from "../core/project.ts";
 import { importedCircuitPart } from "../core/pcb-package.ts";
 import { CATALOG } from "../circuit/catalog.ts";
+import { restoreBoardFills } from "../circuit/pcb-load.ts";
 import { $, h, storage } from "./dom.ts";
 import { diagnostic } from "./diagnostics.ts";
 import { getLang, setLang, t, type Lang } from "./i18n.ts";
@@ -34,6 +35,7 @@ export async function bootViewer(embedded: Embedded): Promise<void> {
     const errors = validateBoard(embedded.board.def);
     if (errors.length) throw new Error(errors.join("\n"));
     const project = normalizeProject(embedded.project);
+    restoreBoardFills(embedded.pcbFills);
     if (embedded.board.pcbDocument && !CATALOG.some(d => d.type === embedded.board!.def.id)) CATALOG.push(importedCircuitPart(embedded.board));
     bench = new Workbench(mount, embedded.board, project, {
       viewer: true, mainThread: embedded.options?.mainThread === true,

@@ -222,6 +222,17 @@ export function drawBoard(def: PartDef): string {
     const copper = `rgb(${rgb.map(v => Math.round(v + (255 - v) * 0.24)).join(",")})`;
     for (const side of ["bottom", "top"] as const) {
       s += `<g data-pcb-layer="${side}" fill="none" stroke="${copper}" stroke-linecap="round" stroke-linejoin="round" opacity="${side === "bottom" ? 0.2 : 0.75}">`;
+      const fills = pcb.fills[side];
+      if (fills.length) {
+        const [scale, x, y] = pcb.fills.transform ?? [1, 0, 0];
+        s += `<g data-pcb-fill="" transform="translate(${x} ${y}) scale(${scale})">`;
+        for (const [width, path, filled] of fills) {
+          const fill = filled || !width ? ` fill="${copper}" fill-rule="evenodd"` : "";
+          const stroke = width ? ` stroke-width="${width}"` : ' stroke="none"';
+          s += `<path${fill}${stroke} d="${path}"/>`;
+        }
+        s += `</g>`;
+      }
       for (const [width, path] of pcb.tracks[side]) s += `<path stroke-width="${width}" d="${path}"/>`;
       s += `</g>`;
     }

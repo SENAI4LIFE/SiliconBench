@@ -1,8 +1,17 @@
+export const PCB_MODULE_BYTES = 200_000;
 /** Coordinates use 0.1-inch grid units, viewed from the top of the PCB. */
 export interface BoardCadText {
   at: [number,number]; text: string; size: number; rotation: number;
   side: "top" | "bottom"; hidden?: boolean; anchor?: "start" | "middle" | "end";
   part?: string; role?: "reference" | "value";
+}
+export type BoardFillPath = [strokeWidth: number, path: string, filled?: true];
+export interface BoardCopperFills {
+  top: BoardFillPath[];
+  bottom: BoardFillPath[];
+  inner: Record<string, BoardFillPath[]>;
+  transform?: [scale: number, x: number, y: number];
+  gzip?: string;
 }
 export interface BoardPcb {
   source: { file: string; url: string; creator: string; copyright: string[]; licence: string; licenceUrl: string; revision: string; changes: string };
@@ -10,6 +19,7 @@ export interface BoardPcb {
   outline: [number, number][];
   cutouts: [number, number][][];
   tracks: { top: [number, string][]; bottom: [number, string][]; inner: Record<string, [number, string][]> };
+  fills: BoardCopperFills;
   vias: [number, number, number][];
   /** Drill radii in the same order as vias. Inner copper is retained but hidden in the top view. */
   viaDrills: number[];

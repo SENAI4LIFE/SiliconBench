@@ -9,6 +9,7 @@ export interface PcbPath {
   nonImaging?: boolean;
   closed?: boolean;
   filled?: boolean;
+  pour?: boolean;
   polarity?: "dark" | "clear";
   net?: string;
   component?: string;

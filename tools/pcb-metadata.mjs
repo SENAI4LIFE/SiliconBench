@@ -13,7 +13,8 @@ for (const file of readdirSync(dir).filter(f => f.endsWith('.ts') && f !== 'type
   const ids = Object.keys(pcb.pinPads), pads = ids.map(id => pcb.pads[pcb.pinPads[id]]);
   out[file.slice(0, -3)] = {
     ...pcb,
-    tracks: { top: [], bottom: [], inner: {} }, vias: [], viaDrills: [], padShapes: {}, silk: { top: '', bottom: '' }, texts: [],
+    tracks: { top: [], bottom: [], inner: {} }, fills: { top: [], bottom: [], inner: {} },
+    vias: [], viaDrills: [], padShapes: {}, silk: { top: '', bottom: '' }, texts: [],
     pads, pinPads: Object.fromEntries(ids.map((id, i) => [id, i]))
   };
 }

@@ -1,9 +1,12 @@
 import { assertPcb, checkPcbText, emptyPcb, indexPcbNets, pcbLayer, PCB_LIMITS, type PcbDocument, type PcbPoint, type PcbText } from "../core/pcb.ts";
+import { floodPour, pourBudget, pourPad, POUR_LIMIT, type PourCopper } from "./pcb-pour.ts";
 import type { Importer } from "./types.ts";
 
 type Graphic = { points: PcbPoint[]; width: number; level: number; closed: boolean; filled: boolean; copper: boolean };
 type Stack = { level: number; size: PcbPoint; shape: string; rotation: number; drill: number; plated: boolean };
 type Decal = { graphics: Graphic[]; terminals: {at:PcbPoint;number:string}[]; stacks: Map<number, Stack[]>; labels: {a:string[];label:string}[]; texts:{a:string[];label:string}[] };
+type PourPiece = { kind: string; layer: string; width: number; points: PcbPoint[] };
+type PourRecord = { kind: string; owner: string; net?: string; priority: number; pieces: PourPiece[] };
 const radians = Math.PI / 180;
 const rotate = ([x,y]: PcbPoint, angle: number): PcbPoint => [x*Math.cos(angle*radians)-y*Math.sin(angle*radians),x*Math.sin(angle*radians)+y*Math.cos(angle*radians)];
 
@@ -91,20 +94,26 @@ export function parsePadsAsc(text: string, name = "PCB"): PcbDocument {
   };
   let section="", net:string|undefined, prev:{at:PcbPoint;layer:number}|undefined;
   const viaLocations=new Set<string>();
+  const thermalVias = new Map<string, Set<string>>();
   const pinNets = new Map<string, string>();
+  const pours = new Map<string, PourRecord>();
+  const pourSettings = new Map<string, number>();
+  let thermalPlanes = false;
   while(cursor<lines.length) {
     const line=lines[cursor];
     if(line.startsWith("*")) {
       const a=tokens(line), tag=a[0];cursor++;
       if(tag==="*SIGNAL*"){net=a[1];prev=undefined;continue;}
       section=tag;prev=undefined;
-      if(!["*PCB*","*TEXT*","*LINES*","*VIA*","*PARTDECAL*","*PARTTYPE*","*PART*","*ROUTE*","*ROUTES*","*END*","*REUSE*","*MISC*","*TESTPOINT*"].includes(tag))warn(`section ${tag} is unsupported`);
+      if(!["*PCB*","*TEXT*","*LINES*","*VIA*","*PARTDECAL*","*PARTTYPE*","*PART*","*ROUTE*","*ROUTES*","*POUR*","*END*","*REUSE*","*MISC*","*TESTPOINT*"].includes(tag))warn(`section ${tag} is unsupported`);
       continue;
     }
     const a=next();
     if(section==="*PCB*"){
       if(a[0]==="UNITS"&&!basic)scale=number(a[1])===1?1:number(a[1])===2?25.4:.0254;
       if(a[0]==="MAXIMUMLAYER"){maxLayer=count(a[1]);if(maxLayer<2||maxLayer>64)throw Error("PCB layer count limit exceeded");}
+      if (["PLNSEPGAP", "THERLINEWID", "THERSMDWID"].includes(a[0])) pourSettings.set(a[0], mm(a[1]));
+      if (a[0] === "PLANEFLAGS") thermalPlanes = a.includes("THERMALS");
     } else if(section==="*TEXT*"){
       next();const value=lines[cursor++];if(value===undefined||value.startsWith("*"))throw Error("Truncated PADS text");
       budget();layer(level(number(a[3]))).texts.push(textFrom(a,value));
@@ -151,10 +160,56 @@ export function parsePadsAsc(text: string, name = "PCB"): PcbDocument {
         const top=stacks.find(s=>s.level===-2)??stacks[0],at=transform(t.at);
         const copper=top.drill?Array.from({length:maxLayer},(_,i)=>level(i+1)): [mirror?"B.Cu":"F.Cu"];
         const pid=id();budget();copper.forEach(l=>layer(l));
-        if(top.size[0]>0&&top.size[1]>0){d.pads.push({id:pid,number:t.number,part:ref,at,size:top.size,rotation:angle(top.rotation),shape:top.shape,layers:copper});pins.push(pid);}
+        if(top.size[0]>0&&top.size[1]>0&&(!top.drill||top.plated)){d.pads.push({id:pid,number:t.number,part:ref,at,size:top.size,rotation:angle(top.rotation),shape:top.shape,layers:copper});pins.push(pid);}
         if(top.drill){budget();d.drills.push({id:id(),at,diameter:top.drill,plated:top.plated});}
         if(stacks.some(s=>s.size[0]>0&&(s.size[0]!==top.size[0]||s.size[1]!==top.size[1])))warn("different pad shapes on individual copper layers are unsupported");
       });
+    } else if(section==="*POUR*"){
+      const origin: PcbPoint = [mm(a[2]), mm(a[3])], pieces: PourPiece[] = [];
+      const n = count(a[4]);
+      for (let j = 0; j < n; j++) {
+        const h = next(), corners = count(h[1]), arcs = count(h[2]), width = mm(h[3]);
+        budget(1, corners + arcs);
+        const records: string[][] = [];
+        let arcRecords = 0;
+        while (records.length < corners + arcs) {
+          const record = next();
+          if (record.length >= 4) arcRecords++;
+          records.push(record);
+        }
+        if (arcRecords !== arcs) throw Error("Invalid PADS pour arc count");
+        const at = (record: string[]): PcbPoint => [origin[0] + mm(record[0]), origin[1] + mm(record[1])];
+        const points: PcbPoint[] = [];
+        for (const [i, record] of records.entries()) {
+          if (record.length < 4) { points.push(at(record)); continue; }
+          // Between two corners PADS stores the arc centre, start angle and sweep.
+          const center = at(record), start = at(records[(i + records.length - 1) % records.length]);
+          const sweep = number(record[3]) * radians / 10, radius = Math.hypot(start[0] - center[0], start[1] - center[1]);
+          if (!sweep) continue;
+          if (!radius || Math.abs(sweep) > 2 * Math.PI) { warn("degenerate pour arc"); continue; }
+          const angle = number(record[2]) * radians / 10;
+          const steps = Math.max(1, Math.ceil(Math.abs(sweep) / Math.min(Math.PI / 4, 2 * Math.acos(Math.max(-1, 1 - 0.003 / radius)))));
+          budget(0, steps - 1);
+          for (let k = 1; k < steps; k++) points.push([
+            center[0] + radius * Math.cos(angle + sweep * k / steps),
+            center[1] + radius * Math.sin(angle + sweep * k / steps)
+          ]);
+        }
+        if (h[0] === "CIRCLE" && points.length === 2) {
+          const [a, b] = points, radius = Math.hypot(b[0] - a[0], b[1] - a[1]) / 2;
+          const center: PcbPoint = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+          const steps = Math.max(16, Math.ceil(Math.PI / Math.acos(Math.max(-1, 1 - 0.003 / radius))));
+          budget(0, steps - 2);
+          points.length = 0;
+          for (let i = 0; i < steps; i++) {
+            const angle = i * 2 * Math.PI / steps;
+            points.push([center[0] + radius * Math.cos(angle), center[1] + radius * Math.sin(angle)]);
+          }
+        }
+        pieces.push({kind: h[0], layer: level(number(h[4])), width, points});
+      }
+      if (pours.has(a[0])) throw Error("Duplicate PADS pour record");
+      pours.set(a[0], {kind: a[1], owner: a[6], net: a[7], priority: a[1] === "POUROUT" && a[10] !== undefined ? number(a[10]) : 0, pieces});
     } else if(section==="*ROUTE*"||section==="*ROUTES*"){
       if(!/^[+-]?[\d.]+$/.test(a[0])){
         // Route headers name both connected terminals, including unrouted connections.
@@ -164,6 +219,11 @@ export function parsePadsAsc(text: string, name = "PCB"): PcbDocument {
       const at:PcbPoint=[mm(a[0]),mm(a[1])],routeLayer=number(a[2]),width=mm(a[3]);
       if(prev && prev.layer>=1 && prev.layer<=maxLayer){budget(1,2);layer(level(prev.layer)).paths.push({id:id(),points:[prev.at,at],width,net});}
       const v=vias.get(a[5]),key=at.join();
+      if (v && a.includes("THERMAL") && routeLayer >= 1 && routeLayer <= maxLayer) {
+        const ls = thermalVias.get(key) ?? new Set();
+        ls.add(level(routeLayer));
+        thermalVias.set(key, ls);
+      }
       if(v&&!viaLocations.has(key)){viaLocations.add(key);const s=v.find(s=>s.level===-2)??v[0],ls=Array.from({length:maxLayer},(_,i)=>level(i+1));ls.forEach(l=>layer(l));budget(2);d.vias.push({id:id(),at,diameter:s.size[0],drill:s.drill,layers:ls,net});d.drills.push({id:id(),at,diameter:s.drill,plated:true});}
       if(a[5]==="CW"||a[5]==="CCW")warn("route arcs are unsupported; chord retained");
       if(a.includes("TEARDROP"))warn("route teardrops are unsupported");
@@ -171,6 +231,109 @@ export function parsePadsAsc(text: string, name = "PCB"): PcbDocument {
     }
   }
   for(const pad of d.pads) pad.net=pinNets.get(`${pad.part}.${pad.number}`);
+  const voids = new Map<string, PourPiece[]>();
+  const cached = new Map<string, Set<string>>();
+  const isRing = (p: PourPiece) => (p.kind === "POLY" || p.kind === "CIRCLE") && p.points.length >= 3;
+  for (const record of pours.values()) {
+    if (record.kind === "VOIDOUT") {
+      if (pours.get(record.owner)?.kind !== "HATOUT") warn("orphan pour void");
+      const list = voids.get(record.owner) ?? [];
+      for (const piece of record.pieces) list.push(piece);
+      voids.set(record.owner, list);
+    } else if (record.kind === "HATOUT") {
+      const ls = cached.get(record.owner) ?? new Set();
+      for (const p of record.pieces) if (isRing(p)) ls.add(p.layer);
+      cached.set(record.owner, ls);
+    }
+  }
+  const stroke = (p: PourPiece, net?: string, closed = false) => {
+    if (p.width <= 0 || !p.points.length) return;
+    const points = closed ? [...p.points, p.points[0]] : p.points;
+    budget(1, points.length);
+    layer(p.layer).paths.push({id: id(), points, width: p.width, closed, pour: true, net});
+  };
+  for (const [name, record] of pours) {
+    const net = pours.get(record.owner)?.net;
+    if (record.kind === "HATOUT") {
+      if (!net) warn("pour outline lacks its owning net");
+      const contours = new Map<string, PourPiece[]>();
+      for (const p of record.pieces) {
+        if (!isRing(p)) { warn(`hatch piece ${p.kind} is unsupported`); continue; }
+        const list = contours.get(p.layer) ?? [];
+        list.push(p);
+        contours.set(p.layer, list);
+      }
+      for (const p of voids.get(name) ?? []) {
+        if (!isRing(p)) { warn(`void piece ${p.kind} is unsupported`); continue; }
+        contours.get(p.layer)?.push(p);
+      }
+      for (const [p, ...rings] of contours.values()) {
+        budget(1, p.points.length + rings.reduce((sum, q) => sum + q.points.length, 0));
+        const width = rings.every(q => q.width === p.width) ? p.width : 0;
+        layer(p.layer).paths.push({id: id(), points: p.points, holes: rings.map(q => q.points), width, filled: true, closed: true, pour: true, net});
+        if (!width) for (const q of [p, ...rings]) stroke(q, net, true);
+      }
+      warn("cached hatch represented as solid copper with plotted contour strokes; hatch scallops and arc tessellation are approximate");
+    } else if (record.kind === "PADTHERM" || record.kind === "VIATHERM") {
+      for (const p of record.pieces) {
+        if (p.kind === "SEG") stroke(p, net);
+        else warn(`thermal piece ${p.kind} is unsupported`);
+      }
+    } else if (record.kind !== "POUROUT" && record.kind !== "VOIDOUT") {
+      warn(`pour record ${record.kind} is unsupported`);
+    }
+  }
+  const outlines = [...pours.entries()].filter(([name, record]) => record.kind === "POUROUT" && record.pieces.some(p => !cached.get(name)?.has(p.layer)));
+  if (outlines.length) {
+    const clearance = pourSettings.get("PLNSEPGAP") ?? 0.1524;
+    const board = d.outline.filter(ring => ring.length >= 4);
+    const spend = pourBudget();
+    warn("uncached pours use a 0.05 mm flood grid and global separation/thermal settings; local rule overrides and CAD island handling are approximate");
+    for (const [name, record] of outlines.sort((a, b) => a[1].priority - b[1].priority)) {
+      if (!record.net) { warn("uncached pour without a net was omitted"); continue; }
+      for (const p of record.pieces) {
+        if (cached.get(name)?.has(p.layer)) continue;
+        if (!isRing(p)) { warn(`outline piece ${p.kind} is unsupported`); continue; }
+        const l = layer(p.layer);
+        const copper: PourCopper[] = l.paths.filter(q => q.polarity !== "clear").map(q => ({
+          shape: q.filled ? { rings: [q.points, ...q.holes ?? []] } : { line: q.points, width: q.width },
+          connected: q.net === record.net, clearance
+        }));
+        for (const pad of d.pads) if (pad.layers.includes(p.layer)) {
+          const [w, h] = pad.size, radius = pad.shape === "circle" || pad.shape === "oblong" ? Math.min(w, h) / 2 : 0;
+          const angle = pad.rotation * radians, connected = pad.net === record.net;
+          const through = pad.layers.length > 1;
+          copper.push({ shape: pourPad(pad.at, w, h, angle, radius), connected, clearance,
+            thermal: connected && thermalPlanes ? {
+              at: pad.at, angle, gap: clearance, width: pourSettings.get(through ? "THERLINEWID" : "THERSMDWID") ?? p.width,
+              reach: Math.max(w, h) / 2 + clearance + 0.16
+            } : undefined
+          });
+        }
+        for (const via of d.vias) if (via.layers.includes(p.layer)) {
+          const connected = via.net === record.net, thermal = connected && thermalVias.get(via.at.join())?.has(p.layer);
+          copper.push({ shape: { line: [via.at], width: via.diameter }, connected, clearance,
+            thermal: thermal ? {
+              at: via.at, angle: 0, gap: clearance, width: pourSettings.get("THERLINEWID") ?? p.width,
+              reach: via.diameter / 2 + clearance + 0.16
+            } : undefined
+          });
+        }
+        for (const drill of d.drills) if (!drill.layers || drill.layers.includes(p.layer)) copper.push({
+          shape: { line: drill.end ? [drill.at, drill.end] : [drill.at], width: drill.diameter }, clearance: drill.plated ? 0 : clearance
+        });
+        try {
+          const [points, ...holes] = floodPour(p.points, board, copper, { edge: clearance, width: p.width, orphans: false, spend });
+          if (!points) continue;
+          budget(1, points.length + holes.reduce((sum, ring) => sum + ring.length, 0));
+          l.paths.push({ id: id(), points, holes, width: 0, closed: true, filled: true, pour: true, net: record.net });
+        } catch (error) {
+          if (!(error instanceof Error) || error.message !== POUR_LIMIT) throw error;
+          warn(`uncached pour ${name} exceeded the flood geometry budget`);
+        }
+      }
+    }
+  }
   d.warnings=[...warnings];indexPcbNets(d);return assertPcb(d);
 }
 

@@ -3,6 +3,7 @@ import { validateBoard, type BoardDef, type BoardIndexEntry, type BoardPackage }
 
 export interface Embedded {
   board?: BoardPackage;
+  pcbFills?: unknown;
   project?: unknown;
   options?: { title?: string; subtitle?: string; viewer?: boolean; legacyApi?: boolean; mainThread?: boolean; views?: import("../ui/workbench.ts").ViewId[]; layout?: import("../ui/workbench.ts").ViewerLayout };
 }
