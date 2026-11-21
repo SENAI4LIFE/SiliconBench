@@ -46,8 +46,8 @@ export function editHdl(options: EditorOptions): void {
   field<HTMLSelectElement>("[data-board]").value = original?.board ?? options.board ?? options.boards[0]?.id ?? "";
   field<HTMLInputElement>("[data-top]").value = original?.top ?? options.top ?? "top";
   field<HTMLInputElement>("[data-clock]").value = String(original?.clockHz ?? options.clockHz ?? 1000);
-  field<HTMLInputElement>("[data-constraints-name]").value = original?.constraints.name ?? "pins.qsf";
-  field<HTMLTextAreaElement>("[data-constraints]").value = original?.constraints.text ?? "";
+  field<HTMLInputElement>("[data-constraints-name]").value = original?.constraints?.name ?? "pins.qsf";
+  field<HTMLTextAreaElement>("[data-constraints]").value = original?.constraints?.text ?? "";
   const report = (error: unknown) => { const el = field("[data-error]"); el.textContent = diagnostic(error); el.hidden = false; };
   let busy = false;
   let compilation: AbortController | undefined;

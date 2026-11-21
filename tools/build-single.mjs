@@ -3,6 +3,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { gzipSync } from "node:zlib";
+import { normalizeProject } from "../src/core/project.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const { values: a } = parseArgs({
@@ -55,8 +56,9 @@ let project = null;
 if (a.project) { project = JSON.parse(readFileSync(a.project, "utf8")); data.project = project; }
 if (a.tests) { if (!project) throw new Error("--tests needs --project"); project.tests = JSON.parse(readFileSync(a.tests, "utf8")); }
 if (a.docs) { if (!project) throw new Error("--docs needs --project"); project.docs = JSON.parse(readFileSync(a.docs, "utf8")); }
-const boardId = a.board ?? project?.board ?? project?.placa ?? JSON.parse(readFileSync(join(root, "public", "boards", "index.json"), "utf8"))[0]?.id;
-if (a["board-file"]) data.board = JSON.parse(readFileSync(a["board-file"], "utf8"));
+const projectBoard = project ? normalizeProject(project).board : undefined;
+const boardId = project && !projectBoard ? undefined : a.board ?? projectBoard ?? (!a.template && !a["board-file"] ? JSON.parse(readFileSync(join(root, "public", "boards", "index.json"), "utf8"))[0]?.id : undefined);
+if (a["board-file"] && (!project || projectBoard)) data.board = JSON.parse(readFileSync(a["board-file"], "utf8"));
 else if (boardId) {
   if (!/^[a-z0-9][a-z0-9-]*$/.test(String(boardId))) throw new Error(`Board id ${boardId} must be lowercase letters, digits and dashes`);
   const dir = join(root, "public", "boards", boardId);
@@ -67,7 +69,7 @@ else if (boardId) {
 }
 if (a.title) html = html.replace(/<title>[^<]*<\/title>/, () => `<title>${escAttr(a.title)}</title>`);
 
-const boot = `<script id="siliconbench-boot">(function(){var el=document.getElementById("siliconbench-app");if(typeof DecompressionStream==="undefined"){document.body.insertAdjacentHTML("beforeend","<p style=\\"font:16px sans-serif;margin:2em\\">This page needs a newer browser: Chrome or Edge 80, Firefox 113 or Safari 16.4.</p>");return}var bin=Uint8Array.from(atob(el.textContent),function(c){return c.charCodeAt(0)});new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream("gzip"))).text().then(function(code){var s=document.createElement("script");s.textContent=code;document.body.appendChild(s)})})();</script>`;
+const boot = `<script id="siliconbench-boot">(function(){var el=document.getElementById("siliconbench-app");if(typeof DecompressionStream==="undefined"){document.body.insertAdjacentHTML("beforeend","<p style=\\"font:16px sans-serif;margin:2em\\">This page needs a newer browser: Chrome or Edge 80, Firefox 113 or Safari 16.4.</p>");return}function unpack(carrier){var bin=Uint8Array.from(atob(carrier.textContent),function(c){return c.charCodeAt(0)});return new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream("gzip"))).text()}var css=document.getElementById("siliconbench-css");Promise.all([unpack(el),css?unpack(css):null]).then(function(parts){if(css)document.getElementById("siliconbench-style").textContent=parts[1];var s=document.createElement("script");s.textContent=parts[0];document.body.appendChild(s)})})();</script>`;
 const extension = a.extension ? `<script type="application/octet-stream" id="siliconbench-extension">${Buffer.from(readFileSync(a.extension, "utf8"), "utf8").toString("base64")}</script>\n` : "";
 // Full single-file pages carry the separate viewer runtime for smaller offline exports.
 const viewerFile = join(root, "dist-viewer", "template.html");
@@ -76,7 +78,11 @@ const body = `${extension}${viewer}<script type="application/gzip+base64" id="si
 <script type="application/gzip+base64" id="siliconbench-app"${viewerPage ? ' data-viewer="true"' : ""}>${pack(scripts.join("\n;\n"))}</script>
 ${boot}
 `;
-html = html.replace("</head>", `<style id="siliconbench-style">\n${styles.join("\n")}\n</style>\n</head>`).replace("</body>", `${body}</body>`);
+const css = styles.join("\n");
+const style = viewerPage && css
+  ? `<style id="siliconbench-style"></style><script id="siliconbench-css" type="application/gzip+base64">${pack(css)}</script>`
+  : `<style id="siliconbench-style">\n${css}\n</style>`;
+html = html.replace("</head>", () => `${style}\n</head>`).replace("</body>", () => `${body}</body>`);
 const out = a.out ?? join(root, "dist-single", "siliconbench.html");
 writeFileSync(out, html);
 console.log(`Wrote ${out} (${(Buffer.byteLength(html) / 1024).toFixed(0)} KB${data.board ? `, board ${data.board.def.id}` : ""}${project ? `, project ${project.name ?? project.nome}` : ""})`);

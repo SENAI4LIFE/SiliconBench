@@ -6,6 +6,7 @@ import type { BoardPackage } from "../core/board.ts";
 import { partDef } from "../circuit/catalog.ts";
 
 export function isCircuitOnly(project: ProjectPackage): boolean {
+  if (!project.board) return true;
   const parts = (project.circuit as { parts?: { type?: string }[] } | undefined)?.parts;
   return Array.isArray(parts) && parts.length > 0 && !parts.some(p => p?.type === "fpga-board");
 }
@@ -31,7 +32,7 @@ export function viewerBoard(board: BoardPackage): BoardPackage {
 /** Keep only runtime and presentation data; reconstruct constraints without build-machine metadata. */
 export function viewerProject(project: ProjectPackage): ProjectPackage {
   const p = structuredClone(pick(project, ["format", "formatVersion", "name", "board", "clockHz", "netlist", "top", "roles", "roleLabel"]));
-  if (project.constraints) {
+  if (project.board && project.constraints) {
     const constraints = parseConstraints(project.constraints.name, project.constraints.text);
     p.top ||= constraints.top ?? undefined;
     p.constraints = { name: "project.pcf", text: Object.entries(constraints.pins).map(([pin, port]) => `set_io ${port.port}${port.bit === null ? "" : `[${port.bit}]`} ${pin}`).join("\n") };

@@ -1,4 +1,4 @@
-import { SVG_NS, svg } from "./dom.ts";
+import { svg } from "./dom.ts";
 import type { CableDef } from "../core/board.ts";
 
 export interface Touch {
@@ -208,7 +208,8 @@ export class BoardView {
     const copy = this.svg.cloneNode(true) as SVGSVGElement;
     copy.removeAttribute("class");
     copy.removeAttribute("style");
-    copy.setAttribute("xmlns", SVG_NS);
+    copy.setAttribute("width", String(this.width));
+    copy.setAttribute("height", String(this.height));
     copy.querySelectorAll(".touch, .sb-highlight").forEach((e) => e.remove());
     return new XMLSerializer().serializeToString(copy);
   }

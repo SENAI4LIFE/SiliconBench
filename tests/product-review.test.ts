@@ -85,6 +85,22 @@ test("P1: invalid PCB allocates no host; later constructor failure closes its ho
   assert.equal(h.counts().created, 0);
 });
 
+test("board-less workbench restricts views and never creates the FPGA host", async () => {
+  const h = workbenchHarness();
+  h.Bench.prototype.setup = () => {};
+  const project = { format: "siliconbench-project", formatVersion: 1, name: "Breadboard" };
+  const bench = new h.Bench(h.root, undefined, project, { views: ["top", "pcb", "notes"] });
+  await bench.ready;
+  assert.equal(bench.circuitOnly, true);
+  assert.equal(bench.board, undefined);
+  assert.equal(bench.host, undefined);
+  assert.equal(JSON.stringify(bench.views()), JSON.stringify(["circuit", "schematic", "tests", "notes"]));
+  bench.showView("top");
+  assert.equal(bench.focusedView(), "circuit");
+  bench.dispose();
+  assert.deepEqual(h.counts(), { created: 0, closed: 0, validated: 0 });
+});
+
 test("P2: saved and embedded layouts normalize missing ratios and malformed fields independently", () => {
   const bad = { layout: "2v", views: ["top", "unknown"], layers: null };
   for (const embedded of [false, true]) {
@@ -279,20 +295,23 @@ test("P2: trusted extension carrier cannot be escaped and CLI documents full pri
 
 test("P2: single-file CLI keeps trusted snippets inert in the carrier and preserves the legacy editor path", () => {
   const snippet = '</template><script>globalThis.extensionRan = true</script>日本語';
-  for (const legacy of [false, true]) {
-    let output = "", entry = "";
+  for (const [legacy, boardless] of [[false, false], [true, false], [false, true], [true, true]]) {
+    let output = "", entry = "", boardReads = 0;
     const context: Record<string, any> = {
-      dirname, join, resolve, fileURLToPath: () => resolve("tools/build-single.mjs"), gzipSync, Buffer,
+      dirname, join, resolve, fileURLToPath: () => resolve("tools/build-single.mjs"), gzipSync, Buffer, normalizeProject,
       parseArgs: (options: any) => parseArgs({ ...options, args: ["--project", "project.json", "--extension", "extension.html", ...(legacy ? ["--legacy-api"] : [])] }),
       existsSync: () => true,
       readFileSync(path: string) {
-        if (path.endsWith("project.json")) return JSON.stringify(counter);
+        if (path.endsWith("project.json")) return JSON.stringify(boardless
+          ? { format: counter.format, formatVersion: counter.formatVersion, name: "Breadboard", circuit: emptyCircuit() }
+          : counter);
         if (path.endsWith("extension.html")) return snippet;
-        if (path.endsWith("board.json")) return JSON.stringify(boardDef);
+        if (path.endsWith("board.json")) { boardReads++; return JSON.stringify(boardDef); }
+        if (path.endsWith("app.css")) return "svg{display:block}";
         if (path.endsWith("icon.svg") || path.endsWith(".svg")) return "<svg/>";
         if (path.endsWith("app.js")) return "globalThis.applicationLoaded = true";
         if (path.endsWith("index.html") || path.endsWith("viewer.html")) entry = path;
-        return '<html><head><title>Test</title></head><body><script src="./app.js"></script></body></html>';
+        return '<html><head><title>Test</title><link rel="stylesheet" href="./app.css"></head><body><script src="./app.js"></script></body></html>';
       },
       writeFileSync(_path: string, html: string) { output = html; },
       console: { log() {} }, process: { exit() { throw Error("unexpected exit"); } },
@@ -305,6 +324,13 @@ test("P2: single-file CLI keeps trusted snippets inert in the carrier and preser
     assert.ok(legacy ? entry.includes("dist-single") : entry.includes("dist-viewer"));
     const packed = output.match(/id="siliconbench-data">([^<]+)<\/script>/)![1];
     const data = JSON.parse(gunzipSync(Buffer.from(packed, "base64")).toString());
+    assert.equal(boardReads, boardless ? 0 : 1);
+    assert.equal(Object.hasOwn(data, "board"), !boardless);
+    assert.equal(normalizeProject(data.project).board, boardless ? undefined : counter.board);
+    if (!legacy) {
+      const css = output.match(/id="siliconbench-css" type="application\/gzip\+base64">([^<]+)/)![1];
+      assert.equal(gunzipSync(Buffer.from(css, "base64")).toString(), "svg{display:block}");
+    }
     assert.equal(data.options.legacyApi, legacy); assert.equal(data.options.mainThread, legacy); assert.equal(data.options.viewer, legacy ? undefined : true);
   }
 });

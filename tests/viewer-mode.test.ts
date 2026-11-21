@@ -127,12 +127,12 @@ test("viewer gestures operate switches and buttons without moving parts or accep
 test("viewer data is reconstructed from runtime fields and preserves executable project tests", async () => {
   const custom = generatePart({ type: "custom-used", name: "Used", generator: "DIP", pins: 2, rows: 2, pitch: 2.54, spacing: 7.62, body: [5, 5], pad: [1, 1] });
   const project = { ...counter, sources: [{ name: "source.v", text: "AUTHOR_SOURCE" }], recentProjects: ["RECENT"], path: "Z:/private/design", resources: { unused: "UNUSED" },
-    constraints: { name: "Z:/private/design/project.qsf", text: counter.constraints.text + '\nset_global_assignment -name VERILOG_FILE "Z:/private/source.v"' },
+    constraints: { name: "Z:/private/design/project.qsf", text: counter.constraints!.text + '\nset_global_assignment -name VERILOG_FILE "Z:/private/source.v"' },
     details: [["Source", "Z:/private/source.v"], ["Clock", "1 kHz"]], circuit: { ...emptyCircuit(), editor: "AUTHOR", parts: [{ id: "used", type: custom.type, x: 1, y: 2, props: { editorPath: "Z:/private/part" } }], customParts: [custom, { ...custom, type: "custom-unused" }], firmware: { used: ":00", absent: "UNPLACED" } } } as ProjectPackage;
   const snapshot = JSON.stringify(project), clean = viewerProject(project);
   assert.equal(JSON.stringify(project), snapshot);
   assert.equal(clean.sources, undefined); assert.deepEqual(clean.details, [["Clock", "1 kHz"]]);
-  assert.deepEqual(parseConstraints(clean.constraints.name, clean.constraints.text).pins, parseConstraints(counter.constraints.name, counter.constraints.text).pins);
+  assert.deepEqual(parseConstraints(clean.constraints!.name, clean.constraints!.text).pins, parseConstraints(counter.constraints!.name, counter.constraints!.text).pins);
   assert.equal(clean.top, counter.top);
   assert.deepEqual((clean.circuit as typeof project.circuit & { customParts: typeof custom[] }).customParts.map(p => p.type), ["custom-used"]);
   for (const secret of ["AUTHOR", "RECENT", "UNUSED", "UNPLACED", "Z:/private", "custom-unused"]) assert.ok(!JSON.stringify(clean).includes(secret), secret);
@@ -158,7 +158,7 @@ test("viewer build excludes editor modules and keeps the compressed template wit
   const app = output.find(file => file.type === "chunk" && file.isEntry);
   const css = output.find(file => file.fileName.endsWith(".css"));
   assert.ok(app?.type === "chunk" && css?.type === "asset");
-  const bytes = gzipSync(app.code, { level: 9 }).toString("base64").length + Buffer.byteLength(String(css.source)) + 2500;
+  const bytes = gzipSync(app.code, { level: 9 }).toString("base64").length + gzipSync(String(css.source), { level: 9 }).toString("base64").length + 2500;
   assert.ok(bytes < 775_000, `viewer template budget exceeded: ${bytes}`);
 });
 

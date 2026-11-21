@@ -11,6 +11,7 @@ import { projectIdentity, readCache } from "./identity.ts";
 import { CATALOG, fpgaTemplate, partDef, type PartDef, type PinDef } from "../circuit/catalog.ts";
 import { boardLabels, boardObstacles, boardLedState, boardButtonContacts, boardDCReport, type BoardComponent, type BoardLabel } from "../circuit/boards.ts";
 import { CIRCUIT_LIMITS, releaseLegacySeating, snapOrigin, validEndpoint, emptyCircuit, nextId, pinKey, pinWorld, readCircuit, sizeOf, splitKey, type CircuitDoc, type JointQuality, type PartInst, type Rot } from "../circuit/model.ts";
+import { circuitArtwork } from "./drawing-export.ts";
 import { buildNets, type Nets } from "../circuit/nets.ts";
 import { assemblyIndex, assemblyChecks, autoArrange, connectRails, makeBreadboardJumper, previewSeating, railGroups, snapHole, KIT_LENGTHS, KIT_COLOURS, type AssemblyIndex, type Seating } from "../circuit/breadboard.ts";
 // Part and designer strings are registered eagerly: part names appear in the viewer too, in both languages.
@@ -295,7 +296,12 @@ export function drawPart(def: PartDef, inst: PartInst): string {
     let drawing = body("cv-ic") + label((def.w - 1) / 2, .65, def.physical?.label || def.name, Math.min(.55, def.w / Math.max(1, def.name.length * .6)), "cv-silk");
     if (def.physical) {
       const ph = def.physical, [ox, oy] = ph.origin ?? [0, 0];
-      drawing = `<rect x="${ox / 2.54}" y="${oy / 2.54}" width="${ph.body[0] / 2.54}" height="${ph.body[1] / 2.54}" fill="${esc(ph.color ?? "#28566b")}" stroke="#aebdca" stroke-width=".08"/>` + label((ox + ph.body[0] / 2) / 2.54, (oy + ph.body[1] / 2) / 2.54, ph.label || def.name, .5, "cv-silk") + def.pins.map(pin => { const pad=ph.pins.find(p=>p.id===pin.id)?.pad??ph.pad;return `<rect x="${pin.x-pad[0]/5.08}" y="${pin.y-pad[1]/5.08}" width="${pad[0]/2.54}" height="${pad[1]/2.54}" fill="#dcb56b"/>`; }).join("");
+      const leads = def.pins.map(pin => {
+        const x = Math.max(ox / 2.54, Math.min((ox + ph.body[0]) / 2.54, pin.x));
+        const y = Math.max(oy / 2.54, Math.min((oy + ph.body[1]) / 2.54, pin.y));
+        return x === pin.x && y === pin.y ? "" : `<line x1="${x}" y1="${y}" x2="${pin.x}" y2="${pin.y}" class="cv-lead"/>`;
+      }).join("");
+      drawing = leads + `<rect x="${ox / 2.54}" y="${oy / 2.54}" width="${ph.body[0] / 2.54}" height="${ph.body[1] / 2.54}" fill="${esc(ph.color ?? "#28566b")}" stroke="#aebdca" stroke-width=".08"/>` + label((ox + ph.body[0] / 2) / 2.54, (oy + ph.body[1] / 2) / 2.54, ph.label || def.name, .5, "cv-silk") + def.pins.map(pin => { const pad=ph.pins.find(p=>p.id===pin.id)?.pad??ph.pad;return `<rect x="${pin.x-pad[0]/5.08}" y="${pin.y-pad[1]/5.08}" width="${pad[0]/2.54}" height="${pad[1]/2.54}" fill="#dcb56b"/>`; }).join("");
     }
     if (def.role === "logic") drawing += `<circle cx=".25" cy="${def.h - 1.5}" r=".14" fill="#eee"/>`;
     drawing += def.pins.map(pin => label(pin.x, pin.y + .5, `${pin.number ?? pin.id} ${pin.label ?? ""}`, .3, "cv-silk")).join("");
@@ -376,13 +382,23 @@ export function drawPart(def: PartDef, inst: PartInst): string {
 
 interface PinHit { key: string; x: number; y: number; host: boolean; label: string }
 
+const CIRCUIT_STYLES = `<style>
+      .cv-dc-effects{pointer-events:none}.cv-dc-warm{fill:#ff8b29;opacity:var(--dc-warm,0);filter:blur(.25px)}
+      .cv .cv-cat{display:block}.cv-cat summary{cursor:pointer;font-weight:600;padding:9px 0}.cv-cat .cv-item{width:100%;margin-bottom:5px}.cv-cat [hidden]{display:none}.cv-item small{display:block;color:var(--sb-text-3);font-size:10px}.cv-lib>input{width:100%;margin:8px 0}.cv-lib>.sb-btn{width:100%;margin:3px 0}.cv .cv-cat[hidden]{display:none}.cv .cv-cat:not([open])>.cv-item{display:none}@media(max-width:850px){.cv .cv-lib{display:block;max-height:25vh}}
+      .cv-dc-label{font-size:.65px;fill:var(--sb-text);paint-order:stroke;stroke:var(--sb-bg);stroke-width:.12px}
+      .cv-dc-smoke{fill:none;stroke:#6b6461;stroke-width:.18;opacity:0;animation:cv-dc-wisp 1.4s ease-out 1}
+      @keyframes cv-dc-wisp{0%{opacity:0;transform:translateY(0)}20%{opacity:.4}100%{opacity:0;transform:translateY(-3px)}}
+      @media(prefers-reduced-motion:reduce){.cv-dc-smoke{animation:none;display:none}}
+      </style>`;
+const CIRCUIT_SVG = `<svg xmlns="http://www.w3.org/2000/svg"><defs><radialGradient id="cv-solder" cx="35%" cy="30%"><stop offset="0" stop-color="#ffffff"/><stop offset=".45" stop-color="#c9ced6"/><stop offset="1" stop-color="#7b828d"/></radialGradient></defs><g class="cv-world"></g><g class="cv-overlay"></g></svg>`;
+
 export class CircuitView {
   readonly root: HTMLElement;
   private readonly bench: Workbench;
   doc: CircuitDoc;
-  private readonly fpga: PartDef;
+  private readonly fpga?: PartDef;
   private readonly extra: PartDef[];
-  private get definitions(): PartDef[] { return [...(this.extra ?? []), ...CATALOG.filter(p=>p.family==="Imported PCBs"), ...(this.doc?.customParts ?? [])]; }
+  get definitions(): PartDef[] { return [...(this.extra ?? []), ...CATALOG.filter(p=>p.family==="Imported PCBs"), ...(this.doc?.customParts ?? [])]; }
   private svgEl!: SVGSVGElement;
   private world!: SVGGElement;
   private overlay!: SVGGElement;
@@ -460,13 +476,15 @@ export class CircuitView {
     this.root = root;
     this.bench = bench;
     if(!bench.viewer && typeof document!=="undefined") document.addEventListener("siliconbench:pcbs-changed", () => { if(this.mounted)this.refreshLibrary(); this.remote?.configure(this.doc,this.definitions); }, {signal:this.importedEvents.signal});
-    const def = bench.board.def;
-    const table = def.wiring?.tables["GPIO 2x20"] ?? [];
-    this.fpga = fpgaTemplate(def.name, Object.fromEntries(table.map((r) => [String(r[0]), String(r[1])])), def.id === "c5g" ? "JP9" : undefined);
-    this.extra = bench.circuitOnly ? [] : [this.fpga];
+    const def = bench.board?.def;
+    if (def && !bench.circuitOnly) {
+      const table = def.wiring?.tables["GPIO 2x20"] ?? [];
+      this.fpga = fpgaTemplate(def.name, Object.fromEntries(table.map((r) => [String(r[0]), String(r[1])])), def.id === "c5g" ? "JP9" : undefined);
+    }
+    this.extra = this.fpga ? [this.fpga] : [];
     this.storeKey = `circuit:${projectIdentity(bench.project)}`;
     this.source = bench.project.circuit === undefined ? "" : JSON.stringify(bench.project.circuit);
-    const saved = bench.viewer ? null : readCache(this.storeKey, `circuit:${def.id}:${bench.project.name}`, (value, legacy) => {
+    const saved = bench.viewer ? null : readCache(this.storeKey, `circuit:${def?.id ?? "breadboard"}:${bench.project.name}`, (value, legacy) => {
       const v = value as { source?: unknown; doc?: unknown; parts?: unknown } | null;
       if (v?.doc) return v.source === this.source ? v.doc : null;
       return legacy && Array.isArray(v?.parts) && !this.source ? v : null;
@@ -484,8 +502,10 @@ export class CircuitView {
       }).catch(() => this.workerFailed(t("Circuit worker unavailable; MCU execution stopped.")));
     } else this.runtimeError = t("Circuit worker unavailable; MCU execution stopped.");
     this.rebuild();
-    const pins = this.fpga.pins.map((q) => q.fpga).filter((q): q is string => !!q);
-    bench.host.send({ type: "watch", pins });
+    if (this.fpga) {
+      const pins = this.fpga.pins.map((q) => q.fpga).filter((q): q is string => !!q);
+      bench.host?.send({ type: "watch", pins });
+    }
     bench.externalTicks.push(() => this.tick());
   }
 
@@ -504,7 +524,7 @@ export class CircuitView {
   }
 
   private async mountThumbnails() {
-    await Promise.all([this.fpga, ...CATALOG, ...(this.doc.customParts ?? [])].map(async def => {
+    await Promise.all([...this.extra, ...CATALOG, ...(this.doc.customParts ?? [])].map(async def => {
       if (def.category === "boards") try { await loadBoardGeometry(def.type); } catch { /* Retain the available board drawing. */ }
       if (this.disposed) return;
       const button = [...this.root.querySelectorAll<HTMLElement>("[data-place]")].find(b => b.dataset.place === def.type);
@@ -521,7 +541,8 @@ export class CircuitView {
 
   private starter(): CircuitDoc {
     const doc = emptyCircuit();
-    doc.parts.push({ id: "board1", type: "fpga-board", x: 0, y: 0 }, { id: "bb1", type: "breadboard-half", x: 0, y: 12 });
+    if (this.fpga) doc.parts.push({ id: "board1", type: "fpga-board", x: 0, y: 0 });
+    doc.parts.push({ id: "bb1", type: "breadboard-half", x: 0, y: this.fpga ? 12 : 0 });
     return doc;
   }
 
@@ -530,14 +551,7 @@ export class CircuitView {
     if (this.bench?.viewer) return CircuitView.prototype.viewerMarkup.call(this);
     const lib = CircuitView.prototype.libraryMarkup.call(this);
     const tool = (id: Tool, ic: string, name: string, key: string) => `<button class="sb-btn sb-icon-only" data-tool="${id}" aria-pressed="${id === this.tool}" title="${t(name)} (${key})" aria-label="${t(name)}">${icon(ic)}</button>`;
-    return `<div class="cv"><style>
-      .cv-dc-effects{pointer-events:none}.cv-dc-warm{fill:#ff8b29;opacity:var(--dc-warm,0);filter:blur(.25px)}
-      .cv .cv-cat{display:block}.cv-cat summary{cursor:pointer;font-weight:600;padding:9px 0}.cv-cat .cv-item{width:100%;margin-bottom:5px}.cv-cat [hidden]{display:none}.cv-item small{display:block;color:var(--sb-text-3);font-size:10px}.cv-lib>input{width:100%;margin:8px 0}.cv-lib>.sb-btn{width:100%;margin:3px 0}.cv .cv-cat[hidden]{display:none}.cv .cv-cat:not([open])>.cv-item{display:none}@media(max-width:850px){.cv .cv-lib{display:block;max-height:25vh}}
-      .cv-dc-label{font-size:.65px;fill:var(--sb-text);paint-order:stroke;stroke:var(--sb-bg);stroke-width:.12px}
-      .cv-dc-smoke{fill:none;stroke:#6b6461;stroke-width:.18;opacity:0;animation:cv-dc-wisp 1.4s ease-out 1}
-      @keyframes cv-dc-wisp{0%{opacity:0;transform:translateY(0)}20%{opacity:.4}100%{opacity:0;transform:translateY(-3px)}}
-      @media(prefers-reduced-motion:reduce){.cv-dc-smoke{animation:none;display:none}}
-      </style>
+    return `<div class="cv">${CIRCUIT_STYLES}
       <div class="cv-bar">
         <div class="sb-seg">${tool("select", "M5 3l13 8-6 1.5L9 19z", "Select and move", "V")}${tool("wire", "M4 18c4 0 4-12 8-12s4 12 8 12M4 18h.01M20 18h.01", "Wire", "W")}${tool("solder", "M14 3l7 7-3 3-7-7zM11 6l-7 7v3h3l7-7M5 21h4", "Solder", "S")}${tool("delete", "trash", "Delete", "X")}${tool("probe", "M4 20 16 8M14 6l4 4M16 4l4 4M3 21l3-1", "Probe", "P")}</div>
         <button class="sb-btn" data-act="instruments" aria-expanded="false">${t("Serial plotter")}</button>
@@ -581,7 +595,7 @@ export class CircuitView {
       <details class="cv-text"><summary>${t("Parts, pins and connections")}</summary><div data-circuit-text></div></details>
       <div class="cv-body">
         <aside class="cv-lib">${lib}</aside>
-        <div class="cv-canvas" tabindex="0" role="region" aria-label="${t("Circuit canvas")}"><svg xmlns="http://www.w3.org/2000/svg"><defs><radialGradient id="cv-solder" cx="35%" cy="30%"><stop offset="0" stop-color="#ffffff"/><stop offset=".45" stop-color="#c9ced6"/><stop offset="1" stop-color="#7b828d"/></radialGradient></defs><g class="cv-world"></g><g class="cv-overlay"></g></svg><div class="cv-hint" data-hint></div><div class="cv-thermo" data-thermo hidden></div><div class="cv-tip" hidden></div></div>
+        <div class="cv-canvas" tabindex="0" role="region" aria-label="${t("Circuit canvas")}">${CIRCUIT_SVG}<div class="cv-hint" data-hint></div><div class="cv-thermo" data-thermo hidden></div><div class="cv-tip" hidden></div></div>
         <aside class="cv-props" data-props></aside>
       </div></div>`;
   }
@@ -589,19 +603,19 @@ export class CircuitView {
   private libraryMarkup(): string {
     if (typeof __VIEWER_BUILD__ !== "undefined" && __VIEWER_BUILD__) return "";
     const categories = new Map<string, PartDef[]>();
-    for (const d of [...(this.extra ?? [this.fpga]), ...CATALOG, ...(this.doc?.customParts ?? [])]) { const name = d.family ?? (d.category === "boards" ? "Boards" : d.category === "prototyping" ? "Prototyping" : "Parts"); if (!categories.has(name)) categories.set(name, []); categories.get(name)!.push(d); }
+    for (const d of [...(this.extra ?? []), ...CATALOG, ...(this.doc?.customParts ?? [])]) { const name = d.family ?? (d.category === "boards" ? "Boards" : d.category === "prototyping" ? "Prototyping" : "Parts"); if (!categories.has(name)) categories.set(name, []); categories.get(name)!.push(d); }
     return `<button class="sb-btn" data-design>${t("Design part")}</button><button class="sb-btn" data-library-export>${t("Export part library")}</button><label class="sb-btn">${t("Import part library")}<input type="file" accept=".json,application/json" data-library-import hidden></label><input class="sb-input" type="search" data-search aria-label="${t("Search parts")}" placeholder="${t("Search parts")}"><p class="sb-note" data-library-message role="status"></p>` + [...categories].map(([name, items]) => `<details class="cv-cat"${["Parts", "Indicators", "Custom parts"].includes(name) ? " open" : ""}><summary>${t(name)} (${items.length})</summary>${items.map(d => `<button class="cv-item" data-place="${esc(d.type)}" data-search-text="${esc(`${d.name} ${translationIn(d.name, "pt")} ${d.type} ${name} ${translationIn(name, "pt")}`)}" draggable="true" title="${esc(t(d.name))}"><svg viewBox="${boardViewBox(d)}" aria-hidden="true">${drawThumbnail(d)}</svg><span>${esc(t(d.name))}<small>${t(simulationFlag(d))}</small></span></button>`).join("")}</details>`).join("");
   }
 
   private viewerMarkup(): string {
-    return `<div class="cv cv-viewer">
+    return `<div class="cv cv-viewer">${CIRCUIT_STYLES}
       <div class="cv-bar"><button class="sb-btn" data-act="instruments" aria-expanded="false">${t("Serial plotter")}</button>
         <button class="sb-btn sb-icon-only" data-act="fit" title="${t("Fit to view")}" aria-label="${t("Fit to view")}">${icon("maximize")}</button>
         <span class="cv-status" data-status aria-live="polite"></span></div>
       <section class="cv-instruments" data-instruments aria-label="${t("Circuit instruments")}" hidden></section>
       <details class="cv-text"><summary>${t("Parts, pins and connections")}</summary><div data-circuit-text></div></details>
       <div class="cv-body" style="grid-template-columns:minmax(0,1fr)">
-        <div class="cv-canvas" tabindex="0" role="region" aria-label="${t("Circuit canvas")}"><svg xmlns="http://www.w3.org/2000/svg"><g class="cv-world"></g><g class="cv-overlay"></g></svg>
+        <div class="cv-canvas" tabindex="0" role="region" aria-label="${t("Circuit canvas")}">${CIRCUIT_SVG}
           <div class="cv-hint" data-hint></div><div class="cv-tip" hidden></div></div>
       </div></div>`;
   }
@@ -698,6 +712,7 @@ export class CircuitView {
     this.render();
     this.simulate();
     this.showAssemblyChecks();
+    this.bench?.updateSchematic?.();
   }
 
   private syncMcus() { this.remote?.configure(this.simulationDoc, this.definitions); }
@@ -967,7 +982,7 @@ export class CircuitView {
     const m = new Map<string, 0 | 1>(), f = this.bench.frame;
     for (const p of this.doc.parts) {
       if (p.type !== "fpga-board" || !f?.pins) continue;
-      for (const pin of this.fpga.pins) { const v = pin.fpga ? f.pins[pin.fpga] : null; if (v === 0 || v === 1) m.set(pinKey(p.id, pin.id), v); }
+      for (const pin of (this.fpga?.pins ?? [])) { const v = pin.fpga ? f.pins[pin.fpga] : null; if (v === 0 || v === 1) m.set(pinKey(p.id, pin.id), v); }
     }
     return m;
   }
@@ -988,7 +1003,7 @@ export class CircuitView {
   private receiveCircuit(packet: CircuitPacket) {
     if (!this.nets || this.disposed) return;
     if (packet.damage && JSON.stringify(packet.damage) !== JSON.stringify(this.doc.damage ?? {})) {
-      this.doc.damage = packet.damage; this.persist(); if (this.mounted) this.renderProps();
+      this.doc.damage = packet.damage; this.persist(); if (this.mounted) this.renderProps(); this.bench?.updateSchematic?.();
     }
     const levels = new Map(packet.levels), voltages = new Map(packet.voltages);
     this.state = { dc: packet.dc, level: key => levels.get(this.nets!.net(key)) ?? null, voltage: key => voltages.get(this.nets!.net(key)) ?? null, leds: new Map(packet.leds), segments: new Map(packet.segments), warnings: packet.warnings };
@@ -1003,13 +1018,13 @@ export class CircuitView {
   private sendExternal() {
     if (!this.state || this.bench.testExecution) return;
     const ext: Record<string, number | null> = {};
-    for (const p of this.doc.parts) if (p.type === "fpga-board") for (const pin of this.fpga.pins) if (pin.fpga && this.bench.info?.pins[pin.fpga]) {
+    for (const p of this.doc.parts) if (p.type === "fpga-board") for (const pin of (this.fpga?.pins ?? [])) if (pin.fpga && this.bench.info?.pins[pin.fpga]) {
       const out = this.bench.frame?.pins?.[pin.fpga];
       if (out !== 0 && out !== 1) ext[pin.fpga] = this.state.level(pinKey(p.id, pin.id));
     }
     for (const key in this.sent) if (!(key in ext)) ext[key] = null;
     const diff = Object.fromEntries(Object.entries(ext).filter(([k,v]) => this.sent[k] !== v));
-    if (Object.keys(diff).length) { this.bench.host.send({ type: "external", levels: diff }); for (const [key, value] of Object.entries(diff)) { if (value === null) delete this.sent[key]; else this.sent[key] = value; } }
+    if (Object.keys(diff).length) { this.bench.host?.send({ type: "external", levels: diff }); for (const [key, value] of Object.entries(diff)) { if (value === null) delete this.sent[key]; else this.sent[key] = value; } }
   }
 
   private evaluateLocal(input: SimInput) {
@@ -1019,7 +1034,7 @@ export class CircuitView {
     this.failures ??= new FailureTracker();
     if (state.dc && this.failures.update(this.doc, this.nets!, state.dc, seconds, input)) {
       this.localEvaluator = createEvaluator(this.doc, this.nets!); state = this.localEvaluator.update(input).state;
-      this.persist(); if (this.mounted) this.renderProps();
+      this.persist(); if (this.mounted) this.renderProps(); this.bench?.updateSchematic?.();
     }
     return state;
   }
@@ -1027,7 +1042,7 @@ export class CircuitView {
   simulate(paint = true) {
     if (this.remote || this.remotePending) {
       const frame = this.bench.frame;
-      const input = { powered: frame?.powered !== false, running: frame?.running !== false, testing: this.bench.testExecution, pins: frame?.pins ?? {} };
+      const input = { powered: frame?.powered !== false, running: frame?.running ?? this.bench.circuitRunning !== false, testing: this.bench.testExecution, pins: frame?.pins ?? {} };
       const key = JSON.stringify(input);
       if (this.remote && key !== this.lastRemoteInput) { this.lastRemoteInput = key; this.remote.update(input); }
       if (paint && this.state) this.paintState(this.state);
@@ -1040,7 +1055,7 @@ export class CircuitView {
       const unpowered = new Set(f && !f.powered ? this.doc.parts.filter((p) => p.type === "fpga-board").map((p) => p.id) : []);
       const weak = new Map<string, 0 | 1>(), voltages = new Map<string, number>();
       for (const p of this.doc.parts) {
-        if (p.type === "fpga-board") for (const pin of this.fpga.pins) voltages.set(pinKey(p.id, pin.id), f?.pins?.[pin.fpga ?? ""] === 0 ? 0 : 3.3);
+        if (p.type === "fpga-board") for (const pin of (this.fpga?.pins ?? [])) voltages.set(pinKey(p.id, pin.id), f?.pins?.[pin.fpga ?? ""] === 0 ? 0 : 3.3);
         if (this.def(p)?.role === "avr") {
           const reset = this.def(p)?.pins.find(q => (q.label ?? q.id) === "RESET");
           if (reset) weak.set(pinKey(p.id, reset.id), 1);
@@ -1051,7 +1066,7 @@ export class CircuitView {
       const ext: Record<string, number | null> = {}, info = this.bench.info;
       for (const p of this.doc.parts) {
         if (p.type !== "fpga-board") continue;
-        for (const pin of this.fpga.pins) {
+        for (const pin of (this.fpga?.pins ?? [])) {
           if (!pin.fpga || !info?.pins[pin.fpga]) continue;
           const out = f?.pins?.[pin.fpga];
           if (out === 0 || out === 1) continue;
@@ -1062,7 +1077,7 @@ export class CircuitView {
       for (const k in this.sent) if (!(k in ext)) ext[k] = null;
       const diff: Record<string, number | null> = {};
       for (const k in ext) if (this.sent[k] !== ext[k]) diff[k] = ext[k];
-      if (Object.keys(diff).length) { this.bench.host.send({ type: "external", levels: diff }); for (const k in diff) { if (diff[k] === null) delete this.sent[k]; else this.sent[k] = diff[k]; } }
+      if (Object.keys(diff).length) { this.bench.host?.send({ type: "external", levels: diff }); for (const k in diff) { if (diff[k] === null) delete this.sent[k]; else this.sent[k] = diff[k]; } }
       if (!paint) return;
       this.paintState(st);
     } finally { this.resolving = false; }
@@ -1863,6 +1878,8 @@ export class CircuitView {
 
   load(raw: unknown) { if (this.bench?.viewer) return; this.snapshot(); this.migrationWarning = ""; this.doc = readCircuit(raw, this.definitions, warning => { this.migrationWarning = warning; }); this.animatedFailures = new Set(Object.keys(this.doc.damage ?? {})); this.selected = null; this.changed(); if (this.mounted) this.refreshLibrary(); this.fit(); }
 
+  artwork(): string { return circuitArtwork(this.svgEl, t("Circuit")); }
+
   frameChanged() { this.simulate(false); }
 
   resumeAfterTest() { this.sent = {}; this.simulate(); }
@@ -1897,7 +1914,7 @@ export class CircuitView {
     this.closeGestures();
     this.closeDevices();
     this.instruments?.dispose();
-    if (Object.keys(this.sent).length) this.bench.host.send({ type: "external", levels: Object.fromEntries(Object.keys(this.sent).map(k => [k, null])) });
+    if (Object.keys(this.sent).length) this.bench.host?.send({ type: "external", levels: Object.fromEntries(Object.keys(this.sent).map(k => [k, null])) });
     this.sent = {};
   }
 }

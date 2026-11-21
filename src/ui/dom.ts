@@ -28,11 +28,14 @@ export const $ = <T extends Element = HTMLElement>(root: ParentNode, sel: string
 
 export function download(name: string, data: Blob | string, type = "application/octet-stream") {
   const blob = typeof data === "string" ? new Blob([data], { type }) : data;
-  const a = h("a", { href: URL.createObjectURL(blob), download: name });
+  const url = URL.createObjectURL(blob);
+  const a = h("a", { href: url, download: name, hidden: true });
   document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  try { a.click(); }
+  finally {
+    setTimeout(() => a.remove(), 0);
+    setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  }
 }
 
 export const storage = {

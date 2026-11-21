@@ -14,7 +14,7 @@ import { getLang, setLang, t } from "./ui/i18n.ts";
 import { icon } from "./ui/icons.ts";
 import { installLegacyApi } from "./ui/legacy.ts";
 import { routeExternalLinks } from "./ui/external.ts";
-import type { Workbench } from "./ui/workbench.ts";
+import type { ExportKind, Workbench } from "./ui/workbench.ts";
 
 const BOARDS = `${import.meta.env.BASE_URL}boards`;
 const ICON_URL = `${import.meta.env.BASE_URL}icon.svg`;
@@ -40,7 +40,10 @@ function shell(embedded: Embedded | null, addBoard: (board: BoardPackage) => voi
       <div class="sb-menu"><button class="sb-tool" data-top="export" aria-label="${t("Export")}" aria-haspopup="menu" aria-expanded="false">${icon("download")}<span>${t("Export")}</span></button>
         <div role="menu" hidden>
           <button role="menuitem" data-export="png">${icon("camera")}${t("PNG image of the focused view")}</button>
-          <button role="menuitem" data-export="svg">${icon("front")}${t("Board drawing (SVG)")}</button>
+          <button role="menuitem" data-export="svg">${icon("front")}${t("SVG drawing of the focused view")}</button>
+          <button role="menuitem" data-export="pdf">${icon("doc")}${t("Circuit or schematic drawing (PDF)")}</button>
+          <button role="menuitem" data-export="holes-csv">${icon("list")}${t("Holes and connections (CSV)")}</button>
+          <button role="menuitem" data-export="holes-tex">${icon("list")}${t("Holes and connections (LaTeX)")}</button>
           <button role="menuitem" data-export="components">${icon("list")}${t("Component list (CSV)")}</button>
           <button role="menuitem" data-export="pins">${icon("pin")}${t("Pin table (CSV)")}</button>
           <button role="menuitem" data-export="viewer">${icon("doc")}${t("HTML viewer of the project (single file)")}</button>
@@ -132,7 +135,7 @@ async function start() {
     let candidate: Workbench | undefined;
     const candidateRoot = h("div", { hidden: true });
     try {
-      const board = await boardFor(project.board);
+      const board = project.board ? await boardFor(project.board) : undefined;
       if (!opens.current(generation)) return false;
       const { Workbench } = await import("./ui/workbench.ts");
       if (!opens.current(generation)) return false;
@@ -150,9 +153,10 @@ async function start() {
       welcome.hidden = true;
       boot.hidden = true;
       mount.hidden = false;
-      $(app, "[data-subtitle]").textContent = embedded?.options?.subtitle ?? `${project.name} · ${board.def.name}`;
+      $(app, "[data-subtitle]").textContent = embedded?.options?.subtitle ?? `${project.name} · ${board?.def.name ?? t("Circuit")}`;
       (window as unknown as { siliconbench: Workbench }).siliconbench = bench;
-      if (embedded?.options?.legacyApi) installLegacyApi(bench, app);
+      if (board && embedded?.options?.legacyApi) installLegacyApi(bench, app);
+      app.querySelectorAll<HTMLButtonElement>("[data-export=components], [data-export=pins]").forEach(button => { button.hidden = !board; });
       runExtension();
       document.dispatchEvent(new CustomEvent("siliconbench:ready", { detail: bench }));
       if (!embedded?.project) rememberProject(bench.projectFile());
@@ -185,8 +189,12 @@ async function start() {
     $<HTMLElement>(app, '[data-tab="board"]').click();
   };
   welcome.innerHTML = `<div class="sb-welcome">
-    <div class="sb-hero"><h1>${t("Open a project")}</h1><p>${t("Simulate synthesised FPGA designs on a virtual board, cycle by cycle, in the browser.")}</p>
+    <div class="sb-hero"><h1>${t("Open a project")}</h1><p>${t("Build a breadboard circuit or simulate a synthesised FPGA design.")}</p>
       <label class="sb-drop" data-drop tabindex="0">${icon("upload")}<b>${t("Drop a project package here")}</b><span>${t("or click to choose a .sbproj project or .json package, or a netlist (.v) with its constraints (.qsf, .xdc, .pcf)")}</span><input type="file" class="sb-visually-hidden" multiple accept=".sbproj,.json,.v,.qsf,.xdc,.pcf" data-file></label>
+      <form class="sb-form" data-new-circuit>
+        <label>${t("Project name")}<input class="sb-input" name="projectName" required maxlength="80" value="${esc(t("Breadboard project"))}"></label>
+        <button class="sb-btn sb-primary" type="submit">${t("Create breadboard project")}</button>
+      </form>
       <p><button class="sb-btn sb-primary" data-write-verilog>${t("Write Verilog")}</button></p>
       <div class="sb-form">
         <label>${t("Board")}<select class="sb-select" data-board>${[...boards.values()].map((b) => `<option value="${esc(b.def.id)}">${esc(b.def.name)}</option>`).join("")}${index.map((b) => `<option value="${esc(b.id)}">${esc(b.name)}</option>`).join("")}</select></label>
@@ -201,6 +209,11 @@ async function start() {
       <pre class="sb-cmd">python tools/package_project.py project.qsf -g CLK_HZ=1000 --clock-hz 1000</pre>
       <ol class="sb-steps"><li><kbd>Space</kbd> <span>${t("Run or pause")}</span> · <kbd>Ctrl</kbd>+<kbd>S</kbd> <span>${t("Save project")}</span> · <kbd>?</kbd> <span>${t("Keyboard shortcuts")}</span></li><li><span>${t("Magnifier")}</span> · <span>${t("Components")}</span> · <span>${t("Wiring")}</span> · <span>${t("Logic analyser")}</span></li></ol></div>
   </div>`;
+  $<HTMLFormElement>(welcome, "[data-new-circuit]").onsubmit = e => {
+    e.preventDefault();
+    const name = $<HTMLInputElement>(welcome, "[name=projectName]").value.trim() || t("Breadboard project");
+    void open(normalizeProject({ format: PROJECT_FORMAT, formatVersion: PROJECT_FORMAT_VERSION, name }));
+  };
   const showEditor = async (project?: ProjectPackage) => (await import("./ui/hdl-editor.ts")).editHdl({
     boards: [...new Map([...index.map(b => [b.id, { id: b.id, name: b.name }] as const), ...[...boards.values()].map(b => [b.def.id, { id: b.def.id, name: b.def.name }] as const)]).values()],
     project,
@@ -254,7 +267,7 @@ ${diagnostic(e)}`); }
     if (!box || embedded?.project) return;
     const list = recentProjects();
     box.hidden = !list.length;
-    box.querySelector("ul")!.innerHTML = list.map((r, i) => `<li><button class="sb-btn" data-recent-open="${i}">${icon("play")}<span>${esc(r.name)}</span></button><span class="sb-note">${esc(r.project.board)} · ${esc(new Date(r.at).toLocaleString(getLang() === "pt" ? "pt-BR" : "en"))}</span><button class="sb-tool" data-recent-remove="${i}" title="${t("Remove from the list")}" aria-label="${t("Remove from the list")}">×</button></li>`).join("");
+    box.querySelector("ul")!.innerHTML = list.map((r, i) => `<li><button class="sb-btn" data-recent-open="${i}">${icon("play")}<span>${esc(r.name)}</span></button><span class="sb-note">${esc(r.project.board ?? t("Circuit"))} · ${esc(new Date(r.at).toLocaleString(getLang() === "pt" ? "pt-BR" : "en"))}</span><button class="sb-tool" data-recent-remove="${i}" title="${t("Remove from the list")}" aria-label="${t("Remove from the list")}">×</button></li>`).join("");
     box.querySelectorAll<HTMLElement>("[data-recent-open]").forEach((b) => { b.onclick = () => { const r = recentProjects()[Number(b.dataset.recentOpen)]; if (r) void open(normalizeProject(r.project)); }; });
     box.querySelectorAll<HTMLElement>("[data-recent-remove]").forEach((b) => { b.onclick = () => { forgetProject(Number(b.dataset.recentRemove)); renderRecent(); }; });
   };
@@ -280,7 +293,7 @@ ${diagnostic(e)}`); }
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "s") { if (bench) { e.preventDefault(); bench.saveProject(); if (!embedded?.project) rememberProject(bench.projectFile()); } return; }
     if (e.key === "?" && !typing && !e.ctrlKey && !e.metaKey) { e.preventDefault(); if (shortcuts.open) shortcuts.close(); else shortcuts.showModal(); }
   });
-  app.querySelectorAll<HTMLElement>("[data-export]").forEach((b) => { b.onclick = () => bench && void bench.exportAs(b.dataset.export as "png"); });
+  app.querySelectorAll<HTMLElement>("[data-export]").forEach((b) => { b.onclick = () => bench && void bench.exportAs(b.dataset.export as ExportKind); });
   $(app, "[data-top=capture]").onclick = () => bench && void bench.capture(true);
 
   buildHelp($(app, "[data-help]"));
@@ -303,7 +316,7 @@ void start();
 interface RecentProject { name: string; at: number; project: ProjectPackage }
 const RECENT_KEY = "siliconbench:recent-projects", RECENT_MAX = 6, RECENT_BYTES = 3_000_000;
 function recentProjects(): RecentProject[] {
-  try { const list = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]"); return Array.isArray(list) ? list.filter((r) => r && typeof r.name === "string" && typeof r.at === "number" && r.project && typeof r.project.board === "string") : []; } catch { return []; }
+  try { const list = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]"); return Array.isArray(list) ? list.filter((r) => r && typeof r.name === "string" && typeof r.at === "number" && r.project && (r.project.board === undefined || typeof r.project.board === "string")) : []; } catch { return []; }
 }
 function rememberProject(project: ProjectPackage) {
   try {

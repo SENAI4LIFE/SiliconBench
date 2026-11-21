@@ -310,7 +310,8 @@ test("C3/C14/C17/C19/C20: interaction parity, keyboard momentary release, pane f
   let focus = 0; bindPaneFocus(asElement(button), () => focus++); button.emit("focusin"); assert.equal(focus, 1);
   inputAccessibility(asElement(button), "toggle", 1); assert.equal(button.getAttribute("aria-checked"), "true");
   inputAccessibility(asElement(button), "toggle", 0); assert.equal(button.getAttribute("aria-checked"), "false");
-  for (const view of ["circuit", "notes", "tests", "components"]) assert.equal(supportsImageExport(view, "png"), false);
+  for (const view of ["notes", "tests", "components"]) assert.equal(supportsImageExport(view, "png"), false);
+  for (const view of ["circuit", "schematic"]) for (const type of ["png", "svg", "pdf"] as const) assert.equal(supportsImageExport(view, type), true);
   assert.equal(supportsImageExport("analyser", "png"), true); assert.equal(supportsImageExport("3d", "svg"), false);
 });
 

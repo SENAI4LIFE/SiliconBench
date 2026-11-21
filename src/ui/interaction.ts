@@ -23,5 +23,5 @@ export function inputAccessibility(element: Element, mode: string, value: number
   element.setAttribute(mode === "toggle" ? "aria-checked" : "aria-pressed", String(!!value));
 }
 
-export const supportsImageExport = (view: string, kind: "png" | "svg") =>
-  (kind === "svg" ? ["top", "bottom"] : ["top", "bottom", "3d", "analyser"]).includes(view);
+export const supportsImageExport = (view: string, kind: "png" | "svg" | "pdf") =>
+  view === "circuit" || view === "schematic" || (kind !== "pdf" && (view === "top" || view === "bottom" || (kind === "png" && (view === "3d" || view === "analyser"))));

@@ -25,21 +25,22 @@ export class TestsView {
 
   private render() {
     const r = this.root;
+    const unavailable = !this.bench.board;
     r.innerHTML = `<div class="sb-tests">
       <div class="sb-nb-bar"><h3 class="sb-tests-title">${icon("check")}${t("Tests")}</h3>
         <div class="sb-nb-tools">
           <div class="sb-seg"><button class="sb-btn" data-mode="real" aria-pressed="${this.realTime}">${t("Real time")}</button><button class="sb-btn" data-mode="fast" aria-pressed="${!this.realTime}">${t("Fast")}</button></div>
-          <button class="sb-btn sb-primary" data-all${this.suites.length ? "" : " disabled"}>${icon("play")}<span>${t("Run all")}</span></button>
+          <button class="sb-btn sb-primary" data-all${this.suites.length && !unavailable ? "" : " disabled"}>${icon("play")}<span>${t("Run all")}</span></button>
           <button class="sb-btn" data-stop disabled>${icon("pause")}<span>${t("Stop")}</span></button>
           ${this.bench.viewer ? "" : `<button class="sb-btn sb-ghost sb-icon-only" data-export title="${t("Export tests (JSON)")}">${icon("download")}</button>
           <label class="sb-btn sb-ghost sb-icon-only" title="${t("Import tests (JSON)")}">${icon("upload")}<input type="file" accept=".json,application/json" class="sb-visually-hidden" data-import></label>
           `}
         </div></div>
-      <p class="sb-note" data-summary>${this.suites.length ? t("Each scenario powers the board off and on, then replays its inputs and checks the outputs.") : t(this.bench.viewer ? "This project has no tests." : "This project has no tests. Import a tests.json or add tests to the project package.")}</p>
-      <p class="sb-note">${t("Tests isolate FPGA inputs from the circuit and suspend MCUs; connected-system tests are not supported.")}</p>
+      <p class="sb-note" data-summary>${this.suites.length ? t(unavailable ? "Not applicable without an FPGA board." : "Each scenario powers the board off and on, then replays its inputs and checks the outputs.") : t(this.bench.viewer ? "This project has no tests." : "This project has no tests. Import a tests.json or add tests to the project package.")}</p>
+      ${unavailable ? "" : `<p class="sb-note">${t("Tests isolate FPGA inputs from the circuit and suspend MCUs; connected-system tests are not supported.")}</p>`}
       <div class="sb-error" data-err hidden></div>
       ${this.suites.map((s, si) => `<section class="sb-panel sb-suite"><h3>${esc(s.name)}</h3>${s.description ? `<p class="sb-note">${esc(s.description)}</p>` : ""}
-        ${s.scenarios.map((sc, ci) => `<div class="sb-scn" data-scn="${si}:${ci}"><div class="sb-nb-scn-head"><b>${esc(sc.name)}</b><span class="sb-scn-res" data-res></span><button class="sb-btn" data-run="${si}:${ci}">${icon("play")}<span>${t("Run")}</span></button></div>
+        ${s.scenarios.map((sc, ci) => `<div class="sb-scn" data-scn="${si}:${ci}"><div class="sb-nb-scn-head"><b>${esc(sc.name)}</b><span class="sb-scn-res" data-res>${unavailable ? t("Not applicable") : ""}</span><button class="sb-btn" data-run="${si}:${ci}"${unavailable ? " disabled" : ""}>${icon("play")}<span>${t("Run")}</span></button></div>
           ${sc.description ? `<p class="sb-note">${esc(sc.description)}</p>` : ""}
           <ol class="sb-nb-steps">${this.items(sc).map((label, k) => `<li data-item="${k}"><span>${esc(label)}</span><code data-got></code><b data-mark></b></li>`).join("")}</ol></div>`).join("")}</section>`).join("")}
     </div>`;
@@ -53,7 +54,7 @@ export class TestsView {
       const f = (e.target as HTMLInputElement).files?.[0];
       if (!f) return;
       if (this.runner) { this.runner.cancel(); return; }
-      try { this.suites = validateTests(JSON.parse(await f.text()), this.bench.board.def); this.render(); }
+      try { this.suites = validateTests(JSON.parse(await f.text()), this.bench.board?.def); this.render(); }
       catch (err) { const el = $(r, "[data-err]"); el.hidden = false; el.textContent = diagnostic(err); }
     };
     }
@@ -64,7 +65,7 @@ export class TestsView {
   }
 
   private async run(list: [number, number][]) {
-    if (runnerBusy()) return;
+    if (runnerBusy() || !this.bench.board || !this.bench.host) return;
     const r = this.root;
     const buttons = [...r.querySelectorAll<HTMLButtonElement>("[data-run], [data-all]")];
     buttons.forEach((b) => { b.disabled = true; });

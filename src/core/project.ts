@@ -12,12 +12,12 @@ export interface ProjectPackage {
   format: typeof PROJECT_FORMAT;
   formatVersion: number;
   name: string;
-  board: string;
+  board?: string;
   top?: string;
   clockHz: number;
-  netlist: string;
+  netlist?: string;
   sources?: SourceFile[];
-  constraints: { name: string; text: string };
+  constraints?: { name: string; text: string };
   details?: [string, string][];
   roles?: Record<string, string>;
   roleLabel?: string;
@@ -36,9 +36,12 @@ export function normalizeProject(raw: unknown): ProjectPackage {
   if (r.format === PROJECT_FORMAT) {
     if (r.formatVersion !== PROJECT_FORMAT_VERSION) throw new Error(`Unsupported project formatVersion ${String(r.formatVersion)}`);
     const p = r as unknown as ProjectPackage;
-    if (!str(p.netlist)) throw new Error("Project package has no netlist");
-    if (!p.constraints || typeof p.constraints.text !== "string" || typeof p.constraints.name !== "string") throw new Error("Project package has no constraints");
-    if (!str(p.name) || !str(p.board)) throw new Error("Project package needs a name and a board");
+    if (!str(p.name)) throw new Error("Project package needs a name");
+    if (p.board !== undefined && !str(p.board)) throw new Error("Project board id must be a non-empty string");
+    if (p.board !== undefined ? !str(p.netlist) : p.netlist !== undefined && typeof p.netlist !== "string") throw new Error("Project package has no netlist");
+    if (p.board !== undefined || p.constraints !== undefined) {
+      if (!p.constraints || typeof p.constraints.text !== "string" || typeof p.constraints.name !== "string") throw new Error("Project package has no constraints");
+    }
     if (p.top !== undefined && typeof p.top !== "string") throw new Error("Project top must be a string");
     if (p.details !== undefined && !(Array.isArray(p.details) && p.details.every((d) => Array.isArray(d) && typeof d[0] === "string" && typeof d[1] === "string"))) throw new Error("Project details must be [label, value] pairs");
     if (p.roles !== undefined && !(p.roles && typeof p.roles === "object" && !Array.isArray(p.roles) && Object.values(p.roles).every((v) => typeof v === "string"))) throw new Error("Project roles must map component ids to text");

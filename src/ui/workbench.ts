@@ -1,3 +1,7 @@
+import { CONNECTION_HEADERS, connectionRows, latexTable } from "../circuit/connections.ts";
+import { buildSchematic, schematicSvg } from "../circuit/schematic.ts";
+import { canvasPng, parseArtwork, rasterSvg } from "./drawing-export.ts";
+import { svgToPdf } from "./vector-pdf.ts";
 import { assertPcb } from "../core/pcb.ts";
 import { assertDataBudget } from "../core/budgets.ts";
 import { normalizeProject } from "../core/project.ts";
@@ -26,11 +30,12 @@ import { TestsView } from "./tests-view.ts";
 import { loadThree, View3D, type BoardPoint } from "./view3d.ts";
 import { boardDiagram, componentDiagram, connectionsOf, groupTable } from "./wiring.ts";
 
-export type ViewId = "pcb" | "top" | "bottom" | "3d" | "wiring" | "components" | "electronics" | "analyser" | "layers" | "notes" | "tests" | "circuit";
+export type ViewId = "pcb" | "top" | "bottom" | "3d" | "wiring" | "components" | "electronics" | "analyser" | "layers" | "notes" | "tests" | "circuit" | "schematic";
 const VIEWS: [ViewId, string, IconName][] = [
-  ["pcb", "PCB", "layers"], ["top", "Top", "front"], ["bottom", "Bottom", "back"], ["3d", "3D", "cube"], ["wiring", "Wiring", "wiring"], ["circuit", "Circuit", "breadboard"],
+  ["pcb", "PCB", "layers"], ["top", "Top", "front"], ["bottom", "Bottom", "back"], ["3d", "3D", "cube"], ["wiring", "Wiring", "wiring"], ["circuit", "Circuit", "breadboard"], ["schematic", "Schematic", "wiring"],
   ["components", "Components", "list"], ["electronics", "Electronics", "chip"], ["analyser", "Logic analyser", "wave"], ["layers", "Layers", "layers"], ["tests", "Tests", "check"], ["notes", "Docs", "doc"]
 ];
+export type ExportKind = "png" | "svg" | "pdf" | "holes-csv" | "holes-tex" | "components" | "pins" | "layout" | "viewer";
 type Tree = number | ["row" | "col", Tree, Tree];
 const LAYOUTS: Record<string, Tree> = { "1": 0, "2v": ["row", 0, 1], "2h": ["col", 0, 1], "3": ["row", 0, ["col", 1, 2]], "4": ["col", ["row", 0, 1], ["row", 2, 3]] };
 const leaves = (n: Tree): number => (typeof n === "number" ? 1 : leaves(n[1]) + leaves(n[2]));
@@ -49,20 +54,21 @@ export interface WorkbenchOptions {
   views?: ViewId[];
   layout?: ViewerLayout;
 }
-export const CIRCUIT_ONLY_VIEWS: ViewId[] = ["circuit", "notes", "tests"];
+export const CIRCUIT_ONLY_VIEWS: ViewId[] = ["circuit", "schematic", "tests", "notes"];
 
 export class Workbench {
   readonly viewer: boolean;
   readonly root: HTMLElement;
-  readonly board: BoardPackage;
+  readonly board?: BoardPackage;
   readonly project: ProjectPackage;
-  readonly host: EngineHost;
+  readonly host?: EngineHost;
+  circuitRunning = true;
   info: EngineInfo | null = null;
   readonly ready: Promise<void>;
   private rejectReady!: (error: unknown) => void;
   private resolveReady!: () => void;
   frame: Frame | null = null;
-  private readonly front: BoardView;
+  private readonly front?: BoardView;
   private readonly back: BoardView | null;
   private pcbView: PcbView | null = null;
   private view3d: View3D | null = null;
@@ -92,32 +98,38 @@ export class Workbench {
   private schematicUrl: string | null = null;
   private inspectorReturn: HTMLElement | null = null;
 
-  constructor(root: HTMLElement, board: BoardPackage, project: ProjectPackage, opt: WorkbenchOptions = {}) {
-    assertDataBudget(board);
-    const errors = validateBoard(board.def);
-    if (errors.length) throw new Error(errors.join("\n"));
+  constructor(root: HTMLElement, board: BoardPackage | undefined, project: ProjectPackage, opt: WorkbenchOptions = {}) {
     project = normalizeProject(project);
-    if (board.pcbDocument) assertPcb(board.pcbDocument);
+    if (!project.board) board = undefined;
+    else if (!board) throw new Error(t("The viewer has no embedded project or board."));
+    if (board) {
+      assertDataBudget(board);
+      const errors = validateBoard(board.def);
+      if (errors.length) throw new Error(errors.join("\n"));
+      if (board.pcbDocument) assertPcb(board.pcbDocument);
+    }
     this.root = root;
     this.board = board;
     this.project = project;
     this.viewer = VIEWER_BUILD || opt.viewer === true;
     // Options embedded in an exported page are untrusted: keep only known views and a valid arrangement.
-    const known = (v: unknown): v is ViewId => typeof v === "string" && VIEWS.some((x) => x[0] === v) && (v !== "bottom" || !!board.back);
-    const allowed = Array.isArray(opt.views) ? opt.views.filter(known) : [];
+    const known = (v: unknown): v is ViewId => typeof v === "string" && VIEWS.some((x) => x[0] === v) && (v !== "bottom" || !!board?.back);
+    const allowed = !board ? CIRCUIT_ONLY_VIEWS : Array.isArray(opt.views) ? opt.views.filter(known) : [];
     if (allowed.length) this.allowed = new Set(allowed);
-    const def = board.def;
+    const def = board?.def;
     try {
       root.classList.add("sb-workbench");
       root.innerHTML = this.template();
-      this.front = new BoardView(board.front, "front", def.name);
-      this.back = board.back ? new BoardView(board.back, "back", t("Board bottom")) : null;
-      root.querySelector(".sb-lens use")?.setAttribute("href", "#" + this.front.root.id);
-      this.front.addCables(def.model3d?.cables ?? [], def.units.mmPerUnit);
-      $(root, '[data-v="top"] .sb-board-frame').appendChild(this.front.svg);
+      this.back = board?.back ? new BoardView(board.back, "back", t("Board bottom")) : null;
+      if (board && def) {
+        this.front = new BoardView(board.front, "front", def.name);
+        root.querySelector(".sb-lens use")?.setAttribute("href", "#" + this.front.root.id);
+        this.front.addCables(def.model3d?.cables ?? [], def.units.mmPerUnit);
+        $(root, '[data-v="top"] .sb-board-frame').appendChild(this.front.svg);
+      }
       if (this.back) $(root, '[data-v="bottom"] .sb-board-frame').appendChild(this.back.svg);
       else root.querySelector('[data-view="bottom"]')?.remove();
-      const saved = this.viewer ? null : (() => { try { return JSON.parse(storage.get("layout:" + def.id) ?? "null") as Layout | null; } catch { return null; } })();
+      const saved = this.viewer ? null : (() => { try { return JSON.parse(storage.get(this.layoutKey()) ?? "null") as Layout | null; } catch { return null; } })();
       const raw = opt.layout;
       const normalize = (value: unknown): Layout => {
         const r = value && typeof value === "object" ? value as Partial<Layout> : {};
@@ -131,7 +143,7 @@ export class Workbench {
       const index = (n: unknown, panes: number) => typeof n === "number" && Number.isInteger(n) && n >= 0 && n < panes ? n : null;
       const given = raw ? normalize(raw) : null;
       this.layout = given ?? normalize(saved);
-      if (this.allowed && !given) this.layout = { layout: "1", views: [...this.allowed], ratios: {}, layers: {} };
+      if (this.allowed && !given && (board || !saved)) this.layout = { layout: "1", views: [...this.allowed], ratios: {}, layers: {} };
       this.layout.views = this.layout.views.map((v) => (this.views().includes(v) ? v : this.views()[0]));
       if (given) { const panes = leaves(LAYOUTS[given.layout]); this.focus = index(raw!.focus, panes) ?? 0; this.maximised = index(raw!.maximised, panes); }
       while (this.layout.views.length < 4) this.layout.views.push(this.views()[this.layout.views.length % this.views().length]);
@@ -144,24 +156,26 @@ export class Workbench {
       }
 
       this.ready = new Promise((ok, fail) => { this.resolveReady = ok; this.rejectReady = fail; });
-      this.host = createHost(!opt.mainThread);
       void this.ready.catch(() => {});
-      this.host.onReply((r) => {
-        if (this.disposer.signal.aborted) return;
-        if (r.type === "error") { this.rejectReady(new Error(r.message)); this.cancels.forEach((c) => c(r.message)); opt.onError?.(diagnostic(r.message)); this.toast(diagnostic(r.message)); return; }
-        if (r.type === "ready") { try { this.info = r.info; this.setup(); this.apply(r.frame); this.resolveReady(); } catch (error) { this.rejectReady(error); } return; }
-        this.apply(r.frame);
-        if (r.ack !== undefined) this.acks.forEach((f) => f(r));
-      });
-      this.host.send({ type: "init", board: def, project });
+      if (def) {
+        this.host = createHost(!opt.mainThread);
+        this.host.onReply((r) => {
+          if (this.disposer.signal.aborted) return;
+          if (r.type === "error") { this.rejectReady(new Error(r.message)); this.cancels.forEach((c) => c(r.message)); opt.onError?.(diagnostic(r.message)); this.toast(diagnostic(r.message)); return; }
+          if (r.type === "ready") { try { this.info = r.info; this.setup(); this.apply(r.frame); this.resolveReady(); } catch (error) { this.rejectReady(error); } return; }
+          this.apply(r.frame);
+          if (r.ack !== undefined) this.acks.forEach((f) => f(r));
+        });
+        this.host.send({ type: "init", board: def, project });
+      }
       const pcbRoot = $(root, "[data-pcb-view]");
-      if(board.pcbDocument) this.pcbView = new PcbView(pcbRoot, board.pcbDocument);
+      if (board?.pcbDocument) this.pcbView = new PcbView(pcbRoot, board.pcbDocument);
       else pcbRoot.textContent = t("No PCB document on this board. Import a PCB to inspect its layers.");
       this.wireControls();
       const editHdl = root.querySelector<HTMLElement>("[data-act=edit-hdl]");
       if (editHdl) editHdl.onclick = () => opt.onEditHdl?.();
       this.wireBoards();
-      this.phone.addEventListener("change", () => { if (this.info) this.mount(); }, { signal: this.disposer.signal });
+      this.phone.addEventListener("change", () => { if (this.info || !this.board) this.mount(); }, { signal: this.disposer.signal });
       this.onKeyDown = (e) => this.key(e, true);
       this.onKeyUp = (e) => this.key(e, false);
       document.addEventListener("keydown", this.onKeyDown);
@@ -169,9 +183,10 @@ export class Workbench {
       window.addEventListener("blur", () => this.releaseHeld(), { signal: this.disposer.signal });
       document.addEventListener("visibilitychange", () => {
         if (document.hidden) this.releaseHeld();
-        if (document.hidden) { this.resumeOnShow = !!this.frame?.running; if (this.resumeOnShow) this.host.send({ type: "running", value: false }); }
-        else if (this.resumeOnShow) { this.resumeOnShow = false; this.host.send({ type: "running", value: true }); }
+        if (document.hidden) { this.resumeOnShow = !!this.frame?.running; if (this.resumeOnShow) this.host?.send({ type: "running", value: false }); }
+        else if (this.resumeOnShow) { this.resumeOnShow = false; this.host?.send({ type: "running", value: true }); }
       }, { signal: this.disposer.signal });
+      if (!board) { this.setup(); this.resolveReady(); }
     } catch (error) { this.dispose(); throw error; }
   }
 
@@ -180,31 +195,31 @@ export class Workbench {
   private views(): ViewId[] { return VIEWS.map((v) => v[0]).filter((v) => (v !== "bottom" || !!this.back) && (!this.allowed || this.allowed.has(v))); }
 
   private template(): string {
-    const def = this.board.def;
-    const back = def.inputs.filter((i) => i.side === "back");
+    const def = this.board?.def;
+    const back = def?.inputs.filter((i) => i.side === "back") ?? [];
     return `
     <div class="sb-toolbar" role="toolbar" aria-label="${t("Simulator")}">
       <div class="sb-group">
         <button class="sb-btn sb-primary" data-act="run" title="${t("Run or pause")} (Space)">${icon("pause")}<span>${t("Pause")}</span></button>
-        <button class="sb-btn" data-act="reset" title="${t("Power cycle")}">${icon("restart")}<span>${t("Power cycle")}</span></button>
-        <button class="sb-btn" data-act="power" aria-pressed="true" title="${t("Power")}">${icon("power")}<span>${t("Power")}</span></button>
+        ${def ? `<button class="sb-btn" data-act="reset" title="${t("Power cycle")}">${icon("restart")}<span>${t("Power cycle")}</span></button>
+        <button class="sb-btn" data-act="power" aria-pressed="true" title="${t("Power")}">${icon("power")}<span>${t("Power")}</span></button>` : ""}
       </div>
       ${this.viewer ? "" : `<div class="sb-group">
         <button class="sb-btn" data-act="save-project" title="${t("Save project")} (.sbproj)">${icon("download")}<span>${t("Save project")}</span></button>
-        ${this.project.sources?.length ? `<button class="sb-btn" data-act="edit-hdl">${t("Edit HDL")}</button>` : ""}
+        ${def && this.project.sources?.length ? `<button class="sb-btn" data-act="edit-hdl">${t("Edit HDL")}</button>` : ""}
       </div>`}
-      <div class="sb-group">
+      ${def ? `<div class="sb-group">
         <label class="sb-field">${t("Speed")}<select class="sb-select" data-act="speed" data-acao="velocidade"><option value="0.25">0.25×</option><option value="1" selected>1×</option><option value="4">4×</option><option value="10">10×</option></select></label>
       </div>
       <div class="sb-group">
         <button class="sb-btn" data-act="zoom" aria-pressed="false" title="${t("Magnifier")}">${icon("zoom")}<span>${t("Magnifier")}</span></button>
         <button class="sb-btn" data-act="real" aria-pressed="false" title="${t("Real size")}">${icon("ruler")}<span>${t("Real size")}</span></button>
-      </div>
+      </div>` : ""}
       <div class="sb-group">
         <label class="sb-field">${icon("layout")}<select class="sb-select" data-act="layout" aria-label="${t("Layout")}"><option value="1">${t("1 pane")}</option><option value="2v">${t("2 side by side")}</option><option value="2h">${t("2 stacked")}</option><option value="3">${t("3 panes")}</option><option value="4">${t("4 panes")}</option></select></label>
         ${this.viewer ? "" : `<button class="sb-btn sb-ghost sb-icon-only" data-act="default-layout" title="${t("Reset layout")}" aria-label="${t("Reset layout")}">${icon("restart")}</button>`}
       </div>
-      <div class="sb-status" aria-live="polite"><span class="sb-dot"></span><span data-field="status" data-campo="status">${t("Running")}</span><span>·</span><span data-field="time">0.000 s</span></div>
+      <div class="sb-status" aria-live="polite"><span class="sb-dot"></span><span data-field="status" data-campo="status">${t("Running")}</span>${def ? `<span>·</span><span data-field="time">0.000 s</span>` : ""}</div>
     </div>
     <nav class="sb-viewbar" aria-label="${t("Views")}">${VIEWS.filter(([id]) => !this.allowed || this.allowed.has(id)).map(([id, name, ic]) => `<button data-view="${id}" title="${t("Show")} ${t(name)} ${t("in the focused pane")}">${icon(ic)}<span>${t(name)}</span></button>`).join("")}</nav>
     <div class="sb-area"></div>
@@ -214,9 +229,9 @@ export class Workbench {
       <div class="sb-view" data-v="bottom"><div class="sb-board-frame"></div></div>
       <div class="sb-view" data-v="3d"><div class="sb-3d"></div></div>
       <div class="sb-view sb-scroll" data-v="wiring">
-        <div class="sb-list-head"><div><h2>${t("Wiring")}</h2><p>${esc(def.wiring?.note ?? "")} ${t("Click a block to list its pins.")}</p></div>
-          <div class="sb-filters"><label class="sb-btn">${icon("doc")}<span>${t("Open the official schematic (PDF)")}</span><input type="file" accept="application/pdf,.pdf" class="sb-visually-hidden" data-schematic></label>${def.docs?.schematic ? `<a class="sb-btn sb-ghost" href="${esc(def.docs.schematic.url)}" target="_blank" rel="noopener noreferrer">${icon("external")}<span>${esc(def.docs.schematic.label)}</span></a>` : ""}</div></div>
-        <p class="sb-note" data-schematic-note>${esc(def.docs?.schematic?.note ?? t("Open your copy of the official schematic to view it here. It stays on this device."))}</p>
+        <div class="sb-list-head"><div><h2>${t("Wiring")}</h2><p>${esc(def?.wiring?.note ?? "")} ${t("Click a block to list its pins.")}</p></div>
+          <div class="sb-filters"><label class="sb-btn">${icon("doc")}<span>${t("Open the official schematic (PDF)")}</span><input type="file" accept="application/pdf,.pdf" class="sb-visually-hidden" data-schematic></label>${def?.docs?.schematic ? `<a class="sb-btn sb-ghost" href="${esc(def.docs.schematic.url)}" target="_blank" rel="noopener noreferrer">${icon("external")}<span>${esc(def.docs.schematic.label)}</span></a>` : ""}</div></div>
+        <p class="sb-note" data-schematic-note>${esc(def?.docs?.schematic?.note ?? t("Open your copy of the official schematic to view it here. It stays on this device."))}</p>
         <iframe class="sb-schematic" data-schematic-frame title="${t("Official schematic")}" sandbox="" hidden></iframe>
         <div data-field="diagram"></div><div data-field="group"></div></div>
       <div class="sb-view sb-scroll" data-v="components"><div data-field="library"></div></div>
@@ -233,10 +248,11 @@ export class Workbench {
         </div>
       </div>
       <div class="sb-view" data-v="circuit"><div data-circuit class="cv-host"></div></div>
+      <div class="sb-view sb-scroll sb-circuit-schematic" data-v="schematic" tabindex="0" role="region" aria-label="${t("Schematic")}"></div>
       <div class="sb-view sb-scroll" data-v="tests"><div data-tests></div></div>
       <div class="sb-view sb-scroll" data-v="notes"><div data-notes></div></div>
       <div class="sb-view sb-scroll" data-v="layers"><div class="sb-layers">
-        ${LAYERS.filter(([c]) => c !== "layer-cover" || def.model3d?.cover).map(([c, name, on]) => `<label><input type="checkbox" data-layer="${c}"${on ? " checked" : ""}> ${t(name)}</label>`).join("")}
+        ${LAYERS.filter(([c]) => c !== "layer-cover" || def?.model3d?.cover).map(([c, name, on]) => `<label><input type="checkbox" data-layer="${c}"${on ? " checked" : ""}> ${t(name)}</label>`).join("")}
         <p class="sb-note">${t("Each net links a peripheral pin to its FPGA pin. Yellow is 1, blue is 0, dashed grey has no driver. Layers apply to the top, bottom and 3D views.")}</p>
       </div></div>
     </div>
@@ -246,22 +262,26 @@ export class Workbench {
   }
 
   private setup() {
-    const info = this.info!, def = this.board.def, p = this.project;
+    const info = this.info, def = this.board?.def, p = this.project;
     assertCircuitLimits(p.circuit);
-    const rows: [string, string][] = [
-      [t("Project"), p.name || info.top], [t("Top entity"), info.top], [t("Board"), def.name],
-      [t("Simulated clock"), `${p.clockHz.toLocaleString()} Hz · ${def.clock.pin}`], [t("Netlist"), `${info.registers} ${t("registers")}, ${info.signals} ${t("signals")}`],
-      [t("Constraint pins"), String(Object.keys(info.pins).length)], [t("Engine"), this.host.mode === "worker" ? t("Web Worker") : t("main thread")]
-    ];
-    $(this.root, "[data-field=project]").innerHTML = rows.concat(p.details ?? []).map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join("");
-    if (info.warnings.length) { $(this.root, "[data-field=warnings-card]").hidden = false; $(this.root, "[data-field=warnings]").innerHTML = info.warnings.map((w) => `<li>${esc(diagnostic(w))}</li>`).join(""); }
-    $(this.root, "[data-field=ports]").innerHTML = this.ports().map((x) => `<div class="sb-port"><span class="sb-dir ${x.dir === "input" ? "in" : "out"}">${x.dir === "input" ? "IN" : "OUT"}</span><code>${esc(x.name)}${x.width > 1 ? `[${x.left}:${x.right}]` : ""}</code><code class="sb-value" data-port="${esc(x.name)}"></code></div>`).join("");
-    this.analyser = new LogicAnalyser($(this.root, '[data-v="analyser"]'), this.ports(), this.project.clockHz, this.disposer.signal);
+    if (info && def) {
+      const rows: [string, string][] = [
+        [t("Project"), p.name || info.top], [t("Top entity"), info.top], [t("Board"), def.name],
+        [t("Simulated clock"), `${p.clockHz.toLocaleString()} Hz · ${def.clock.pin}`], [t("Netlist"), `${info.registers} ${t("registers")}, ${info.signals} ${t("signals")}`],
+        [t("Constraint pins"), String(Object.keys(info.pins).length)], [t("Engine"), this.host?.mode === "worker" ? t("Web Worker") : t("main thread")]
+      ];
+      $(this.root, "[data-field=project]").innerHTML = rows.concat(p.details ?? []).map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join("");
+      if (info.warnings.length) { $(this.root, "[data-field=warnings-card]").hidden = false; $(this.root, "[data-field=warnings]").innerHTML = info.warnings.map((w) => `<li>${esc(diagnostic(w))}</li>`).join(""); }
+      $(this.root, "[data-field=ports]").innerHTML = this.ports().map((x) => `<div class="sb-port"><span class="sb-dir ${x.dir === "input" ? "in" : "out"}">${x.dir === "input" ? "IN" : "OUT"}</span><code>${esc(x.name)}${x.width > 1 ? `[${x.left}:${x.right}]` : ""}</code><code class="sb-value" data-port="${esc(x.name)}"></code></div>`).join("");
+      this.analyser = new LogicAnalyser($(this.root, '[data-v="analyser"]'), this.ports(), this.project.clockHz, this.disposer.signal);
+    }
     this.notebook = new Notebook($(this.root, "[data-notes]"), projectIdentity(this.project), this.project.docs, () => this, true, this.project.name);
     this.testsView = new TestsView($(this.root, "[data-tests]"), this);
     this.circuit = new CircuitView($(this.root, "[data-circuit]"), this);
-    this.buildNets();
-    this.buildLibrary($(this.root, "[data-field=library]"));
+    if (info && def) {
+      this.buildNets();
+      this.buildLibrary($(this.root, "[data-field=library]"));
+    }
     this.mount();
     for (const [c] of LAYERS) { const el = this.root.querySelector<HTMLInputElement>(`[data-layer="${c}"]`); if (!el) continue; if (c in this.layout.layers) el.checked = this.layout.layers[c]; this.setLayer(c, el.checked); }
     this.listeners.forEach((f) => f());
@@ -271,10 +291,10 @@ export class Workbench {
 
   private apply(f: Frame) {
     Object.assign(this.litState, f.lit);
-    for (const k in f.lit) { this.front.setIo(k, f.lit[k]); this.back?.setIo(k, f.lit[k]); }
+    for (const k in f.lit) { this.front?.setIo(k, f.lit[k]); this.back?.setIo(k, f.lit[k]); }
     for (const id in f.inputs) f.inputs[id].forEach((v, i) => {
       const key = `${id}:${i}:0`;
-      (this.back?.hasIo(key) ? this.back : this.front).setIo(key, !!v);
+      (this.back?.hasIo(key) ? this.back : this.front)?.setIo(key, !!v);
       this.root.querySelectorAll<HTMLElement>(`[data-toggle="${id}"][data-index="${i}"]`).forEach((b) => { b.setAttribute("aria-pressed", String(!!v)); const s = b.querySelector("b"); if (s) s.textContent = v ? "ON" : "OFF"; });
     });
     this.analyser?.apply(f);
@@ -285,20 +305,34 @@ export class Workbench {
     this.frame = f;
     this.circuit?.frameChanged();
     this.view3d?.setPowered(f.powered);
-    this.front.setCables(f.powered);
+    this.front?.setCables(f.powered);
     const tb = this.root.querySelector(".sb-toolbar")!;
     tb.classList.toggle("sb-paused", !f.running);
     tb.classList.toggle("sb-off", !f.powered);
     $(this.root, "[data-field=status]").textContent = !f.powered ? t("Off") : f.running ? t("Running") : t("Paused");
-    const run = $(this.root, "[data-act=run]");
-    const label = f.running ? t("Pause") : t("Run");
-    if (run.dataset.state !== label) { run.dataset.state = label; run.innerHTML = `${icon(f.running ? "pause" : "play")}<span>${label}</span>`; }
+    this.paintRun(f.running);
     $(this.root, "[data-act=power]").setAttribute("aria-pressed", String(f.powered));
     const hz = this.project.clockHz;
     $(this.root, "[data-field=time]").textContent = `${(f.cycles / hz).toFixed(3)} s` + (f.running && f.powered && f.ratio < 0.95 ? ` · ${Math.round(f.ratio * 100)}% ${t("of real time")}` : "");
     const now = performance.now();
     if (now - this.lastPorts > 100) { this.lastPorts = now; this.updatePorts(); this.updateNets(); this.notebook?.tick(); this.externalTicks.forEach((g) => g()); }
     this.listeners.forEach((g) => g());
+  }
+
+  private paintRun(running: boolean) {
+    const run = $(this.root, "[data-act=run]");
+    const label = running ? t("Pause") : t("Run");
+    if (run.dataset.state !== label) { run.dataset.state = label; run.innerHTML = `${icon(running ? "pause" : "play")}<span>${label}</span>`; }
+  }
+
+  private toggleSimulation() {
+    if (this.host) { toggleRun({ frame: this.frame, host: this.host, interact: () => this.interact() }); return; }
+    this.interact();
+    this.circuitRunning = !this.circuitRunning;
+    this.paintRun(this.circuitRunning);
+    $(this.root, ".sb-toolbar").classList.toggle("sb-paused", !this.circuitRunning);
+    $(this.root, "[data-field=status]").textContent = t(this.circuitRunning ? "Running" : "Paused");
+    this.circuit?.frameChanged();
   }
 
   private portBit(pin: string): number | null {
@@ -311,7 +345,7 @@ export class Workbench {
   }
 
   private inputLevel(pin: string): number | null {
-    for (const i of this.board.def.inputs) { const k = i.pins?.indexOf(pin) ?? -1; if (k >= 0 && this.frame) return this.frame.inputs[i.id][k] ? (i.active ?? 1) : 1 - (i.active ?? 1); }
+    for (const i of this.board?.def.inputs ?? []) { const k = i.pins?.indexOf(pin) ?? -1; if (k >= 0 && this.frame) return this.frame.inputs[i.id][k] ? (i.active ?? 1) : 1 - (i.active ?? 1); }
     return null;
   }
 
@@ -325,7 +359,7 @@ export class Workbench {
   }
 
   private buildNets() {
-    const def = this.board.def, info = this.info!;
+    const def = this.board!.def, info = this.info!;
     const pads = def.pads ?? {};
     const fpga = def.components.find((c) => c.category === "fpga");
     const used = svg("g", { class: "layer-used" });
@@ -336,7 +370,7 @@ export class Workbench {
       const [x, y, w, hh] = c.rect;
       svg("rect", { x: x - 3, y: y - 3, width: w + 6, height: hh + 6, rx: 5, fill: "rgba(255,216,77,0.12)", stroke: "#ffd84d", "stroke-width": 2 }, used);
     }
-    this.front.root.appendChild(used);
+    this.front!.root.appendChild(used);
     const signal: Record<string, string> = {};
     for (const g in def.wiring?.tables ?? {}) for (const r of def.wiring!.tables[g]) signal[r[1]] ??= r[0];
     const list = Object.entries(pads).map(([pin, pos]) => ({ pin, pos })).sort((a, b) => a.pos[0] - b.pos[0]);
@@ -353,7 +387,7 @@ export class Workbench {
         this.nets.push({ pin: r.pin, signal: signal[r.pin] ?? r.pin, el: net, id: r.pin === def.clock.pin ? "clock" : "" });
       });
     }
-    this.front.root.appendChild(g);
+    this.front!.root.appendChild(g);
     const tip = $(this.root, ".sb-tip");
     for (const n of this.nets) {
       n.el.addEventListener("pointermove", (e) => {
@@ -383,15 +417,18 @@ export class Workbench {
 
   private wireControls() {
     const r = this.root;
-    $(r, "[data-act=run]").onclick = () => toggleRun(this);
-    $(r, "[data-act=reset]").onclick = () => { this.fire(); this.powerCycle(); };
-    $(r, "[data-act=power]").onclick = () => { this.fire(); this.host.send({ type: "power", value: !(this.frame?.powered ?? true) }); };
+    $(r, "[data-act=run]").onclick = () => this.toggleSimulation();
     if (!this.viewer) $(r, "[data-act=save-project]").onclick = () => this.saveProject();
-    $<HTMLSelectElement>(r, "[data-act=speed]").onchange = (e) => this.host.send({ type: "speed", value: Number((e.target as HTMLSelectElement).value) });
-    const zoom = $(r, "[data-act=zoom]");
-    zoom.onclick = () => { this.magnifier = !this.magnifier; zoom.setAttribute("aria-pressed", String(this.magnifier)); for (const v of [this.front, this.back]) v?.svg.classList.toggle("sb-zoom", this.magnifier); if (!this.magnifier) $(r, ".sb-loupe").hidden = true; };
-    const real = $(r, "[data-act=real]");
-    real.onclick = () => { const on = r.classList.toggle("sb-real"); real.setAttribute("aria-pressed", String(on)); r.style.setProperty("--sb-real-width", `${(this.board.def.units.width * this.board.def.units.mmPerUnit).toFixed(1)}mm`); };
+    if (this.board) {
+      const def = this.board.def;
+      $(r, "[data-act=reset]").onclick = () => { this.fire(); this.powerCycle(); };
+      $(r, "[data-act=power]").onclick = () => { this.fire(); this.host?.send({ type: "power", value: !(this.frame?.powered ?? true) }); };
+      $<HTMLSelectElement>(r, "[data-act=speed]").onchange = (e) => this.host?.send({ type: "speed", value: Number((e.target as HTMLSelectElement).value) });
+      const zoom = $(r, "[data-act=zoom]");
+      zoom.onclick = () => { this.magnifier = !this.magnifier; zoom.setAttribute("aria-pressed", String(this.magnifier)); for (const v of [this.front, this.back]) v?.svg.classList.toggle("sb-zoom", this.magnifier); if (!this.magnifier) $(r, ".sb-loupe").hidden = true; };
+      const real = $(r, "[data-act=real]");
+      real.onclick = () => { const on = r.classList.toggle("sb-real"); real.setAttribute("aria-pressed", String(on)); r.style.setProperty("--sb-real-width", `${(def.units.width * def.units.mmPerUnit).toFixed(1)}mm`); };
+    }
     $<HTMLSelectElement>(r, "[data-act=layout]").onchange = (e) => { this.layout.layout = (e.target as HTMLSelectElement).value; this.maximised = null; this.mount(); };
     if (!this.viewer) $(r, "[data-act=default-layout]").onclick = () => {
       this.layout = structuredClone(DEFAULT_LAYOUT); this.maximised = null; this.focus = 0;
@@ -421,15 +458,15 @@ export class Workbench {
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !card.hidden) this.closeCard(); }, { signal: this.disposer.signal });
   }
 
-  powerCycle() { this.host.send({ type: "reset" }); }
+  powerCycle() { this.host?.send({ type: "reset" }); }
 
   interact() { this.fire(); }
 
   private fire() { this.interactions.forEach((f) => f()); }
 
-  private inputDef(id: string): InputDef | undefined { return this.board.def.inputs.find((i) => i.id === id); }
+  private inputDef(id: string): InputDef | undefined { return this.board?.def.inputs.find((i) => i.id === id); }
 
-  setInput(id: string, index: number, value: number) { this.fire(); this.host.send({ type: "input", id, index, value }); }
+  setInput(id: string, index: number, value: number) { this.fire(); this.host?.send({ type: "input", id, index, value }); }
   toggleInput(id: string, index: number) { this.setInput(id, index, this.frame?.inputs[id]?.[index] ? 0 : 1); }
 
   private press(tch: Touch, down: boolean) { this.setInput(tch.id, tch.index, down ? 1 : 0); }
@@ -472,16 +509,16 @@ export class Workbench {
   private key(e: KeyboardEvent, down: boolean) {
     const k = e.key.toLowerCase();
     if (!down) {
-      for (const i of this.board.def.inputs) { const n = (i.keys ?? "").indexOf(k); const id = `${i.id}:${n}`; if (n >= 0 && i.mode === "momentary" && this.held.delete(id)) this.setInput(i.id, n, 0); }
+      for (const i of this.board?.def.inputs ?? []) { const n = (i.keys ?? "").indexOf(k); const id = `${i.id}:${n}`; if (n >= 0 && i.mode === "momentary" && this.held.delete(id)) this.setInput(i.id, n, 0); }
       return;
     }
     if (e.ctrlKey || e.altKey || e.metaKey || !this.root.offsetParent) return;
     const active = document.activeElement as HTMLElement | null;
     // Hidden FPGA controls must not react to their keys in a circuit-only viewer (Space still runs or pauses).
     if (this.circuitOnly && e.key !== " ") return;
-    if (active && active !== document.body && active.closest("input, select, textarea, button, a, [role=button], [role=switch], [role=menuitem], [contenteditable]")) return;
-    if (k === " ") { e.preventDefault(); toggleRun(this); return; }
-    for (const i of this.board.def.inputs) {
+    if (active && active !== document.body && active.closest("input, select, textarea, button, a, [role=button], [role=switch], [role=menuitem], [contenteditable], [data-v=schematic]")) return;
+    if (k === " ") { e.preventDefault(); this.toggleSimulation(); return; }
+    for (const i of this.board?.def.inputs ?? []) {
       const n = (i.keys ?? "").indexOf(k);
       if (n < 0 || e.repeat) continue;
       if (i.mode === "toggle") this.toggleInput(i.id, n);
@@ -495,13 +532,13 @@ export class Workbench {
   }
 
   private componentAt(p: BoardPoint): ComponentDef | undefined {
-    const list = p.back ? this.board.def.componentsBack ?? [] : this.board.def.components;
+    const list = p.back ? this.board!.def.componentsBack ?? [] : this.board!.def.components;
     const pad = (c: ComponentDef) => (c.passive ? 2 : 0);
     return list.filter((c) => p.x >= c.rect[0] - pad(c) && p.x <= c.rect[0] + c.rect[2] + pad(c) && p.y >= c.rect[1] - pad(c) && p.y <= c.rect[1] + c.rect[3] + pad(c)).sort((a, b) => a.rect[2] * a.rect[3] - b.rect[2] * b.rect[3])[0];
   }
 
   private pinsOf(c: ComponentDef): string {
-    const def = this.board.def, pins = this.info?.pins ?? {};
+    const def = this.board!.def, pins = this.info?.pins ?? {};
     let list: [string, string][] = [];
     if (c.id === "clock") list = [[def.clock.name, def.clock.pin]];
     const i = def.inputs.find((x) => x.id === c.id), o = def.outputs.find((x) => x.id === c.id);
@@ -521,10 +558,10 @@ export class Workbench {
   private showLoupe(p: BoardPoint, cx: number, cy: number) {
     const loupe = $(this.root, ".sb-loupe"), lens = $<SVGSVGElement>(this.root, ".sb-lens"), info = $(this.root, ".sb-loupe-info");
     const c = this.componentAt(p), z = 70;
-    lens.querySelector("use")!.setAttribute("href", "#" + (p.back && this.back ? this.back : this.front).root.id);
+    lens.querySelector("use")!.setAttribute("href", "#" + (p.back && this.back ? this.back : this.front!).root.id);
     lens.style.transform = p.back ? "scaleX(-1)" : "";
     lens.setAttribute("viewBox", `${p.x - z} ${p.y - z * 0.62} ${2 * z} ${2 * z * 0.62}`);
-    const cat = (c && this.board.def.categories[c.category]) || null;
+    const cat = (c && this.board!.def.categories[c.category]) || null;
     info.innerHTML = c
       ? `<div class="sb-card-head"><span class="sb-badge-icon">${icon(cat?.icon ?? "chip")}</span><b>${esc(c.name)}</b></div><p>${esc(c.description)}</p>${this.pinsOf(c)}${this.role(c)}<p class="sb-note">${t("Click for the component card and datasheet.")}</p>`
       : `<div class="sb-card-head"><span class="sb-badge-icon">${icon("zoom")}</span><b>${p.back ? t("Board bottom") : t("Printed circuit board")}</b></div><p>${t("Move over a component.")}</p>`;
@@ -540,7 +577,7 @@ export class Workbench {
 
   openCard(c: ComponentDef | undefined) {
     if (!c) return;
-    const def = this.board.def, card = $(this.root, ".sb-card");
+    const def = this.board!.def, card = $(this.root, ".sb-card");
     const doc = def.docs?.components?.[c.id], cat = def.categories[c.category];
     const diagram = this.info ? componentDiagram(def, c, this.info.pins) : "";
     card.innerHTML = `<header><span class="sb-badge-icon">${icon(cat?.icon ?? "chip")}</span><b>${esc(c.name)}</b><button class="sb-btn sb-ghost sb-icon-only" data-close title="${t("Close")}">${icon("close")}</button></header>
@@ -567,7 +604,7 @@ export class Workbench {
       box.innerHTML = "";
       const probe = document.createElement("canvas");
       if (!(probe.getContext("webgl2") ?? probe.getContext("webgl"))) throw new Error("no-webgl");
-      this.view3d = new View3D(THREE, box, this.board.def, this.front, this.back, {
+      this.view3d = new View3D(THREE, box, this.board!.def, this.front!, this.back, {
         magnifier: () => this.magnifier,
         hover: (p, e) => this.showLoupe(p, e.clientX, e.clientY),
         leave: () => { $(this.root, ".sb-loupe").hidden = true; },
@@ -586,14 +623,16 @@ export class Workbench {
   private setLayer(cls: string, on: boolean) {
     this.layout.layers[cls] = on;
     if (cls === "layer-cover") { this.view3d?.setCover(on); return; }
-    this.front.setLayer(cls, on);
+    this.front?.setLayer(cls, on);
     this.back?.setLayer(cls, on);
     if (cls === "layer-main") this.view3d?.setBlocks(on);
     if (cls === "layer-nets" && on) this.updateNets();
     this.view3d?.invalidate();
   }
 
-  private save() { if (!this.viewer) storage.set("layout:" + this.board.def.id, JSON.stringify(this.layout)); }
+  private layoutKey() { return "layout:" + (this.board?.def.id ?? "circuit"); }
+
+  private save() { if (!this.viewer) storage.set(this.layoutKey(), JSON.stringify(this.layout)); }
 
   private mountedViews(): ViewId[] { return [...this.root.querySelectorAll<HTMLElement>(".sb-area .sb-view")].map((e) => e.dataset.v as ViewId); }
 
@@ -602,7 +641,8 @@ export class Workbench {
     if (id === "wiring" && on) this.drawWiring();
     if (id === "notes" && on) this.notebook?.refresh();
     if (id === "circuit" && on) this.circuit?.shown();
-    if (id === "analyser") { this.host.send({ type: "trace", value: on }); this.analyser?.setActive(on); }
+    if (id === "schematic" && on) this.updateSchematic();
+    if (id === "analyser") { this.host?.send({ type: "trace", value: on }); this.analyser?.setActive(on); }
   }
 
   private readonly phone = matchMedia("(max-width: 760px)");
@@ -672,6 +712,7 @@ export class Workbench {
   private markView() { this.root.querySelectorAll<HTMLElement>("[data-view]").forEach((b) => b.setAttribute("aria-current", String(b.dataset.view === this.layout.views[this.focus]))); }
 
   private choose(k: number, id: ViewId) {
+    if (!this.views().includes(id)) return;
     const total = leaves(LAYOUTS[this.activeLayout()]), other = this.layout.views.slice(0, total).indexOf(id);
     if (other >= 0 && other !== k) this.layout.views[other] = this.layout.views[k];
     this.layout.views[k] = id;
@@ -680,6 +721,7 @@ export class Workbench {
   }
 
   showView(id: ViewId) {
+    if (!this.views().includes(id)) return;
     const total = leaves(LAYOUTS[this.activeLayout()]), k = this.layout.views.slice(0, total).indexOf(id);
     if (k >= 0) { this.focus = k; this.markView(); } else this.choose(this.focus, id);
   }
@@ -692,16 +734,16 @@ export class Workbench {
     const box = $(this.root, '[data-v="wiring"]');
     if (box.dataset.ready || !this.info) return;
     box.dataset.ready = "1";
-    $(box, "[data-field=diagram]").innerHTML = boardDiagram(this.board.def, this.info.pins);
+    $(box, "[data-field=diagram]").innerHTML = boardDiagram(this.board!.def, this.info.pins);
     box.querySelectorAll<SVGGElement>(".d-block").forEach((b) => {
-      const open = () => { box.querySelectorAll(".d-block").forEach((o) => o.classList.toggle("active", o === b)); $(box, "[data-field=group]").innerHTML = `<h4>${esc(b.dataset.group)}</h4>` + groupTable(this.board.def, b.dataset.group!, this.info!.pins); };
+      const open = () => { box.querySelectorAll(".d-block").forEach((o) => o.classList.toggle("active", o === b)); $(box, "[data-field=group]").innerHTML = `<h4>${esc(b.dataset.group)}</h4>` + groupTable(this.board!.def, b.dataset.group!, this.info!.pins); };
       b.addEventListener("click", open);
       b.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
     });
   }
 
   private buildLibrary(el: HTMLElement) {
-    const def = this.board.def, pins = this.info?.pins ?? {};
+    const def = this.board!.def, pins = this.info?.pins ?? {};
     const items = def.components.map((c) => ({ c, back: false })).concat((def.componentsBack ?? []).map((c) => ({ c, back: true })));
     const main = items.filter((i) => !i.c.passive).length;
     const row = ({ c, back }: { c: ComponentDef; back: boolean }, k: number) => {
@@ -746,40 +788,74 @@ export class Workbench {
     setTimeout(() => el.remove(), 3000);
   }
 
-  async rasterBoard(view: BoardView, scale = 2): Promise<HTMLCanvasElement> {
-    const c = document.createElement("canvas");
-    const vb = (view.svg.getAttribute("viewBox") ?? `0 0 ${view.width} ${view.height}`).split(/\s+/).map(Number);
-    c.width = Math.round(vb[2] * scale); c.height = Math.round(vb[3] * scale);
-    const img = new Image();
-    const url = URL.createObjectURL(new Blob([view.serialize()], { type: "image/svg+xml" }));
-    await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = url; });
-    URL.revokeObjectURL(url);
-    const g = c.getContext("2d")!;
-    if (view.side === "back") { g.translate(c.width, 0); g.scale(-1, 1); }
-    g.drawImage(img, 0, 0, c.width, c.height);
-    return c;
+  private schematicArtwork(): string {
+    const circuit = this.circuit!;
+    return schematicSvg(buildSchematic(circuit.doc, circuit.definitions), t("Schematic"), t("Place parts to draw a schematic."));
   }
 
-  async exportAs(kind: "png" | "svg" | "components" | "pins" | "layout" | "viewer") {
-    if (this.viewer && kind !== "png" && kind !== "svg") return;
+  updateSchematic() {
+    const view = this.root.querySelector('.sb-area [data-v="schematic"]');
+    if (view && this.circuit) {
+      const artwork = this.schematicArtwork();
+      if (artwork !== this.lastSchematic) { view.innerHTML = artwork; this.lastSchematic = artwork; }
+    }
+  }
+
+  private lastSchematic = "";
+
+  async rasterBoard(view: BoardView, scale = 2): Promise<HTMLCanvasElement> {
+    return rasterSvg(view.serialize(), view.width, view.height, view.side === "back", scale);
+  }
+
+  async exportAs(kind: ExportKind) {
+    if (this.viewer && (kind === "components" || kind === "pins" || kind === "layout" || kind === "viewer")) return;
     if (kind === "viewer") { await this.exportViewer(); return; }
-    const def = this.board.def, base = (this.project.name || def.id).replace(/[^\w.-]+/g, "_");
+    const def = this.board?.def, base = (this.project.name || "siliconbench").replace(/[^\w.-]+/g, "_");
     const view = this.focusedView();
-    if ((kind === "png" || kind === "svg") && !supportsImageExport(view, kind)) { this.toast(t("Image export supports Top, Bottom, 3D and Logic analyser; SVG supports Top and Bottom.")); return; }
-    if (kind === "png") {
-      if (view === "3d" && this.view3d) { download(`${base}_3d.png`, await (await fetch(this.view3d.snapshot())).blob()); return; }
-      if (view === "analyser") { const c = this.root.querySelector<HTMLCanvasElement>(".sb-area .sb-waves"); if (c) c.toBlob((b) => b && download(`${base}_analyser.png`, b)); return; }
-      const v = view === "bottom" && this.back ? this.back : this.front;
-      (await this.rasterBoard(v)).toBlob((b) => b && download(`${base}_${v.side}.png`, b));
-    } else if (kind === "svg") download(`${base}_${view === "bottom" && this.back ? "bottom" : "top"}.svg`, (view === "bottom" && this.back ? this.back : this.front).serialize(), "image/svg+xml");
-    else if (kind === "components") {
-      const items = def.components.map((c) => ({ c, side: "top" })).concat((def.componentsBack ?? []).map((c) => ({ c, side: "bottom" })));
-      download(`${base}_components.csv`, csv([["name", "category", "side", "x", "y", "w", "h", "fpga_pins", "used", "datasheet"], ...items.map(({ c, side }) => { const conn = connectionsOf(def, c.id) ?? []; return [c.name, c.category, side, ...c.rect, conn.length, conn.filter((r) => this.info?.pins[r[1]]).length, def.docs?.components?.[c.id] ?? ""]; })]), "text/csv");
-    } else if (kind === "pins") {
-      const rows: (string | number)[][] = [["group", "signal", "pin", "standard", "shared", "port"]];
-      for (const g in def.wiring?.tables ?? {}) for (const r of def.wiring!.tables[g]) { const u = this.info?.pins[r[1]]; rows.push([g, r[0], r[1], r[2] ?? "", r[3] ?? "", u ? `${u.port}${u.bit === null ? "" : `[${u.bit}]`}` : ""]); }
-      download(`${base}_pins.csv`, csv(rows), "text/csv");
-    } else download(`${base}_layout.json`, JSON.stringify(this.layout, null, 2), "application/json");
+    try {
+      if (kind === "holes-csv" || kind === "holes-tex") {
+        if (!this.circuit) return;
+        const rows = [CONNECTION_HEADERS.map(key => t(key)), ...connectionRows(this.circuit.doc, this.circuit.definitions)];
+        if (kind === "holes-csv") download(`${base}_connections.csv`, csv(rows), "text/csv;charset=utf-8");
+        else download(`${base}_connections.tex`, latexTable(rows), "application/x-tex;charset=utf-8");
+        return;
+      }
+      if (kind === "png" || kind === "svg" || kind === "pdf") {
+        if (!supportsImageExport(view, kind)) { this.toast(t("Open Circuit or Schematic to export PDF. PNG and SVG also support board drawings.")); return; }
+        if (view === "circuit" || view === "schematic") {
+          const artwork = view === "circuit" ? this.circuit!.artwork() : this.schematicArtwork();
+          const file = `${base}_${view}.${kind}`;
+          if (kind === "svg") download(file, artwork, "image/svg+xml");
+          else {
+            const svg = parseArtwork(artwork);
+            if (kind === "pdf") download(file, new Blob([svgToPdf(svg)], { type: "application/pdf" }));
+            else {
+              const w = Number(svg.getAttribute("width")), h = Number(svg.getAttribute("height"));
+              download(file, await canvasPng(await rasterSvg(artwork, w, h)));
+            }
+          }
+        } else if (view === "3d" && this.view3d) {
+          download(`${base}_3d.png`, await (await fetch(this.view3d.snapshot())).blob());
+        } else if (view === "analyser") {
+          const canvas = this.root.querySelector<HTMLCanvasElement>(".sb-area .sb-waves");
+          if (canvas) download(`${base}_analyser.png`, await canvasPng(canvas));
+        } else if (view === "top" || view === "bottom") {
+          const board = view === "bottom" ? this.back : this.front;
+          if (!board) return;
+          if (kind === "svg") download(`${base}_${view}.svg`, board.serialize(), "image/svg+xml");
+          else download(`${base}_${board.side}.png`, await canvasPng(await this.rasterBoard(board)));
+        } else this.toast(t("The drawing could not be rendered."));
+        return;
+      }
+      if (kind === "components" && def) {
+        const items = def.components.map((c) => ({ c, side: "top" })).concat((def.componentsBack ?? []).map((c) => ({ c, side: "bottom" })));
+        download(`${base}_components.csv`, csv([["name", "category", "side", "x", "y", "w", "h", "fpga_pins", "used", "datasheet"], ...items.map(({ c, side }) => { const conn = connectionsOf(def, c.id) ?? []; return [c.name, c.category, side, ...c.rect, conn.length, conn.filter((r) => this.info?.pins[r[1]]).length, def.docs?.components?.[c.id] ?? ""]; })]), "text/csv");
+      } else if (kind === "pins" && def) {
+        const rows: (string | number)[][] = [["group", "signal", "pin", "standard", "shared", "port"]];
+        for (const g in def.wiring?.tables ?? {}) for (const r of def.wiring!.tables[g]) { const u = this.info?.pins[r[1]]; rows.push([g, r[0], r[1], r[2] ?? "", r[3] ?? "", u ? `${u.port}${u.bit === null ? "" : `[${u.bit}]`}` : ""]); }
+        download(`${base}_pins.csv`, csv(rows), "text/csv");
+      } else if (kind === "layout") download(`${base}_layout.json`, JSON.stringify(this.layout, null, 2), "application/json");
+    } catch (error) { this.toast(diagnostic(error)); }
   }
 
   async capture(on?: boolean) {
@@ -812,15 +888,15 @@ export class Workbench {
   private startRecording(): boolean {
     if (typeof MediaRecorder === "undefined") { this.toast("MediaRecorder unavailable"); return false; }
     const view = this.focusedView();
-    if (!supportsImageExport(view, "png")) { this.toast(t("Image export supports Top, Bottom, 3D and Logic analyser; SVG supports Top and Bottom.")); return false; }
+    if (!["top", "bottom", "3d", "analyser"].includes(view)) { this.toast(t("Recording supports Top, Bottom, 3D and Logic analyser.")); return false; }
     let source: HTMLCanvasElement | null = view === "3d" && this.view3d ? this.view3d.canvas : view === "analyser" ? this.root.querySelector<HTMLCanvasElement>(".sb-area .sb-waves") : null;
     if (!source) {
-      const v = view === "bottom" && this.back ? this.back : this.front;
+      const v = view === "bottom" && this.back ? this.back : this.front!;
       source = document.createElement("canvas");
       const vb = (v.svg.getAttribute("viewBox") ?? `0 0 ${v.width} ${v.height}`).split(/\s+/).map(Number);
       source.width = Math.round(vb[2] * 1.5); source.height = Math.round(vb[3] * 1.5);
       const target = source, g = target.getContext("2d")!;
-      const paint = () => void this.rasterBoard(v, 1.5).then((c) => { g.clearRect(0, 0, target.width, target.height); g.drawImage(c, 0, 0); });
+      const paint = () => void this.rasterBoard(v, 1.5).then(c => { g.clearRect(0, 0, target.width, target.height); g.drawImage(c, 0, 0, target.width, target.height); }, error => { this.stopRecording(true); this.toast(diagnostic(error)); });
       paint();
       this.recordTimer = window.setInterval(paint, 120);
     }
@@ -880,6 +956,8 @@ export class Workbench {
 
   private seq = 0;
   settled(timeoutMs = 60_000): Promise<void> {
+    const host = this.host;
+    if (!host) return Promise.resolve();
     const id = ++this.seq;
     return new Promise((ok, fail) => {
       const done = (err?: Error) => { clearTimeout(timer); this.acks.delete(wait); this.cancels.delete(cancel); if (err) fail(err); else ok(); };
@@ -888,7 +966,7 @@ export class Workbench {
       const timer = setTimeout(() => cancel("The simulation did not answer in time"), timeoutMs);
       this.acks.add(wait);
       this.cancels.add(cancel);
-      this.host.send({ type: "frame", seq: id });
+      host.send({ type: "frame", seq: id });
     });
   }
   private readonly disposer = new AbortController();
@@ -901,14 +979,14 @@ export class Workbench {
   }
 
   pinLevel(pin: string): number | null {
-    const e = this.host.engine();
+    const e = this.host?.engine();
     return e ? e.pinLevel(pin) : this.portBit(pin);
   }
 
   redraw() {
-    const e = this.host.engine();
+    const e = this.host?.engine();
     if (e) this.apply(e.frame(true));
-    else this.host.send({ type: "frame" });
+    else this.host?.send({ type: "frame" });
   }
 
   async exportViewer() {
@@ -922,10 +1000,12 @@ export class Workbench {
       // viewer opens with the panes the author has open now, not a fixed FPGA board view.
       const circuitOnly = isCircuitOnly(project);
       const title = document.querySelector("[data-title]")?.textContent?.trim(), subtitle = document.querySelector("[data-subtitle]")?.textContent?.trim();
-      const layout: ViewerLayout = circuitOnly ? { layout: "1", views: ["circuit", "notes", "tests"], focus: 0, maximised: null } : { layout: this.layout.layout, views: [...this.layout.views], focus: this.focus, maximised: this.maximised, ratios: { ...this.layout.ratios } };
+      const layout: ViewerLayout = circuitOnly && !this.circuitOnly
+        ? { layout: "1", views: CIRCUIT_ONLY_VIEWS, focus: 0, maximised: null }
+        : { layout: this.layout.layout, views: [...this.layout.views], focus: this.focus, maximised: this.maximised, ratios: { ...this.layout.ratios } };
       const html = await buildViewer(template, this.board, project, {
         title: title && title !== "SiliconBench" ? title : `${project.name || "SiliconBench"} · SiliconBench`,
-        subtitle: circuitOnly ? `${project.name} · ${t("Circuit")}` : subtitle || `${project.name} · ${this.board.def.name}`,
+        subtitle: circuitOnly ? `${project.name} · ${t("Circuit")}` : subtitle || `${project.name} · ${this.board!.def.name}`,
         layout, ...(circuitOnly ? { views: CIRCUIT_ONLY_VIEWS } : {})
       });
       download(`${(project.name || "project").replace(/[^\w.-]+/g, "_").slice(0, 60)}.html`, html, "text/html");

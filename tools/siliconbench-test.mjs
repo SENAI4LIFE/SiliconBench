@@ -69,33 +69,40 @@ async function execute(args, cwd, log, logError) {
     const outputPaths = [options.junit, options.json].filter(Boolean).map(p => resolve(p));
     if (!await distinctReports(outputPaths, inputs)) { reportsAllowed = false; throw new Error(t("Report paths must be distinct from each other and the input files.")); }
     const project = normalizeProject(await load(options.project, "Cannot read project JSON."));
-    const boardPath = boardFile(options.boardDir, project.board);
-    inputs.add(boardPath);
-    if (!await distinctReports(outputPaths, inputs)) { reportsAllowed = false; throw new Error(t("Report paths must be distinct from each other and the input files.")); }
-    const board = await load(boardPath, "Cannot read board JSON.");
-    if (board.id !== project.board || validateBoard(board).length) throw new Error(t("Invalid board definition."));
+    let board;
+    if (project.board) {
+      const boardPath = boardFile(options.boardDir, project.board);
+      inputs.add(boardPath);
+      if (!await distinctReports(outputPaths, inputs)) { reportsAllowed = false; throw new Error(t("Report paths must be distinct from each other and the input files.")); }
+      board = await load(boardPath, "Cannot read board JSON.");
+      if (board.id !== project.board || validateBoard(board).length) throw new Error(t("Invalid board definition."));
+    }
     if (!project.tests?.length) throw new Error(t("Project has no test scenarios."));
     for (const suite of project.tests) for (const scenario of suite.scenarios) {
       const scenarioStart = performance.now();
       try {
         const [result] = runTests(board, project, [{ ...suite, scenarios: [scenario] }]);
         const complete = scenarioComplete(scenario, result.checks.map(c => c.results));
-        const status = !complete ? "incomplete" : result.passed === result.total ? "passed" : "failed";
+        const status = result.status ?? (!complete ? "incomplete" : result.passed === result.total ? "passed" : "failed");
         report.scenarios.push({ ...result, status, time: elapsed(scenarioStart) });
       } catch (error) {
         report.scenarios.push({ suite: suite.name, scenario: scenario.name, status: "error", time: elapsed(scenarioStart), error: `${t("Scenario could not be completed.")} ${error instanceof Error ? error.message : ""}`.trim() });
       }
     }
-    report.status = report.scenarios.length && report.scenarios.every(s => s.status === "passed") ? "passed" : "failed";
+    report.status = report.scenarios.length && report.scenarios.every(s => s.status === "not-applicable") ? "not-applicable"
+      : report.scenarios.length && report.scenarios.every(s => s.status === "passed") ? "passed" : "failed";
   } catch (error) { report.errors.push(error instanceof Error ? error.message : t("Project tests could not be completed.")); }
 
   const cases = [...report.scenarios, ...report.errors.map(error => ({ suite: "SiliconBench", scenario: t("Project tests"), status: "error", time: "0.000000", error }))];
   const failures = cases.filter(s => s.status === "failed" || s.status === "incomplete").length, errors = cases.filter(s => s.status === "error").length;
-  const metadata = `tests="${cases.length}" failures="${failures}" errors="${errors}" skipped="0" time="${elapsed(started)}" timestamp="${timestamp}" hostname="localhost"`;
+  const skipped = cases.filter(s => s.status === "not-applicable").length;
+  const metadata = `tests="${cases.length}" failures="${failures}" errors="${errors}" skipped="${skipped}" time="${elapsed(started)}" timestamp="${timestamp}" hostname="localhost"`;
   const junit = `<?xml version="1.0" encoding="UTF-8"?>\n<testsuites ${metadata}><testsuite name="SiliconBench" ${metadata}>\n${cases.map(s => {
     const detail = s.error ?? (s.status === "incomplete" ? t("Scenario has no complete checks.") : s.checks?.filter(c => !c.pass).flatMap(c => c.results.filter(r => !r.pass).map(r => `${c.label}: ${r.text}`)).join("\n")) ?? "";
     const tag = s.status === "error" ? "error" : "failure";
-    return `<testcase classname="${xml(s.suite)}" name="${xml(s.scenario)}" time="${s.time}">${s.status === "passed" ? "" : `<${tag} type="${s.status}" message="${xml(detail)}">${xml(detail)}</${tag}>`}</testcase>`;
+    const result = s.status === "not-applicable" ? `<skipped>${xml(t("Not applicable without an FPGA board."))}</skipped>`
+      : s.status === "passed" ? "" : `<${tag} type="${s.status}" message="${xml(detail)}">${xml(detail)}</${tag}>`;
+    return `<testcase classname="${xml(s.suite)}" name="${xml(s.scenario)}" time="${s.time}">${result}</testcase>`;
   }).join("\n")}\n</testsuite></testsuites>\n`;
   try {
     const outputs = [options.junit, options.json].filter(Boolean);
@@ -113,8 +120,9 @@ async function execute(args, cwd, log, logError) {
     } else if (!report.errors.length) { report.errors.push(t("Report paths must be distinct from each other and the input files.")); report.status = "error"; }
   } catch { report.errors.push(t("Cannot write test reports.")); report.status = "error"; }
   log(t("Project tests: {passed} passed, {failed} failed or incomplete, {errors} errors.", { passed: cases.filter(s => s.status === "passed").length, failed: failures, errors: errors + (report.status === "error" && !errors ? 1 : 0) }));
+  if (skipped) log(t("{count} scenarios not applicable without an FPGA board.", { count: skipped }));
   for (const error of report.errors) logError(error);
-  return report.status === "passed" ? 0 : 1;
+  return report.status === "passed" || report.status === "not-applicable" ? 0 : 1;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) process.exitCode = await main(process.argv.slice(2));

@@ -21,6 +21,15 @@ async function run(project: unknown, args: string[] = [], extension = "sbproj", 
 }
 const quick = (expect = "0"): ProjectPackage => ({ ...counter, tests: [{ name: "suite", scenarios: [{ name: "scenario", steps: [{ label: "initial", expect: [{ port: "ledg", value: expect }] }] }] }] });
 
+test("CLI reports board-less FPGA scenarios as skipped in JSON and JUnit", async () => {
+  const result = await run({ ...quick(), board: undefined, netlist: undefined, constraints: undefined });
+  assert.equal(result.status, 0);
+  assert.equal(result.report.status, "not-applicable");
+  assert.equal(result.report.scenarios[0].status, "not-applicable");
+  assert.match(result.xml, /failures="0" errors="0" skipped="1"/);
+  assert.match(result.xml, /<skipped>Not applicable without an FPGA board\.<\/skipped>/);
+});
+
 test("CLI accepts sbproj and json, runs step and replay suites, and writes JUnit and JSON", async () => {
   const result = await run(counter);
   assert.equal(result.status, 0, result.stderr); assert.equal(result.report.status, "passed");
@@ -86,10 +95,10 @@ test("CLI validates arguments, supports explicit report paths, default board dir
 test("CLI protects input and report identities across case, hard links and directory aliases", async () => {
   const dir = mkdtempSync(join(tmpdir(), "siliconbench-cli-identities-"));
   try {
-    const inputs = join(dir, "inputs"), boards = join(inputs, "boards"), boardDir = join(boards, counter.board);
+    const inputs = join(dir, "inputs"), boards = join(inputs, "boards"), boardDir = join(boards, counter.board!);
     mkdirSync(boardDir, { recursive: true });
     const project = join(inputs, "project.json"), board = join(boardDir, "board.json");
-    const projectText = JSON.stringify(quick()), boardText = readFileSync(join(root, "public", "boards", counter.board, "board.json"), "utf8");
+    const projectText = JSON.stringify(quick()), boardText = readFileSync(join(root, "public", "boards", counter.board!, "board.json"), "utf8");
     writeFileSync(project, projectText); writeFileSync(board, boardText);
     const projectLink = join(dir, "project-link.json"), boardLink = join(dir, "board-link.json");
     linkSync(project, projectLink); linkSync(board, boardLink);
@@ -98,7 +107,7 @@ test("CLI protects input and report identities across case, hard links and direc
     writeFileSync(report, "sentinel"); linkSync(report, reportAlias);
     const collisions = [
       ["--junit", projectLink], ["--json", boardLink],
-      ["--junit", join(alias, "project.json")], ["--json", join(alias, "boards", counter.board, "board.json")],
+      ["--junit", join(alias, "project.json")], ["--json", join(alias, "boards", counter.board!, "board.json")],
       ["--junit", report, "--json", reportAlias],
       ["--junit", join(inputs, "new", "report.xml"), "--json", join(alias, "new", "report.xml")],
       ["--junit", boardLink, "--wat"]

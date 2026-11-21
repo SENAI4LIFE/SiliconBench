@@ -38,7 +38,7 @@ test("gated clocks and mixed assignment kinds are rejected", () => {
 });
 
 test("constraints outside a port are reported, not applied", () => {
-  const project: ProjectPackage = { ...counter, constraints: { name: "p.qsf", text: counter.constraints.text + "\nset_location_assignment PIN_AC9 -to sw[999999999]\n" } };
+  const project: ProjectPackage = { ...counter, constraints: { name: "p.qsf", text: counter.constraints!.text + "\nset_location_assignment PIN_AC9 -to sw[999999999]\n" } };
   const engine = new Engine(board, project);
   assert.ok(engine.info.warnings.some((w) => /outside the port/.test(w)));
   engine.setInput("sw", 0, 1);

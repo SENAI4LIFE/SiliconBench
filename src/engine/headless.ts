@@ -13,6 +13,7 @@ export interface ScenarioReport {
   passed: number;
   total: number;
   checks: CheckReport[];
+  status?: "not-applicable";
 }
 
 export interface Snapshot {
@@ -87,7 +88,9 @@ function runReplay(engine: Engine, board: BoardDef, hz: number, suite: TestSuite
   return out;
 }
 
-export function runScenario(board: BoardDef, project: ProjectPackage, suite: TestSuite, sc: TestScenario, cycleLimit = Number.POSITIVE_INFINITY): ScenarioReport {
+export function runScenario(board: BoardDef | undefined, project: ProjectPackage, suite: TestSuite, sc: TestScenario, cycleLimit = Number.POSITIVE_INFINITY): ScenarioReport {
+  if (!project.board) return { suite: suite.name, scenario: sc.name, cycles: 0, passed: 0, total: 0, checks: [], status: "not-applicable" };
+  if (!board) throw new Error("An FPGA project needs a board definition");
   validateTests([{ ...suite, scenarios: [sc] }], board);
   const engine = new Engine(board, project);
   engine.reset();
@@ -96,8 +99,8 @@ export function runScenario(board: BoardDef, project: ProjectPackage, suite: Tes
   return { suite: suite.name, scenario: sc.name, cycles: engine.cycles, passed: checks.filter((c) => c.pass).length, total: checks.length, checks };
 }
 
-export function runTests(board: BoardDef, project: ProjectPackage, suites: TestSuite[] = project.tests ?? [], cycleLimit = Number.POSITIVE_INFINITY): ScenarioReport[] {
-  validateTests(suites, board);
+export function runTests(board: BoardDef | undefined, project: ProjectPackage, suites: TestSuite[] = project.tests ?? [], cycleLimit = Number.POSITIVE_INFINITY): ScenarioReport[] {
+  validateTests(suites, project.board ? board : undefined);
   let left = cycleLimit;
   return suites.flatMap((suite) => suite.scenarios.map((sc) => { const r = runScenario(board, project, suite, sc, left); left -= r.cycles; return r; }));
 }

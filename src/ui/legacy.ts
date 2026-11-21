@@ -18,6 +18,8 @@ const CSS = `
 `;
 
 export function installLegacyApi(bench: Workbench, app: HTMLElement) {
+  if (!bench.board || !bench.host) return;
+  const host = bench.host;
   const style = document.createElement("style");
   style.textContent = CSS;
   document.head.appendChild(style);
@@ -27,7 +29,7 @@ export function installLegacyApi(bench: Workbench, app: HTMLElement) {
   const PINOS: Record<string, string | string[] | string[][]> = { CLOCK: def.clock.pin };
   for (const i of def.inputs) if (i.pins) PINOS[i.id.toUpperCase()] = i.pins.length === 1 ? i.pins[0] : i.pins;
   for (const o of def.outputs) PINOS[o.id.toUpperCase()] = o.kind === "segments" ? o.groups ?? [] : outputPins(o);
-  const engine = () => { const e = bench.host.engine(); if (!e) throw new Error("The legacy API needs the main-thread engine"); return e; };
+  const engine = () => { const e = host.engine(); if (!e) throw new Error("The legacy API needs the main-thread engine"); return e; };
   const w = window as unknown as Record<string, unknown>;
   w.PlacaC5G = { id: def.id, NOME: def.name, PINOS };
   w.SimuladorC5G = { icone: (d: string, cls?: string) => icon(d, cls ?? "ic"), ICONE_UI: { tocar: ICONS.play, pausar: ICONS.pause, reiniciar: ICONS.restart, lupa: ICONS.zoom } };

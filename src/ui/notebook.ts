@@ -40,7 +40,7 @@ export class Notebook {
   private template(kind: string): DocBlock {
     const b = structuredClone(templates()[kind]), bench = this.bench();
     if (!bench) return b;
-    const inputs = bench.board.def.inputs, toggle = inputs.find((i) => i.mode === "toggle"), button = inputs.find((i) => i.mode === "momentary");
+    const inputs = bench.board?.def.inputs ?? [], toggle = inputs.find((i) => i.mode === "toggle"), button = inputs.find((i) => i.mode === "momentary");
     const port = bench.info?.ports.find((p) => p.dir === "output")?.name;
     const name = (i: { label: string; labels?: string[] }) => i.labels?.[0] ?? `${i.label}0`;
     if (b.type === "signals") b.items = port ? [{ label: port, port, format: "bin" }] : [];
@@ -242,6 +242,10 @@ export class Notebook {
         break;
       }
       case "scenario": {
+        if (this.bench()?.board === undefined) {
+          el.innerHTML = `<h4>${esc(b.title)}</h4>${b.description ? renderMarkdown(b.description) : ""}<p class="sb-note">${t("Not applicable without an FPGA board.")}</p>`;
+          break;
+        }
         el.innerHTML = `<div class="sb-nb-scn-head"><h4>${esc(b.title)}</h4><button class="sb-btn sb-primary" data-run>${icon("play")}<span>${t("Run scenario")}</span></button></div>${b.description ? renderMarkdown(b.description) : ""}
           <p class="sb-note">${t("Tests isolate FPGA inputs from the circuit and suspend MCUs; connected-system tests are not supported.")}</p><ol class="sb-nb-steps">${b.steps.map((s, i) => `<li data-step="${i}"><span>${esc(s.label)}</span><code data-got></code><b data-res></b></li>`).join("")}</ol><p class="sb-note" data-sum></p>`;
         $(el, "[data-run]").onclick = () => void this.runScenario(el, b.steps);
@@ -253,7 +257,7 @@ export class Notebook {
 
   private async runScenario(el: HTMLElement, steps: ScenarioStep[]) {
     const b = this.bench();
-    if (!b || this.runner || runnerBusy()) return;
+    if (!b?.host || !b.board || this.runner || runnerBusy()) return;
     const wasRunning = b.frame?.running ?? true;
     el.querySelectorAll<HTMLElement>("[data-step]").forEach((li) => { li.className = ""; li.querySelector("[data-got]")!.textContent = ""; li.querySelector("[data-res]")!.textContent = ""; });
     const buttons = [...document.querySelectorAll<HTMLButtonElement>("[data-run]")];
@@ -277,7 +281,7 @@ export class Notebook {
     } finally {
       if (!this.runner?.wasCancelled) b.host.send({ type: "running", value: wasRunning });
       this.runner = null;
-      document.querySelectorAll<HTMLButtonElement>("[data-run]").forEach((x) => { x.disabled = false; });
+      buttons.forEach((x) => { x.disabled = false; });
     }
   }
 

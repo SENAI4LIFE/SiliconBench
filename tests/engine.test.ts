@@ -111,7 +111,7 @@ test("reset rebases held buttons", () => {
 test("legacy project packages are normalised", () => {
   const p = normalizeProject({ nome: "g", placa: "c5g", topo: "demo", clockHz: 500, netlist, qsf, papeis: { sw: "Inputs" }, rotuloPapel: "Role" });
   assert.equal(p.format, "siliconbench-project");
-  assert.equal(p.constraints.text, qsf);
+  assert.equal(p.constraints!.text, qsf);
   assert.equal(p.roles?.sw, "Inputs");
   assert.throws(() => normalizeProject({ hello: 1 }));
   assert.equal(normalizeProject({ ...project, clockHz: 1e309 }).clockHz, 1000);

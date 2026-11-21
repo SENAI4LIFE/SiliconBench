@@ -86,7 +86,7 @@ test("browser scenario results use the CLI completeness rules, including empty L
     scrollIntoView() {}
   }
   const view = Object.create(TestsView.prototype), root = new Element();
-  Object.assign(view, { root, bench: { frame: { running: false }, host: { send() {} } } });
+  Object.assign(view, { root, bench: { board: {}, frame: { running: false }, host: { send() {} } } });
   let results: CheckResult[][] = [];
   const steps = mock.method(TestRunner.prototype, "runSteps", async (...[_steps, mark]: Parameters<TestRunner["runSteps"]>) => { results.forEach((r, i) => mark(i, r)); });
   const replay = mock.method(TestRunner.prototype, "runReplay", async (...[_suite, _scenario, _real, mark]: Parameters<TestRunner["runReplay"]>) => { results.forEach((r, i) => mark(i, r)); });

@@ -88,12 +88,17 @@ export function loadBoard(ctx: Context, ref: string): LoadedBoard {
   return { dir, def, front: file(def.art.front), back: def.art.back ? file(def.art.back) : undefined };
 }
 
-function loadProject(ctx: Context, args: Record<string, unknown>): { project: ProjectPackage; board: LoadedBoard } {
-  const project = normalizeProject(readJson(ctx, String(args.project)));
+function loadProjectBoard(ctx: Context, args: Record<string, unknown>, project: ProjectPackage): LoadedBoard {
+  if (!project.board) throw new Error("Not applicable without an FPGA board.");
   const board = loadBoard(ctx, typeof args.board === "string" ? args.board : project.board);
   const errors = validateBoard(board.def);
   if (errors.length) throw new Error(`Board ${board.def.id} is invalid:\n${errors.join("\n")}`);
-  return { project, board };
+  return board;
+}
+
+function loadProject(ctx: Context, args: Record<string, unknown>) {
+  const project = normalizeProject(readJson(ctx, String(args.project)));
+  return { project, board: loadProjectBoard(ctx, args, project) };
 }
 
 const str = { type: "string" } as const;
@@ -291,13 +296,15 @@ export const tools: Tool[] = [
     description: "Run the test suites of a project package (or of a separate tests.json) on the engine, without a browser, and report every check.",
     inputSchema: { type: "object", properties: { project: projectRef, board: boardRef, tests: { type: "string", description: "Optional tests.json to run instead of the suites inside the package" }, failuresOnly: { type: "boolean" } }, required: ["project"], additionalProperties: false },
     run: (a, ctx) => {
-      const { project, board } = loadProject(ctx, a);
-      const suites = validateTests(typeof a.tests === "string" ? readJson(ctx, a.tests) : project.tests ?? [], board.def);
+      const project = normalizeProject(readJson(ctx, String(a.project)));
+      const board = project.board ? loadProjectBoard(ctx, a, project).def : undefined;
+      const suites = validateTests(typeof a.tests === "string" ? readJson(ctx, a.tests) : project.tests ?? [], board);
+      if (!board) return { status: "not-applicable", passed: 0, total: 0, ok: true, scenarios: runTests(undefined, project, suites) };
       let cycles = 0;
       for (const s of suites) for (const sc of s.scenarios) cycles += sc.checks ? ((sc.to! - sc.from!) / 1000) * project.clockHz : (sc.steps ?? []).reduce((n, st) => n + (st.run ?? 0), 0);
       if (cycles > MAX_CYCLES) throw new Error(`The suites need ${Math.round(cycles)} clock cycles; the limit per call is ${MAX_CYCLES}`);
       if (suites.reduce((n, s) => n + s.scenarios.reduce((k, sc) => k + (sc.steps?.length ?? 0), 0), 0) > MAX_STEPS * 20) throw new Error(`The suites have more than ${MAX_STEPS * 20} steps`);
-      const reports = runTests(board.def, project, suites, MAX_CYCLES);
+      const reports = runTests(board, project, suites, MAX_CYCLES);
       const passed = reports.reduce((n, r) => n + r.passed, 0), total = reports.reduce((n, r) => n + r.total, 0);
       return { passed, total, ok: passed === total && total > 0, scenarios: reports.map((r) => ({ suite: r.suite, scenario: r.scenario, passed: r.passed, total: r.total, checks: r.checks.filter((c) => !a.failuresOnly || !c.pass).map((c) => ({ label: c.label, pass: c.pass, got: c.results.map((x) => x.text).join("  ") })) })) };
     }

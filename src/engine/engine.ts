@@ -59,6 +59,7 @@ export class Engine {
   constructor(board: BoardDef, project: ProjectPackage) {
     this.board = board;
     this.hz = project.clockHz > 0 ? project.clockHz : 1000;
+    if (!project.netlist || !project.constraints) throw new Error("An FPGA project needs a netlist and constraints");
     const constraints = parseConstraints(project.constraints.name, project.constraints.text);
     this.sim = compile(project.netlist, { top: project.top || constraints.top || undefined });
     this.sim.ports.forEach((p) => { this.portsByName[p.name] = p; });

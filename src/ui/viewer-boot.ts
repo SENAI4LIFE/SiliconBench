@@ -10,7 +10,7 @@ import { diagnostic } from "./diagnostics.ts";
 import { getLang, setLang, t, type Lang } from "./i18n.ts";
 import { viewerShellMarkup } from "./viewer-shell.ts";
 import { isCircuitOnly } from "./viewer-project.ts";
-import { Workbench, CIRCUIT_ONLY_VIEWS } from "./workbench.ts";
+import { Workbench, CIRCUIT_ONLY_VIEWS, type ExportKind } from "./workbench.ts";
 
 export async function bootViewer(embedded: Embedded): Promise<void> {
   const app = h("div", { class: "sb-app" }, viewerShellMarkup(embedded));
@@ -31,20 +31,31 @@ export async function bootViewer(embedded: Embedded): Promise<void> {
   applyTheme(); theme.onclick = () => { current = (current + 1) % themes.length; applyTheme(); };
   let bench: Workbench | undefined;
   try {
-    if (!embedded.board || !embedded.project) throw new Error(t("The viewer has no embedded project or board."));
-    const errors = validateBoard(embedded.board.def);
-    if (errors.length) throw new Error(errors.join("\n"));
+    if (!embedded.project) throw new Error(t("The viewer has no embedded project or board."));
     const project = normalizeProject(embedded.project);
+    const board = project.board ? embedded.board : undefined;
+    if (project.board && !board) throw new Error(t("The viewer has no embedded project or board."));
+    if (board) {
+      const errors = validateBoard(board.def);
+      if (errors.length) throw new Error(errors.join("\n"));
+      if (board.pcbDocument && !CATALOG.some(d => d.type === board.def.id)) CATALOG.push(importedCircuitPart(board));
+    }
     restoreBoardFills(embedded.pcbFills);
-    if (embedded.board.pcbDocument && !CATALOG.some(d => d.type === embedded.board!.def.id)) CATALOG.push(importedCircuitPart(embedded.board));
-    bench = new Workbench(mount, embedded.board, project, {
+    bench = new Workbench(mount, board, project, {
       viewer: true, mainThread: embedded.options?.mainThread === true,
       views: isCircuitOnly(project) ? CIRCUIT_ONLY_VIEWS : embedded.options?.views,
       layout: embedded.options?.layout
     });
     await bench.ready;
     runExtension();
-    app.querySelectorAll<HTMLElement>("[data-export]").forEach(b => { b.onclick = () => void bench!.exportAs(b.dataset.export as "png" | "svg"); });
+    const exports = $<HTMLDetailsElement>(app, ".sb-viewer-exports");
+    app.querySelectorAll<HTMLElement>("[data-export]").forEach(button => {
+      button.onclick = () => {
+        exports.open = false;
+        exports.querySelector("summary")?.focus();
+        void bench!.exportAs(button.dataset.export as ExportKind);
+      };
+    });
     $(app, "[data-top=capture]").onclick = () => void bench!.capture(true);
     document.dispatchEvent(new CustomEvent("siliconbench:ready", { detail: bench }));
   } catch (error) { bench?.dispose(); mount.textContent = diagnostic(error); }
