@@ -92,7 +92,7 @@ export function parsePadsAsc(text: string, name = "PCB"): PcbDocument {
     }
     return out;
   };
-  let section="", net:string|undefined, prev:{at:PcbPoint;layer:number}|undefined;
+  let section="", net:string|undefined, prev:{at:PcbPoint;layer:number;width:number}|undefined;
   const viaLocations=new Set<string>();
   const thermalVias = new Map<string, Set<string>>();
   const pinNets = new Map<string, string>();
@@ -217,7 +217,7 @@ export function parsePadsAsc(text: string, name = "PCB"): PcbDocument {
         prev=undefined;continue;
       }
       const at:PcbPoint=[mm(a[0]),mm(a[1])],routeLayer=number(a[2]),width=mm(a[3]);
-      if(prev && prev.layer>=1 && prev.layer<=maxLayer){budget(1,2);layer(level(prev.layer)).paths.push({id:id(),points:[prev.at,at],width,net});}
+      if(prev && prev.layer>=1 && prev.layer<=maxLayer){budget(1,2);layer(level(prev.layer)).paths.push({id:id(),points:[prev.at,at],width:prev.width,net});}
       const v=vias.get(a[5]),key=at.join();
       if (v && a.includes("THERMAL") && routeLayer >= 1 && routeLayer <= maxLayer) {
         const ls = thermalVias.get(key) ?? new Set();
@@ -227,7 +227,7 @@ export function parsePadsAsc(text: string, name = "PCB"): PcbDocument {
       if(v&&!viaLocations.has(key)){viaLocations.add(key);const s=v.find(s=>s.level===-2)??v[0],ls=Array.from({length:maxLayer},(_,i)=>level(i+1));ls.forEach(l=>layer(l));budget(2);d.vias.push({id:id(),at,diameter:s.size[0],drill:s.drill,layers:ls,net});d.drills.push({id:id(),at,diameter:s.drill,plated:true});}
       if(a[5]==="CW"||a[5]==="CCW")warn("route arcs are unsupported; chord retained");
       if(a.includes("TEARDROP"))warn("route teardrops are unsupported");
-      prev={at,layer:routeLayer};
+      prev={at,layer:routeLayer,width};
     }
   }
   for(const pad of d.pads) pad.net=pinNets.get(`${pad.part}.${pad.number}`);

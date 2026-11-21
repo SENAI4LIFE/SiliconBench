@@ -184,6 +184,36 @@ function boardPads(pcb: BoardPcb, side: Side, toMm: (p: Point) => Point, mask: C
   }
 }
 
+test("PADS route vertices set the outgoing segment's width and layer", () => {
+  const cad = parsePadsAsc(`!PADS-POWERPCB-V9.5-METRIC!
+*PCB*
+UNITS 1
+*ROUTES*
+*SIGNAL* VBUS
+J1.1 J2.1
+1 1 2 0.254 1280 THERMAL TEARDROP N 90 45 CA
+2 1 2 0.635 256 THERMAL TEARDROP P 90 45 CA N 90 45 CA
+3 1 1 0.381 256 THERMAL
+4 1 65 0.127 768 THERMAL
+J2.1 J1.1
+4 1 1 0.381 1280 THERMAL
+3 1 2 0.635 256 THERMAL
+2 1 2 0.254 256 THERMAL
+1 1 65 0.127 768 THERMAL
+*END*`);
+  const segments = (layer: string) => cad.layers.find(l => l.id === layer)?.paths.map(p => [p.points, p.width]);
+  assert.deepEqual(segments("B.Cu"), [
+    [[[1, 1], [2, 1]], 0.254],
+    [[[2, 1], [3, 1]], 0.635],
+    [[[3, 1], [2, 1]], 0.635],
+    [[[2, 1], [1, 1]], 0.254]
+  ]);
+  assert.deepEqual(segments("F.Cu"), [
+    [[[3, 1], [4, 1]], 0.381],
+    [[[4, 1], [3, 1]], 0.381]
+  ]);
+});
+
 test("an uncached PADS pour floods its connected island and clears another net", () => {
   const cad = parsePadsAsc(`!PADS-LAYOUT-V9.5-BASIC-TEST
 *PCB*
@@ -250,6 +280,7 @@ for (const vendor of vendors) test(`${vendor.id} rendered copper against the Ger
       assert.ok(matchingFlashes > 25, `photoplot registration matches only ${matchingFlashes} pads`);
     }
     let profiles = 0;
+    const strokes: { a: Point; b: Point; width: number }[] = [];
     for (const layer of plots.layers) for (const path of layer.paths) {
       if (path.nonImaging) continue;
       const points = path.points.map(shift), bit = path.polarity === "clear" ? 0 : 1;
@@ -258,11 +289,37 @@ for (const vendor of vendors) test(`${vendor.id} rendered copper against the Ger
         continue;
       }
       if (path.filled) reference.polygon([points, ...(path.holes ?? []).map(hole => hole.map(shift))], bit);
-      else reference.stroke(points, path.width, bit);
+      else {
+        reference.stroke(points, path.width, bit);
+        if (bit) for (let i = 1; i < points.length; i++) {
+          strokes.push({ a: points[i - 1], b: points[i], width: path.width });
+        }
+      }
     }
     assert.ok(profiles >= 4, `found ${profiles} plotted profile segments`);
     for (const drill of cad.drills) reference.stroke(drill.end ? [drill.at, drill.end] : [drill.at], drill.diameter, 0);
     const { fills, tracks } = renderedLayer(markup, side);
+    const plottedWidths = (a: Point, b: Point, tolerance: number) => strokes
+      .filter(s => distance(a, s.a, s.b) < tolerance && distance(b, s.a, s.b) < tolerance)
+      .map(s => s.width);
+    const routed = cad.layers.find(l => l.id === (side === "top" ? "F.Cu" : "B.Cu"))!.paths.filter(p => !p.pour && !p.filled && !p.closed);
+    for (const { points: [a, b], width, net } of routed) {
+      const widths = plottedWidths(a, b, 0.001);
+      assert.ok(widths.some(w => Math.abs(w - width) < 0.001),
+        `${net} track at ${JSON.stringify([a, b])} is ${width} mm in the import, Gerber widths: [${widths}]`);
+    }
+    let renderedSegments = 0;
+    for (const { rings, width } of tracks) for (const ring of rings) {
+      const points = ring.map(toMm);
+      for (let i = 1; i < points.length; i++) {
+        const [a, b] = [points[i - 1], points[i]];
+        const widths = plottedWidths(a, b, 0.02);
+        assert.ok(widths.some(w => width === Math.round(w / 2.54 * 100) / 100),
+          `SVG track at ${JSON.stringify([a, b])} is ${width * 2.54} mm, Gerber widths: [${widths}]`);
+        renderedSegments++;
+      }
+    }
+    assert.equal(renderedSegments, routed.length);
     const paint = (item: Drawing) => {
       const rings = item.rings.map(ring => ring.map(toMm));
       if (item.filled) model.polygon(rings);
@@ -274,9 +331,8 @@ for (const vendor of vendors) test(`${vendor.id} rendered copper against the Ger
     fills.forEach(paint);
     tracks.forEach(paint);
     boardPads(pcb, side, toMm, model);
-    let total = 0, missed = 0, baseline = 0, extra = 0, off = 0, legacy = 0;
+    let total = 0, missed = 0, baseline = 0, extra = 0, off = 0;
     const examples: Point[] = [];
-    const vbus: [Point, Point] = [[3.7338, 9.525], [3.7338, 10.287]];
     for (let i = 0; i < reference.bits.length; i++) {
       if (reference.bits[i]) {
         total++; missed += Number(!model.bits[i]); baseline += Number(!before[i]);
@@ -284,19 +340,13 @@ for (const vendor of vendors) test(`${vendor.id} rendered copper against the Ger
       else if (model.bits[i]) {
         extra++;
         if (!reference.nearby(i, 3)) {
-          const at = model.point(i);
-          // The S3 ASC duplicates this VBUS segment at 0.635 and 0.254 mm. The photoplot uses 0.254 mm.
-          if (s3 && side === "bottom" && before[i] && distance(at, ...vbus) <= 0.635 / 2 + 0.02 && reference.nearby(i, 8)) {
-            legacy++;
-            continue;
-          }
           off++;
-          if (examples.length < 5) examples.push(at);
+          if (examples.length < 5) examples.push(model.point(i));
         }
       }
     }
     const percent = (n: number) => (100 * n / total).toFixed(3);
-    t.diagnostic(`Gerber covered before ${percent(total - baseline)}%, after ${percent(total - missed)}%; missing ${percent(missed)}%, extra ${percent(extra)}%; ${legacy} samples need the existing VBUS width allowance`);
+    t.diagnostic(`Gerber covered before ${percent(total - baseline)}%, after ${percent(total - missed)}%; missing ${percent(missed)}%, extra ${percent(extra)}%`);
     // The remaining area is largely teardrops, layer-specific pad/thermal details and photoplot edge scallops.
     assert.ok(missed / total < 0.01, `${percent(missed)}% of Gerber copper is missing`);
     assert.equal(off, 0, `samples beyond the 0.075 mm SVG/grid tolerance at ${JSON.stringify(examples)}`);
