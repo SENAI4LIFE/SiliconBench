@@ -817,7 +817,7 @@ export class CircuitView {
     return this.doc.parts.flatMap(p => {
       const d = this.def(p); if (!d) return [];
       const [w, h] = sizeOf(d, p.rot), soft = d.role === "breadboard" || d.role === "perfboard";
-      return [{ x: p.x - 0.5, y: p.y - 0.5, w, h, cost: soft ? 8 : 30 }];
+      return [{ x: p.x - 0.5, y: p.y - 0.5, w, h, cost: soft ? 8 : 30, part: p.id }];
     });
   }
 
