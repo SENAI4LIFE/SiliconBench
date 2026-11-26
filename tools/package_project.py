@@ -1,4 +1,6 @@
 import argparse
+import base64
+import hashlib
 import json
 import os
 import re
@@ -94,6 +96,7 @@ def main():
     p.add_argument("--html", help="also write a single-file page with the project preloaded (needs Node and npm run build:single)")
     p.add_argument("--extension", help="trusted executable HTML only; runs with full page privileges, including project data and browser storage (single-file page only); never pass untrusted snippets")
     p.add_argument("--legacy-api", action="store_true", help="expose the window.simulador API for older extensions")
+    p.add_argument("--sof", help="Quartus .sof built from this project; the page can then program the real board through tools/hw-bridge.mjs")
     p.add_argument("--title")
     p.add_argument("--subtitle")
     a = p.parse_args()
@@ -133,6 +136,8 @@ def main():
         project["tests"] = json.load(open(a.tests, encoding="utf-8"))
     if a.docs:
         project["docs"] = json.load(open(a.docs, encoding="utf-8"))
+    if a.sof:
+        project["bitstream"] = read_bitstream(a.sof)
     out = a.out or os.path.join(os.path.dirname(os.path.abspath(a.qsf)), "siliconbench_project.json")
     json.dump(project, open(out, "w", encoding="utf-8"), ensure_ascii=False)
     print(f"Package written to {out}")
@@ -144,6 +149,25 @@ def main():
         if a.legacy_api:
             cmd.append("--legacy-api")
         sys.exit(subprocess.run(cmd).returncode)
+
+
+REPORTS = (("Flow", ".flow.rpt"), ("Analysis & Synthesis", ".map.summary"), ("Fitter", ".fit.summary"), ("Timing Analyzer", ".sta.summary"))
+
+
+def read_bitstream(path):
+    """The .sof and the Quartus summaries written next to it in output_files."""
+    if not path.lower().endswith(".sof") or not os.path.isfile(path):
+        sys.exit(f"Not a .sof file: {path}")
+    data = open(path, "rb").read()
+    if len(data) > 24 * 1024 * 1024:
+        sys.exit(f"{path} is larger than 24 MB")
+    name = re.sub(r"[^\w .-]", "_", os.path.basename(path), flags=re.ASCII)[-80:]
+    stem = os.path.splitext(path)[0]
+    reports = []
+    for label, ext in REPORTS:
+        if os.path.isfile(stem + ext):
+            reports.append({"name": label, "text": open(stem + ext, encoding="utf-8", errors="replace").read()[:256 * 1024]})
+    return {"name": name, "sha256": hashlib.sha256(data).hexdigest(), "base64": base64.b64encode(data).decode("ascii"), "reports": reports}
 
 
 if __name__ == "__main__":
