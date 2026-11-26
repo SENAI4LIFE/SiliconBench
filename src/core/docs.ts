@@ -6,7 +6,13 @@ export type DocBlock =
   | { type: "pdf"; src: string; title: string; height?: number }
   | { type: "signals"; title?: string; items: { label: string; port?: string; pin?: string; format?: "bin" | "hex" | "dec" | "level" }[] }
   | { type: "controls"; title?: string; items: { label: string; input: string; index: number; action: "toggle" | "press" }[] }
-  | { type: "scenario"; title: string; description?: string; steps: ScenarioStep[] };
+  | { type: "scenario"; title: string; description?: string; steps: ScenarioStep[] }
+  | { type: "display"; title?: string; positions: string[]; cases: DisplayCase[] };
+
+/** One reading of a row of seven-segment digits, with what each digit means. */
+export interface DisplayCase { label: string; value: string; notes: string[]; summary?: string }
+
+export const DISPLAY_CHARS = /^[0-9A-Fa-f -]+$/;
 
 export interface ScenarioStep {
   label: string;
@@ -59,6 +65,19 @@ export function validateDocs(raw: unknown): DocPage[] {
             if (s.press !== undefined && !(Array.isArray(s.press) && typeof s.press[0] === "string" && idx(s.press[1]))) throw new Error(`${at}: press must be [input, index]`);
             if (s.expect !== undefined && !(Array.isArray(s.expect) && s.expect.every((x) => x && (typeof x.port === "string" || typeof x.pin === "string")))) throw new Error(`${at}: every expect needs a port or a pin`);
             for (const x of s.expect ?? []) expectedValue(x.value);
+          });
+          break;
+        }
+        case "display": {
+          const short = (v: unknown, n: number) => typeof v === "string" && v.length <= n;
+          if (!Array.isArray(b.positions) || b.positions.length < 1 || b.positions.length > 8 || !b.positions.every((x) => short(x, 24))) throw new Error(`${where}: display needs 1 to 8 position names`);
+          if (!Array.isArray(b.cases) || b.cases.length < 1 || b.cases.length > 32) throw new Error(`${where}: display needs 1 to 32 cases`);
+          b.cases.forEach((c, n) => {
+            const at = `${where}, case ${n + 1}`;
+            if (!c || !short(c.label, 80) || !(c.label as string).trim()) throw new Error(`${at}: label is required`);
+            if (typeof c.value !== "string" || c.value.length !== b.positions.length || !DISPLAY_CHARS.test(c.value)) throw new Error(`${at}: value needs one character 0-9, A-F, - or space per position`);
+            if (!Array.isArray(c.notes) || c.notes.length !== b.positions.length || !c.notes.every((x) => short(x, 600))) throw new Error(`${at}: notes need one text per position`);
+            if (c.summary !== undefined && !short(c.summary, 600)) throw new Error(`${at}: summary must be text`);
           });
           break;
         }

@@ -1011,3 +1011,13 @@ addTranslations("pt", {
   "Waiting for Next step": "Aguardando Próximo passo",
   "The pause is real time between steps or checks; the simulated time between them does not change.": "A pausa é tempo real entre passos ou verificações; o tempo simulado entre eles não muda."
 });
+
+addTranslations("pt", {
+  "Readings": "Leituras",
+  "blank": "apagado",
+  "Point at or focus a digit to see what it means in this reading.": "Passe o cursor ou o foco sobre um dígito para ver o que ele significa nesta leitura.",
+  "Display readings": "Leituras do display",
+  "Reading": "Leitura",
+  "What the left digit means": "O que o dígito da esquerda significa",
+  "What the right digit means": "O que o dígito da direita significa"
+});

@@ -68,3 +68,18 @@ test("project packages with malformed fields are rejected", () => {
   assert.throws(() => normalizeProject({ ...base, roles: ["x"] }), /roles/);
   assert.throws(() => normalizeProject({ ...base, constraints: { text: "" } }), /constraints/);
 });
+
+test("display blocks need one character and one note per position", async () => {
+  const { validateDocs } = await import("../src/core/docs.ts");
+  const { litSegments } = await import("../src/ui/seg-display.ts");
+  const page = (b: unknown) => [{ id: "p", title: "P", blocks: [b] }];
+  const ok = { type: "display", positions: ["HEX3", "HEX2"], cases: [{ label: "Erro 6", value: "6F", notes: ["código", "FALHA"] }] };
+  assert.doesNotThrow(() => validateDocs(page(ok)));
+  assert.throws(() => validateDocs(page({ ...ok, cases: [{ ...ok.cases[0], value: "6" }] })), /one character/);
+  assert.throws(() => validateDocs(page({ ...ok, cases: [{ ...ok.cases[0], value: "6<" }] })), /one character/);
+  assert.throws(() => validateDocs(page({ ...ok, cases: [{ ...ok.cases[0], notes: ["x"] }] })), /one text per position/);
+  assert.throws(() => validateDocs(page({ ...ok, positions: Array(9).fill("H") })), /1 to 8/);
+  assert.equal(litSegments("6"), "acdefg");
+  assert.equal(litSegments("F"), "aefg");
+  assert.equal(litSegments(" "), "");
+});

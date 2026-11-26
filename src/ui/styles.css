@@ -817,3 +817,14 @@ body.sb-capturing .sb-pane { border-radius: 0; }
 .sb-test-pace input[type="number"] { width: 6.5em; }
 .sb-test-pace .sb-note { flex-basis: 100%; margin: 0; }
 .sb-suite > .sb-nb-scn-head h3 { margin: 0; flex: 1; }
+.sb-nb-display { display: grid; gap: var(--sb-space-2); }
+.sb-seg7-cases { flex-wrap: wrap; max-width: 100%; }
+.sb-seg7-board { position: relative; display: inline-flex; gap: 6px; justify-self: start; padding: 10px 12px 6px; background: #101215; border-radius: var(--sb-radius-s); }
+.sb-seg7-digit { display: grid; justify-items: center; gap: 2px; padding: 4px; background: transparent; border: 1px solid transparent; border-radius: 4px; color: #c9d1db; cursor: help; }
+.sb-seg7-digit svg { width: 44px; height: 74px; }
+.sb-seg7-digit polygon.on { fill: #ff3b30; }
+.sb-seg7-digit polygon.off { fill: #2a1a1a; }
+.sb-seg7-digit:hover, .sb-seg7-digit:focus-visible, .sb-seg7-active { border-color: var(--sb-accent); outline: none; }
+.sb-seg7-pos { font: 11px var(--sb-mono); }
+.sb-seg7-tip { position: absolute; top: 100%; margin-top: 6px; width: max-content; max-width: min(260px, 70vw); padding: 6px 8px; background: var(--sb-surface); color: var(--sb-text); border: 1px solid var(--sb-border); border-radius: var(--sb-radius-s); box-shadow: var(--sb-shadow-1); font-size: var(--sb-text-s); z-index: 2; pointer-events: none; }
+.sb-seg7-explain { margin: 0; min-height: 2.6em; }

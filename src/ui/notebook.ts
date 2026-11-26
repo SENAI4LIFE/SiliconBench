@@ -9,6 +9,7 @@ import { t } from "./i18n.ts";
 import { icon } from "./icons.ts";
 import type { Workbench } from "./workbench.ts";
 import { runnerBusy, TestRunner } from "./test-runner.ts";
+import { renderDisplay } from "./seg-display.ts";
 
 const templates = (): Record<string, DocBlock> => ({
   markdown: { type: "markdown", text: t("## Title\n\nText with **bold**, `code` and a [link](https://example.com).") },
@@ -17,7 +18,8 @@ const templates = (): Record<string, DocBlock> => ({
   controls: { type: "controls", title: t("Controls"), items: [{ label: "SW0", input: "sw", index: 0, action: "toggle" }, { label: "KEY0", input: "key", index: 0, action: "press" }] },
   scenario: { type: "scenario", title: t("Scenario"), steps: [{ label: t("Set SW0"), set: [["sw", 0, 1]], run: 1000, expect: [{ port: "ledr", value: "0b1" }] }] },
   image: { type: "image", src: "data:image/svg+xml;base64,", alt: t("Describe the image") },
-  pdf: { type: "pdf", src: "https://example.com/document.pdf", title: t("Document"), height: 640 }
+  pdf: { type: "pdf", src: "https://example.com/document.pdf", title: t("Document"), height: 640 },
+  display: { type: "display", title: t("Display readings"), positions: ["HEX1", "HEX0"], cases: [{ label: t("Reading"), value: "42", notes: [t("What the left digit means"), t("What the right digit means")] }] }
 });
 
 export class Notebook {
@@ -241,6 +243,7 @@ export class Notebook {
         this.live.push(update);
         break;
       }
+      case "display": renderDisplay(el, b.title, b.positions, b.cases); break;
       case "scenario": {
         if (this.bench()?.board === undefined) {
           el.innerHTML = `<h4>${esc(b.title)}</h4>${b.description ? renderMarkdown(b.description) : ""}<p class="sb-note">${t("Not applicable without an FPGA board.")}</p>`;
