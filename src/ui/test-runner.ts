@@ -8,14 +8,31 @@ export const runnerBusy = () => busy;
 
 export class Cancelled extends Error {}
 
+export interface Pace { ms: number; step: boolean }
+
 export class TestRunner {
   private cancelled = false;
   private wake: (() => void) | null = null;
+  private resume: (() => void) | null = null;
+  /** Wall-clock pause after each step, and optionally a wait for Next; simulated time is unaffected. */
+  pace: Pace = { ms: 0, step: false };
+  onWaiting: ((waiting: boolean) => void) | null = null;
   private readonly bench: Workbench;
   constructor(bench: Workbench) { this.bench = bench; }
 
   get wasCancelled() { return this.cancelled; }
   cancel() { this.cancelled = true; this.wake?.(); }
+  next() { this.resume?.(); }
+
+  private async hold() {
+    if (this.pace.ms > 0) { await this.wait(this.pace.ms); this.guard(); }
+    if (!this.pace.step) return;
+    this.onWaiting?.(true);
+    try {
+      await new Promise<void>((resolve) => { this.resume = this.wake = () => { this.resume = this.wake = null; resolve(); }; });
+    } finally { this.onWaiting?.(false); }
+    this.guard();
+  }
 
   private guard() { if (this.cancelled) throw new Cancelled("Stopped"); }
 
@@ -87,6 +104,7 @@ export class TestRunner {
         if (s.run) await this.runCycles(s.run, realTime);
         await this.bench.settled(); this.guard();
         onStep(i, s.expect?.length ? s.expect.map((x) => this.evaluate(x as Expectation)) : null);
+        if (i < steps.length - 1) await this.hold();
       }
     } finally { this.finish(); }
   }
@@ -112,6 +130,7 @@ export class TestRunner {
         // Checks sample the boundary before stimulus at the same timestamp.
         while (k < checks.length && checks[k].c.at === time) {
           this.guard(); onCheck(checks[k].i, checks[k].c.expect.map(x => this.evaluate(x))); k++;
+          if (k < checks.length) await this.hold();
         }
         while (e < events.length && events[e][0] === time) { const [, input, levels] = events[e++]; inputStates(def, input, levels).forEach((v, i) => h.send({ type: "input", id: input, index: i, value: v, force: true })); }
         onTime?.(time - from);

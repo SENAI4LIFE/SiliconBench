@@ -355,3 +355,26 @@ test("HTML viewer export fills the data slot of the template and keeps the app",
   assert.match(html, /APP/);
   await assert.rejects(buildViewer("<html></html>", {} as never, {} as never), /no data slot/);
 });
+
+test("Test pace: a pause after each step or check, and step-by-step waits for Next or Stop", async () => {
+  const { b, runner } = fakeBench();
+  b.board.def.inputs = [{ id: "sw", pins: ["PIN"], active: 1, mode: "toggle" }];
+  const waits: number[] = [];
+  Object.assign(runner, { wait: async (ms: number) => { waits.push(ms); } });
+  runner.pace = { ms: 750, step: false };
+  const scenario = { name: "paced", from: 0, to: 1, checks: [{ at: 0.25, label: "a", expect: [] }, { at: 0.5, label: "b", expect: [] }, { at: 0.75, label: "c", expect: [] }] };
+  await runner.runReplay({ name: "s", stimulus: [], scenarios: [] }, scenario, false, () => {});
+  assert.equal(waits.filter((w) => w === 750).length, 2, "no pause after the last check");
+  const stepper = fakeBench().runner, seen: string[] = [];
+  stepper.pace = { ms: 0, step: true };
+  stepper.onWaiting = (w) => { seen.push(w ? "wait" : "go"); if (w) setTimeout(() => stepper.next(), 0); };
+  let steps = 0;
+  await stepper.runSteps([{ label: "1" }, { label: "2" }, { label: "3" }], () => { steps++; }, false, false);
+  assert.equal(steps, 3);
+  assert.deepEqual(seen, ["wait", "go", "wait", "go"]);
+  const stopped = fakeBench().runner;
+  stopped.pace = { ms: 0, step: true };
+  stopped.onWaiting = (w) => { if (w) setTimeout(() => stopped.cancel(), 0); };
+  await assert.rejects(stopped.runSteps([{ label: "1" }, { label: "2" }], () => {}, false, false), Cancelled);
+  assert.equal(runnerBusy(), false);
+});

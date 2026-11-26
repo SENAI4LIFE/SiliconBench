@@ -998,3 +998,16 @@ addTranslations("pt", {
   "Invalid lead span": "Distância entre terminais inválida",
   "Compression support is unavailable. Update Safari/WKWebView to 16.4+ or WebKitGTK to 2.42+, or use a current Chrome/Firefox browser.": "A compactação não está disponível. Atualize Safari/WKWebView para 16.4+ ou WebKitGTK para 2.42+, ou use Chrome/Firefox atual."
 });
+
+addTranslations("pt", {
+  "Run selected": "Executar selecionados",
+  "Run suite": "Executar bloco",
+  "Select {name}": "Selecionar {name}",
+  "Test pace": "Ritmo dos testes",
+  "Pause between steps": "Pausa entre passos",
+  "Pause between steps in milliseconds": "Pausa entre passos em milissegundos",
+  "Step by step": "Passo a passo",
+  "Next step": "Próximo passo",
+  "Waiting for Next step": "Aguardando Próximo passo",
+  "The pause is real time between steps or checks; the simulated time between them does not change.": "A pausa é tempo real entre passos ou verificações; o tempo simulado entre eles não muda."
+});

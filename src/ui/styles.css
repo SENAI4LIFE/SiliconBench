@@ -812,3 +812,8 @@ body.sb-capturing .sb-pane { border-radius: 0; }
 .sb-cable[data-state="inferred"] .sb-cable-led { fill: var(--sb-warn); opacity: 1; }
 .sb-cable[data-state="absent"] .sb-cable-plug { transform: translate(var(--pull-x), var(--pull-y)); opacity: .35; }
 @media (prefers-reduced-motion: no-preference) { .sb-cable .sb-cable-plug { transition: transform .35s ease, opacity .35s ease; } .sb-cable .sb-cable-halo { transition: stroke-opacity .12s; } }
+.sb-test-pace { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sb-test-pace input[type="range"] { flex: 1 1 10em; min-width: 8em; max-width: 22em; }
+.sb-test-pace input[type="number"] { width: 6.5em; }
+.sb-test-pace .sb-note { flex-basis: 100%; margin: 0; }
+.sb-suite > .sb-nb-scn-head h3 { margin: 0; flex: 1; }
