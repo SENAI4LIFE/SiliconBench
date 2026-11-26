@@ -18,6 +18,16 @@ for (const id of readdirSync(root, { withFileTypes: true }).filter(d => d.isDire
     for (const [x, y] of [...(def.model3d?.standoffs ?? []), ...(def.model3d?.cover?.standoffs ?? [])]) assert.ok(inside(x, y, radius), `${id} standoff ${x},${y}`);
   });
 
+  test(`${id}: screw slots are centred on their screw heads`, () => {
+    const file = def.art?.front;
+    if (!file) return;
+    const svg = readFileSync(new URL(file, dir), "utf8");
+    for (const m of svg.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)" r="15" fill="url\(#metal\)"[^>]*\/><circle[^>]*\/><path d="M([\d.]+) ([\d.]+) H([\d.]+) M([\d.]+) ([\d.]+) V([\d.]+)"/g)) {
+      const [cx, cy, hx0, hy, hx1, vx, vy0, vy1] = m.slice(1).map(Number);
+      assert.ok(Math.abs((hx0 + hx1) / 2 - cx) < 0.01 && Math.abs(hy - cy) < 0.01 && Math.abs(vx - cx) < 0.01 && Math.abs((vy0 + vy1) / 2 - cy) < 0.01, `${id} screw at ${cx},${cy} has an off-centre slot`);
+    }
+  });
+
   for (const side of ["front", "back"] as const) {
     const file = def.art?.[side];
     if (!file) continue;
