@@ -1,6 +1,10 @@
 import { cameraState, navigationKey } from "./camera.ts";
 import { svg } from "./dom.ts";
-import type { CableDef } from "../core/board.ts";
+import type { CableDef, CableLink } from "../core/board.ts";
+
+let cableIds = 0;
+
+export type CableState = "configured" | "detected" | "inferred" | "absent";
 
 export interface Touch {
   id: string;
@@ -128,26 +132,43 @@ export class BoardView {
 
   addCables(list: CableDef[], mmPerUnit: number) {
     if (!list.length || this.side !== "front") return;
-    const u = (mm: number) => mm / mmPerUnit;
-    const g = svg("g", { class: "sb-cables", "pointer-events": "none" });
+    const u = (mm: number) => mm / mmPerUnit, f = (n: number) => n.toFixed(1);
+    const g = svg("g", { class: "sb-cables" }), defs = svg("defs", {}, g);
     let x0 = 0, y0 = 0, x1 = this.width, y1 = this.height;
-    for (const c of list) {
+    list.forEach((c, i) => {
       const [ax, ay] = c.at, len = Math.hypot(c.dir[0], c.dir[1]) || 1, dx = c.dir[0] / len, dy = c.dir[1] / len;
-      const plugLen = u(c.kind === "dc" ? 12 : 14), plugW = u(c.kind === "dc" ? 9 : c.kind === "usb-b" ? 12 : 8), boot = u(6);
-      const color = c.color ?? "#1b1b1d", px = -dy, py = dx;
-      const corner = (along: number, across: number) => `${(ax + dx * along + px * across).toFixed(1)} ${(ay + dy * along + py * across).toFixed(1)}`;
-      svg("path", { d: `M${corner(0, -plugW / 2)} L${corner(plugLen, -plugW / 2)} L${corner(plugLen, plugW / 2)} L${corner(0, plugW / 2)} Z`, fill: color, stroke: "#000", "stroke-width": 1 }, g);
-      svg("path", { d: `M${corner(plugLen, -plugW * 0.32)} L${corner(plugLen + boot, -plugW * 0.2)} L${corner(plugLen + boot, plugW * 0.2)} L${corner(plugLen, plugW * 0.32)} Z`, fill: color }, g);
-      const sx = ax + dx * (plugLen + boot), sy = ay + dy * (plugLen + boot), ex = sx + dx * u(9) + px * u(5), ey = sy + dy * u(9) + py * u(5);
-      svg("path", { d: `M${sx.toFixed(1)} ${sy.toFixed(1)} C ${(sx + dx * u(6)).toFixed(1)} ${(sy + dy * u(6)).toFixed(1)}, ${(ex - px * u(3)).toFixed(1)} ${(ey - py * u(3)).toFixed(1)}, ${ex.toFixed(1)} ${ey.toFixed(1)}`, fill: "none", stroke: color, "stroke-width": u(c.kind === "dc" ? 4.8 : 4), "stroke-linecap": "round" }, g);
-      for (const [qx, qy] of [[ax + px * plugW, ay + py * plugW], [ax - px * plugW, ay - py * plugW], [ex + 18, ey + 18], [ex - 18, ey - 18]]) { x0 = Math.min(x0, qx); y0 = Math.min(y0, qy); x1 = Math.max(x1, qx); y1 = Math.max(y1, qy); }
-    }
+      const plugLen = u(c.kind === "dc" ? 12 : 14), plugW = u(c.kind === "dc" ? 9 : c.kind === "usb-b" ? 12 : 8), boot = u(6), wire = u(c.kind === "dc" ? 4.8 : 4);
+      const color = c.color ?? "#1b1b1d", px = -dy, py = dx, side = i % 2 ? -1 : 1;
+      const at = (along: number, across: number) => [ax + dx * along + px * across * side, ay + dy * along + py * across * side] as const;
+      const corner = (along: number, across: number) => { const [x, y] = at(along, across / side); return `${f(x)} ${f(y)}`; };
+      const cable = svg("g", { class: "sb-cable", "data-state": "configured", ...(c.link ? { "data-link": c.link } : {}), style: `--pull-x:${f(dx * u(9))}px;--pull-y:${f(dy * u(9))}px` }, g);
+      if (c.name) svg("title", {}, cable).textContent = c.name;
+      const plug = svg("g", { class: "sb-cable-plug" }, cable);
+      const s0 = plugLen + boot, [sx, sy] = at(s0, 0), [c1x, c1y] = at(s0 + u(8), 0), [c2x, c2y] = at(s0 + u(13), u(7)), [ex, ey] = at(s0 + u(21), u(9)), [fx, fy] = at(s0 + u(31), u(8));
+      const d = `M${f(sx)} ${f(sy)} C ${f(c1x)} ${f(c1y)}, ${f(c2x)} ${f(c2y)}, ${f(ex)} ${f(ey)} S ${f(fx + dx * u(4))} ${f(fy + dy * u(4))}, ${f(fx)} ${f(fy)}`;
+      const fade = `sb-cable-fade-${++cableIds}`, grad = svg("linearGradient", { id: fade, gradientUnits: "userSpaceOnUse", x1: f(sx), y1: f(sy), x2: f(fx), y2: f(fy) }, defs);
+      svg("stop", { offset: "0.7", "stop-color": color, "stop-opacity": 1 }, grad);
+      svg("stop", { offset: "1", "stop-color": color, "stop-opacity": 0 }, grad);
+      svg("path", { class: "sb-cable-shadow", d, fill: "none", stroke: "#000", "stroke-opacity": 0.22, "stroke-width": f(wire * 1.25), "stroke-linecap": "round", transform: `translate(${f(u(0.8))} ${f(u(1))})` }, plug);
+      svg("path", { class: "sb-cable-halo", d, fill: "none", "stroke-width": f(wire + u(2.4)), "stroke-linecap": "round" }, plug);
+      svg("path", { class: "sb-cable-wire", d, fill: "none", stroke: `url(#${fade})`, "stroke-width": f(wire), "stroke-linecap": "round" }, plug);
+      svg("path", { d: `M${corner(0, -plugW / 2)} L${corner(plugLen, -plugW / 2)} L${corner(plugLen, plugW / 2)} L${corner(0, plugW / 2)} Z`, fill: color, stroke: "#000", "stroke-width": 1 }, plug);
+      svg("path", { d: `M${corner(plugLen, -plugW * 0.32)} L${corner(plugLen + boot, -plugW * 0.2)} L${corner(plugLen + boot, plugW * 0.2)} L${corner(plugLen, plugW * 0.32)} Z`, fill: color }, plug);
+      const [lx, ly] = at(plugLen * 0.55, 0);
+      svg("circle", { class: "sb-cable-led", cx: f(lx), cy: f(ly), r: f(u(1.6)) }, plug);
+      for (const [qx, qy] of [at(0, plugW), at(0, -plugW), [ex, ey], [fx, fy]]) { x0 = Math.min(x0, qx - u(3)); y0 = Math.min(y0, qy - u(3)); x1 = Math.max(x1, qx + u(3)); y1 = Math.max(y1, qy + u(3)); }
+    });
     this.root.appendChild(g);
     this.cables = g;
     this.svg.setAttribute("viewBox", `${x0.toFixed(1)} ${y0.toFixed(1)} ${(x1 - x0).toFixed(1)} ${(y1 - y0).toFixed(1)}`);
   }
 
   setCables(on: boolean) { if (this.cables) { if (on) this.cables.removeAttribute("display"); else this.cables.setAttribute("display", "none"); } }
+
+  /** Shows what a connection to the real board found: plugged in, pulled out, or not checked. */
+  setCableState(link: CableLink, state: CableState) {
+    this.cables?.querySelectorAll<SVGGElement>(`.sb-cable[data-link="${link}"]`).forEach((c) => { c.dataset.state = state; });
+  }
 
   viewBox(): [number, number, number, number] {
     return (this.svg.getAttribute("viewBox") ?? "0 0 1 1").trim().split(/[ ,]+/).map(Number) as [number, number, number, number];

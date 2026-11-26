@@ -94,7 +94,7 @@ test("board-less workbench restricts views and never creates the FPGA host", asy
   assert.equal(bench.circuitOnly, true);
   assert.equal(bench.board, undefined);
   assert.equal(bench.host, undefined);
-  assert.equal(JSON.stringify(bench.views()), JSON.stringify(["circuit", "schematic", "tests", "notes"]));
+  assert.equal(JSON.stringify(bench.views()), JSON.stringify(["circuit", "schematic", "tests", "notes", "hardware"]));
   bench.showView("top");
   assert.equal(bench.focusedView(), "circuit");
   bench.dispose();

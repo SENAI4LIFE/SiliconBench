@@ -4873,7 +4873,9 @@
      0
     ],
     "heightMm": 5.5,
-    "color": "#1b1b1d"
+    "color": "#1b1b1d",
+    "name": "12 V DC power",
+    "link": "power"
    },
    {
     "kind": "usb-b",
@@ -4886,7 +4888,9 @@
      -1
     ],
     "heightMm": 5.5,
-    "color": "#ecebe7"
+    "color": "#ecebe7",
+    "name": "USB-Blaster II (JTAG)",
+    "link": "jtag"
    },
    {
     "kind": "usb-b",
@@ -4899,7 +4903,9 @@
      -1
     ],
     "heightMm": 5.5,
-    "color": "#2a2d33"
+    "color": "#2a2d33",
+    "name": "UART to USB (FT232R)",
+    "link": "uart"
    }
   ]
  },

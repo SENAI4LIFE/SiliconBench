@@ -72,7 +72,12 @@ export interface CableDef {
   dir: [dx: number, dy: number];
   heightMm: number;
   color?: string;
+  name?: string;
+  /** What the cable carries, so a connection to the real board can show whether it is plugged in. */
+  link?: CableLink;
 }
+
+export type CableLink = "power" | "jtag" | "uart";
 
 export interface BoardDef {
   format: typeof BOARD_FORMAT;
@@ -258,6 +263,8 @@ export function validateBoard(def: BoardDef): string[] {
     if (M.cables !== undefined && !Array.isArray(M.cables)) fail("model3d.cables must be an array");
     else for (const c of M.cables ?? []) {
       if (!object(c) || !["dc", "usb-b", "usb-mini", "usb-micro"].includes(c.kind) || !point(c.at) || !point(c.dir) || c.dir.every((n) => n === 0) || !Number.isFinite(c.heightMm) || c.heightMm < 0) { fail("model3d cable needs kind, at, nonzero dir and heightMm"); continue; }
+      if (c.name !== undefined && (typeof c.name !== "string" || c.name.length > 60)) fail("model3d cable name must be text of up to 60 characters");
+      if (c.link !== undefined && !["power", "jtag", "uart"].includes(c.link)) fail("model3d cable link must be power, jtag or uart");
       if (c.color !== undefined && !/^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20})$/.test(String(c.color))) fail(`model3d cable colour ${String(c.color)} must be a hex colour or a colour name`);
     }
     if (M.standoffs !== undefined && (!Array.isArray(M.standoffs) || !M.standoffs.every(point))) fail("model3d.standoffs must be coordinate pairs");

@@ -66,7 +66,7 @@ test("board-less .sbproj and HTML viewer round-trip without FPGA data", async ()
   const embedded = JSON.parse(gunzipSync(Buffer.from(packed, "base64")).toString());
   assert.equal(Object.hasOwn(embedded, "board"), false);
   assert.deepEqual(readCircuit(normalizeProject(embedded.project).circuit).parts.map(p => p.id), doc.parts.map(p => p.id));
-  assert.deepEqual(embedded.options.views, ["circuit", "schematic", "tests", "notes"]);
+  assert.deepEqual(embedded.options.views, ["circuit", "schematic", "tests", "notes", "hardware"]);
 });
 
 test("board-less scenario reports and controls show not applicable", () => {

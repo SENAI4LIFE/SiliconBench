@@ -15,12 +15,12 @@ import { pdfBlob } from "./resources.ts";
 import { analyserControls, analyserDetails, ANALYSER_HELP, LogicAnalyser } from "./analyser/view.ts";
 import { bindPaneFocus, inputAccessibility, supportsImageExport, toggleRun } from "./interaction.ts";
 import { projectIdentity } from "./identity.ts";
-import { inputCount, outputPins, validateBoard, type BoardPackage, type ComponentDef, type InputDef } from "../core/board.ts";
+import { inputCount, outputPins, validateBoard, type BoardPackage, type CableLink, type ComponentDef, type InputDef } from "../core/board.ts";
 import { bitOffset, type Port } from "../core/netlist.ts";
 import type { ProjectPackage } from "../core/project.ts";
 import type { EngineInfo, Frame } from "../engine/engine.ts";
 import { createHost, type EngineHost } from "../engine/host.ts";
-import { BoardView, realPixels, type Touch } from "./board-view.ts";
+import { BoardView, realPixels, type CableState, type Touch } from "./board-view.ts";
 import { CircuitView } from "./circuit-view.ts";
 import { $, download, esc, h, storage, svg } from "./dom.ts";
 import { t } from "./i18n.ts";
@@ -28,13 +28,14 @@ import { icon, type IconName } from "./icons.ts";
 import { miniViewer } from "./models3d.ts";
 import { Notebook } from "./notebook.ts";
 import { TestsView } from "./tests-view.ts";
+import { HardwareView } from "./hardware-view.ts";
 import { loadThree, View3D, type BoardPoint } from "./view3d.ts";
 import { boardDiagram, componentDiagram, connectionsOf, groupTable } from "./wiring.ts";
 
-export type ViewId = "pcb" | "top" | "bottom" | "3d" | "wiring" | "components" | "electronics" | "analyser" | "layers" | "notes" | "tests" | "circuit" | "schematic";
+export type ViewId = "pcb" | "top" | "bottom" | "3d" | "wiring" | "components" | "electronics" | "analyser" | "layers" | "notes" | "tests" | "circuit" | "schematic" | "hardware";
 const VIEWS: [ViewId, string, IconName][] = [
   ["pcb", "PCB", "layers"], ["top", "Top", "front"], ["bottom", "Bottom", "back"], ["3d", "3D", "cube"], ["wiring", "Wiring", "wiring"], ["circuit", "Circuit", "breadboard"], ["schematic", "Schematic", "wiring"],
-  ["components", "Components", "list"], ["electronics", "Electronics", "chip"], ["analyser", "Logic analyser", "wave"], ["layers", "Layers", "layers"], ["tests", "Tests", "check"], ["notes", "Docs", "doc"]
+  ["components", "Components", "list"], ["electronics", "Electronics", "chip"], ["analyser", "Logic analyser", "wave"], ["layers", "Layers", "layers"], ["tests", "Tests", "check"], ["notes", "Docs", "doc"], ["hardware", "Physical board", "usb"]
 ];
 export type ExportKind = "png" | "svg" | "pdf" | "pdf-physical" | "holes-csv" | "holes-tex" | "components" | "pins" | "layout" | "viewer";
 type Tree = number | ["row" | "col", Tree, Tree];
@@ -56,7 +57,7 @@ export interface WorkbenchOptions {
   views?: ViewId[];
   layout?: ViewerLayout;
 }
-export const CIRCUIT_ONLY_VIEWS: ViewId[] = ["circuit", "schematic", "tests", "notes"];
+export const CIRCUIT_ONLY_VIEWS: ViewId[] = ["circuit", "schematic", "tests", "notes", "hardware"];
 
 export class Workbench {
   readonly viewer: boolean;
@@ -84,6 +85,7 @@ export class Workbench {
   private analyser: LogicAnalyser | null = null;
   notebook: Notebook | null = null;
   testsView: TestsView | null = null;
+  hardware: HardwareView | null = null;
   circuit: CircuitView | null = null;
   readonly litState: Record<string, boolean> = {};
   testExecution = false;
@@ -261,6 +263,7 @@ export class Workbench {
       <div class="sb-view" data-v="circuit"><div data-circuit class="cv-host"></div></div>
       <div class="sb-view sb-circuit-schematic" data-v="schematic"></div>
       <div class="sb-view sb-scroll" data-v="tests"><div data-tests></div></div>
+      <div class="sb-view sb-scroll" data-v="hardware"><div data-hardware></div></div>
       <div class="sb-view sb-scroll" data-v="notes"><div data-notes></div></div>
       <div class="sb-view sb-scroll" data-v="layers"><div class="sb-layers">
         ${LAYERS.filter(([c]) => c !== "layer-cover" || def?.model3d?.cover).map(([c, name, on]) => `<label><input type="checkbox" data-layer="${c}"${on ? " checked" : ""}> ${t(name)}</label>`).join("")}
@@ -291,6 +294,7 @@ export class Workbench {
     this.notebook = new Notebook($(this.root, "[data-notes]"), projectIdentity(this.project), this.project.docs, () => this, true, this.project.name);
     this.testsView = new TestsView($(this.root, "[data-tests]"), this);
     this.circuit = new CircuitView($(this.root, "[data-circuit]"), this);
+    this.hardware = new HardwareView($(this.root, "[data-hardware]"), this);
     this.circuit.restoreNav(this.savedCameras?.circuit);
     if (info && def) {
       this.buildNets();
@@ -710,6 +714,7 @@ export class Workbench {
     if (id === "notes" && on) this.notebook?.refresh();
     if (id === "circuit" && on) this.circuit?.shown();
     if (id === "schematic" && on) this.updateSchematic();
+    if (id === "hardware" && on) this.hardware?.shown();
     if (id === "analyser") { this.host?.send({ type: "trace", value: on }); this.analyser?.setActive(on); }
   }
 
@@ -880,6 +885,8 @@ export class Workbench {
       tr.addEventListener("keydown", (e) => { if (e.key === "Enter") open(tr); });
     });
   }
+
+  setCableState(link: CableLink, state: CableState) { this.front?.setCableState(link, state); }
 
   toast(message: string) {
     const el = h("div", { class: "sb-toast", role: "status" });
@@ -1177,6 +1184,7 @@ export class Workbench {
     this.stopRecording(true);
     this.cancels.forEach((c) => c("The project was closed"));
     this.circuit?.dispose();
+    this.hardware?.dispose();
     this.schematicView?.dispose();
     this.host?.close();
     this.mini?.close();
