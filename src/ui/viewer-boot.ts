@@ -10,6 +10,7 @@ import { diagnostic } from "./diagnostics.ts";
 import { getLang, setLang, t, type Lang } from "./i18n.ts";
 import { viewerShellMarkup } from "./viewer-shell.ts";
 import { isCircuitOnly } from "./viewer-project.ts";
+import { syncViewActions } from "./interaction.ts";
 import { Workbench, CIRCUIT_ONLY_VIEWS, type ExportKind } from "./workbench.ts";
 
 export async function bootViewer(embedded: Embedded): Promise<void> {
@@ -26,7 +27,9 @@ export async function bootViewer(embedded: Embedded): Promise<void> {
     const value = themes[current];
     if (value === "system") document.documentElement.removeAttribute("data-theme");
     else document.documentElement.setAttribute("data-theme", value);
-    theme.querySelector("span")!.textContent = t(names[value]); storage.set("theme", value);
+    theme.querySelector("span")!.textContent = t(names[value]);
+    theme.setAttribute("aria-label", t("Theme: {theme}", { theme: t(names[value]) }));
+    storage.set("theme", value);
   };
   applyTheme(); theme.onclick = () => { current = (current + 1) % themes.length; applyTheme(); };
   let bench: Workbench | undefined;
@@ -47,8 +50,14 @@ export async function bootViewer(embedded: Embedded): Promise<void> {
       layout: embedded.options?.layout
     });
     await bench.ready;
+    const actions = () => syncViewActions(app, bench!);
+    mount.addEventListener("siliconbench:actions", actions);
+    actions();
     runExtension();
     const exports = $<HTMLDetailsElement>(app, ".sb-viewer-exports");
+    exports.addEventListener("keydown", event => {
+      if (event.key === "Escape" && exports.open) { exports.open = false; exports.querySelector("summary")?.focus(); }
+    });
     app.querySelectorAll<HTMLElement>("[data-export]").forEach(button => {
       button.onclick = () => {
         exports.open = false;

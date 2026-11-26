@@ -71,10 +71,12 @@ test("SVG thumbnail rasterization fits all artwork, draws a small PNG and releas
   }
 });
 
-test("Probe shares the editing tool group and the labelled plotter toggle remains independent", () => {
+test("The primary editing tools stay on the toolbar and Probe shares the overflow with the independent plotter toggle", () => {
   const template = Reflect.get(CircuitView.prototype, "template").call({ fpga: CATALOG.find(d => d.category === "boards"), tool: "select", alloy: "Sn63Pb37", tipTemp: 350 }) as string;
   const segment = /<div class="sb-seg">([\s\S]*?)<\/div>/.exec(template)![1];
-  assert.deepEqual([...segment.matchAll(/data-tool="([^"]+)"/g)].map(m => m[1]), ["select", "wire", "solder", "delete", "probe"]);
+  assert.deepEqual([...segment.matchAll(/data-tool="([^"]+)"/g)].map(m => m[1]), ["select", "wire"]);
+  const overflow = /data-drawer="more" hidden>\s*<div class="cv-actions">([\s\S]*?)<\/div>/.exec(template)![1];
+  assert.deepEqual([...overflow.matchAll(/data-tool="([^"]+)"/g)].map(m => m[1]), ["solder", "delete", "probe"]);
   assert.match(template, /data-act="instruments" aria-expanded="false">[^<]+<\/button>/);
   const nodes = new Map<string, { hidden: boolean; dataset: Record<string, string>; setAttribute(key: string, value: string): void; attributes: Map<string, string> }>();
   const node = (key: string) => {

@@ -1,14 +1,16 @@
+import { drillContour, substrateRegions, type BoardSubstrate } from "../core/board-substrate.ts";
+import { navigationKey, orbitFitDistance } from "./camera.ts";
 import type * as THREE_NS from "three";
 import type { BoardDef } from "../core/board.ts";
 import type { BoardView, Touch } from "./board-view.ts";
 import { t } from "./i18n.ts";
 import { animateOrbit, viewCube, type Orbit } from "./viewcube.ts";
-import { componentModel } from "./models3d.ts";
+import { componentModel, GPIO_HEADER_PITCH_MM } from "./models3d.ts";
 import type { ComponentDef } from "../core/board.ts";
 
-type Three = typeof THREE_NS;
+type Three = typeof import("./three-runtime.ts");
 let threePromise: Promise<Three> | null = null;
-export const loadThree = () => (threePromise ??= import("three"));
+export const loadThree = () => (threePromise ??= import("./three-runtime.ts"));
 
 const E = 0.01;
 const FINISH: Record<string, number> = { metal: 0xb7bdc4, black: 0x151515, white: 0xe3e5e8, grey: 0xc9ccd0, pink: 0xe8b3c8, blue: 0x9fd0ea, green: 0xdbe58f, red: 0xc8231a };
@@ -22,6 +24,7 @@ export interface View3DOptions {
   press: (touch: Touch, down: boolean) => void;
   toggle: (touch: Touch) => void;
   isToggle: (touch: Touch) => boolean;
+  coverChange?: (visible: boolean) => void;
 }
 
 interface LayerTexture { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; texture: THREE_NS.CanvasTexture; base: HTMLImageElement | null; busy: boolean; dirty: boolean; last: number }
@@ -33,6 +36,71 @@ const loadImage = (text: string) => new Promise<HTMLImageElement>((ok, fail) => 
   img.src = url;
 });
 
+export function substrateGeometry(THREE: Three, substrate: BoardSubstrate, width: number, height: number, unit: number, scale = E) {
+  const points = (ring: [number, number][]) => ring.map(([x, y]) => new THREE.Vector2((x - width / 2) * scale, (y - height / 2) * scale));
+  const depth = substrate.thicknessMm / unit * scale;
+  const shapes = (face?: 0 | 1) => substrateRegions(substrate, face).map(region => {
+    const shape = new THREE.Shape(points(region.outline));
+    shape.holes = region.holes.map(hole => new THREE.Path(points(hole)));
+    return shape;
+  });
+  const sides = new THREE.ExtrudeGeometry(shapes(), { depth, bevelEnabled: false });
+  sides.rotateX(Math.PI / 2);
+  sides.translate(0, depth / 2, 0);
+  const chunks: { vertices: ArrayLike<number>; material: number }[] = [];
+  const add = (geometry: THREE_NS.BufferGeometry, material: number, first = 0, count = geometry.attributes.position.count) => {
+    chunks.push({ vertices: (geometry.attributes.position.array as Float32Array).subarray(first * 3, (first + count) * 3), material });
+  };
+  for (const group of sides.groups) if (group.materialIndex === 1) add(sides, 0, group.start, group.count);
+  sides.dispose();
+  for (const face of [0, 1] as const) {
+    const indexed = new THREE.ShapeGeometry(shapes(face));
+    const surface = indexed.toNonIndexed();
+    indexed.dispose();
+    if (face === 0) {
+      surface.scale(1, -1, 1);
+      const vertices = surface.attributes.position;
+      for (let i = 0; i < vertices.count; i += 3) {
+        const x = vertices.getX(i + 1), y = vertices.getY(i + 1);
+        vertices.setXYZ(i + 1, vertices.getX(i + 2), vertices.getY(i + 2), 0);
+        vertices.setXYZ(i + 2, x, y, 0);
+      }
+    }
+    surface.rotateX(face === 0 ? -Math.PI / 2 : Math.PI / 2);
+    surface.translate(0, face === 0 ? depth / 2 : -depth / 2, 0);
+    add(surface, face === 0 ? 2 : 3);
+    surface.dispose();
+  }
+  const cavities: number[] = [];
+  for (const drill of substrate.drills) {
+    if (!drill.depth) continue;
+    const ring = points(drillContour(drill));
+    const [high, low] = drill.depth.map(fraction => (0.5 - fraction) * depth);
+    const center = new THREE.Vector2((drill.at[0] + (drill.end?.[0] ?? drill.at[0])) / 2, (drill.at[1] + (drill.end?.[1] ?? drill.at[1])) / 2);
+    center.set((center.x - width / 2) * scale, (center.y - height / 2) * scale);
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i], b = ring[(i + 1) % ring.length];
+      cavities.push(a.x, high, a.y, b.x, low, b.y, b.x, high, b.y,
+        a.x, high, a.y, a.x, low, a.y, b.x, low, b.y);
+      if (drill.depth[0] > 0) cavities.push(center.x, high, center.y, a.x, high, a.y, b.x, high, b.y);
+      if (drill.depth[1] < 1) cavities.push(center.x, low, center.y, b.x, low, b.y, a.x, low, a.y);
+    }
+  }
+  if (cavities.length) chunks.push({ vertices: cavities, material: 0 });
+  const position = new Float32Array(chunks.reduce((size, chunk) => size + chunk.vertices.length, 0));
+  const geometry = new THREE.BufferGeometry();
+  let offset = 0;
+  for (const chunk of chunks) {
+    position.set(chunk.vertices, offset);
+    geometry.addGroup(offset / 3, chunk.vertices.length / 3, chunk.material);
+    offset += chunk.vertices.length;
+  }
+  geometry.setAttribute("position", new THREE.BufferAttribute(position, 3));
+  geometry.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(position.length / 3 * 2), 2));
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
 export class View3D {
   readonly canvas: HTMLCanvasElement;
   private visible = false;
@@ -40,6 +108,9 @@ export class View3D {
   private needsRender = true;
   private orbit: Orbit = [0, 0.85];
   private radius = 13;
+  private zoom = 1;
+  private refreshCamera!: () => void;
+  private coverButton?: HTMLButtonElement;
   private readonly textures: [LayerTexture, BoardView][] = [];
   private readonly cover: THREE_NS.Group | null = null;
   private readonly blocks: THREE_NS.Object3D[] = [];
@@ -81,8 +152,8 @@ export class View3D {
 
     const layer = (): LayerTexture => {
       const canvas = document.createElement("canvas");
-      const tw = lowEnd ? 1280 : 2048;
-      canvas.width = tw; canvas.height = Math.round((tw * H) / W);
+      const longest = lowEnd ? 1280 : 2048, ratio = longest / Math.max(W, H);
+      canvas.width = Math.max(1, Math.round(W * ratio)); canvas.height = Math.max(1, Math.round(H * ratio));
       const texture = new THREE.CanvasTexture(canvas);
       texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
       texture.colorSpace = THREE.SRGBColorSpace;
@@ -94,10 +165,10 @@ export class View3D {
     const matTop = new THREE.MeshStandardMaterial({ map: top.texture, roughness: 0.55, metalness: 0.05 });
     const matBottom = new THREE.MeshStandardMaterial({ map: back ? bottom.texture : null, color: back ? 0xffffff : 0x163a66, roughness: 0.6, metalness: 0.05 });
 
-    const thickness = (1.6 / MM) * E;
+    const thickness = ((def.substrate?.thicknessMm ?? 1.6) / MM) * E;
     const [px, py, pw, ph] = def.pcb;
-    const body = new THREE.BoxGeometry(pw * E, thickness, ph * E);
-    body.translate((px + pw / 2 - W / 2) * E, 0, (py + ph / 2 - H / 2) * E);
+    const body = def.substrate ? substrateGeometry(THREE, def.substrate, W, H, MM) : new THREE.BoxGeometry(pw * E, thickness, ph * E);
+    if (!def.substrate) body.translate((px + pw / 2 - W / 2) * E, 0, (py + ph / 2 - H / 2) * E);
     {
       const pos = body.attributes.position, nor = body.attributes.normal, uv = body.attributes.uv;
       for (let i = 0; i < pos.count; i++) if (Math.abs(nor.getY(i)) > 0.9) {
@@ -147,17 +218,25 @@ export class View3D {
         const holder = new THREE.Group();
         holder.add(model);
         const box = new THREE.Box3().setFromObject(holder), size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3());
-        holder.scale.set((w * E) / (size.x || 1), alt / (size.y || 1), (h * E) / (size.z || 1));
-        holder.position.set(cx - mid.x * holder.scale.x, thickness / 2 + alt / 2 - mid.y * holder.scale.y, cz - mid.z * holder.scale.z);
+        const physical = comp.shape === "header-2x20" ? E / MM : null;
+        holder.scale.set(physical ?? (w * E) / (size.x || 1), physical ?? alt / (size.y || 1), physical ?? (h * E) / (size.z || 1));
+        let sx = cx, sz = cz;
+        if (comp.shape === "header-2x20" && comp.contactOrigin?.length === 2 && comp.contactOrigin.every(Number.isFinite)) {
+          const [firstX, firstY] = comp.contactOrigin, pitch = GPIO_HEADER_PITCH_MM / MM;
+          sx = (firstX + pitch * (w < h ? .5 : 9.5) - W / 2) * E;
+          sz = (firstY + pitch * (w < h ? 9.5 : .5) - H / 2) * E;
+        }
+        holder.position.set(sx - mid.x * holder.scale.x, thickness / 2 + alt / 2 - mid.y * holder.scale.y, sz - mid.z * holder.scale.z);
         holder.traverse((o) => { if ((o as THREE_NS.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true; } });
         scene.add(holder);
         this.blocks.push(holder);
         continue;
       }
+      const packageGroup = new THREE.Group();
       if (comp?.shape && LEADS[comp.shape]) {
         const sides = LEADS[comp.shape], pitch = 7, lead = 0.6 / MM * E, len = 1.2 / MM * E;
-        if (sides.includes("x")) for (let px = x + 4; px <= x + w - 4; px += pitch) for (const zz of [y - 0.6, y + h + 0.6]) { const l = new THREE.Mesh(new THREE.BoxGeometry(lead, (0.25 / MM) * E, len), matLead); l.position.set((px - W / 2) * E, thickness / 2 + (0.15 / MM) * E, (zz - H / 2) * E); scene.add(l); }
-        if (sides.includes("z")) for (let pz = y + 4; pz <= y + h - 4; pz += pitch) for (const xx of [x - 0.6, x + w + 0.6]) { const l = new THREE.Mesh(new THREE.BoxGeometry(len, (0.25 / MM) * E, lead), matLead); l.position.set((xx - W / 2) * E, thickness / 2 + (0.15 / MM) * E, (pz - H / 2) * E); scene.add(l); }
+        if (sides.includes("x")) for (let px = x + 4; px <= x + w - 4; px += pitch) for (const zz of [y - 0.6, y + h + 0.6]) { const l = new THREE.Mesh(new THREE.BoxGeometry(lead, (0.25 / MM) * E, len), matLead); l.position.set((px - W / 2) * E, thickness / 2 + (0.15 / MM) * E, (zz - H / 2) * E); packageGroup.add(l); }
+        if (sides.includes("z")) for (let pz = y + 4; pz <= y + h - 4; pz += pitch) for (const xx of [x - 0.6, x + w + 0.6]) { const l = new THREE.Mesh(new THREE.BoxGeometry(len, (0.25 / MM) * E, lead), matLead); l.position.set((xx - W / 2) * E, thickness / 2 + (0.15 / MM) * E, (pz - H / 2) * E); packageGroup.add(l); }
       }
       const geo = new THREE.BoxGeometry(w * E, alt, h * E);
       mapTop(geo, x, y, w, h);
@@ -166,8 +245,9 @@ export class View3D {
       const m = new THREE.Mesh(geo, [side, side, matTop, side, side, side]);
       m.position.set(cx, thickness / 2 + alt / 2, cz);
       m.castShadow = true; m.receiveShadow = true;
-      scene.add(m);
-      this.blocks.push(m);
+      packageGroup.add(m);
+      scene.add(packageGroup);
+      this.blocks.push(packageGroup);
     }
     const matMetal = new THREE.MeshStandardMaterial({ color: 0xc9ced4, metalness: 0.8, roughness: 0.3 });
     const matBrass = new THREE.MeshStandardMaterial({ color: 0xc8a24e, metalness: 0.85, roughness: 0.35 });
@@ -216,6 +296,9 @@ export class View3D {
     const C = def.model3d?.cover;
     const matSteel = new THREE.MeshStandardMaterial({ color: 0xd9dde2, metalness: 0.9, roughness: 0.22, emissive: 0x2a2d31 });
     const matSlot = new THREE.MeshStandardMaterial({ color: 0x2b2e33, metalness: 0.6, roughness: 0.5 });
+    const tools = document.createElement("div");
+    tools.className = "sb-3d-tools";
+    host.appendChild(tools);
     if (C) {
       const group = new THREE.Group();
       const th = (C.thicknessMm / MM) * E, alt = (C.heightMm / MM) * E;
@@ -262,16 +345,14 @@ export class View3D {
       }
       scene.add(group);
       this.cover = group;
-      const tools = document.createElement("div");
-      tools.className = "sb-3d-tools";
       const btn = document.createElement("button");
       btn.className = "sb-btn";
       btn.setAttribute("aria-pressed", "true");
       btn.title = C.note ?? "";
       btn.textContent = t("Acrylic");
-      btn.onclick = () => { this.setCover(!group.visible); btn.setAttribute("aria-pressed", String(group.visible)); };
+      this.coverButton = btn;
+      btn.onclick = () => { this.setCover(!group.visible); opt.coverChange?.(group.visible); };
       tools.appendChild(btn);
-      host.appendChild(tools);
     }
 
     const position = () => {
@@ -284,14 +365,31 @@ export class View3D {
       this.needsRender = true;
     };
     const cube = viewCube(host, (o) => animateOrbit(this.orbit, o, (x) => { this.orbit = x; position(); }), () => this.orbit);
-    let zoomed = false;
+    const fitDistance = () => orbitFitDistance(Math.hypot(W * E, H * E, thickness) / 2, camera.fov, camera.aspect);
+    this.refreshCamera = () => { this.radius = fitDistance() * this.zoom; position(); };
+    const zoomBy = (factor: number) => { this.zoom = Math.min(4, Math.max(.25, this.zoom * factor)); this.refreshCamera(); };
+    const fit = () => { this.zoom = 1; this.refreshCamera(); };
+    const fitButton = document.createElement("button");
+    fitButton.className = "sb-btn";
+    fitButton.textContent = t("Fit to view");
+    fitButton.onclick = fit;
+    tools.appendChild(fitButton);
+    this.canvas.tabIndex = 0;
+    this.canvas.setAttribute("aria-label", t("3D"));
+    this.canvas.addEventListener("keydown", event => {
+      const key = navigationKey(event);
+      if (key === "0") fit();
+      else if (key === "+" || key === "-") zoomBy(key === "+" ? .8 : 1.25);
+      else return;
+      event.preventDefault(); event.stopPropagation();
+    }, { signal: this.events.signal });
     const resize = () => {
       const r = host.getBoundingClientRect();
       if (!r.width || !r.height) return;
       renderer.setSize(r.width, r.height, false);
       camera.aspect = r.width / r.height;
       camera.updateProjectionMatrix();
-      if (!zoomed) { this.radius = 13 * Math.max(1, (1.3 * W) / H / 1.26 / camera.aspect); position(); }
+      this.refreshCamera();
       this.needsRender = true;
     };
     const ro = new ResizeObserver(resize);
@@ -341,7 +439,7 @@ export class View3D {
       if (fingers.has(e.pointerId)) fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pinch && fingers.size === 2) {
         const [a, b] = [...fingers.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
-        if (d > 0) { zoomed = true; this.radius = Math.min(40, Math.max(4, pinch.r * (pinch.d / d))); position(); }
+        if (d > 0) { this.zoom = Math.min(4, Math.max(.25, pinch.r / fitDistance() * (pinch.d / d))); this.refreshCamera(); }
         return;
       }
       if (drag) {
@@ -354,7 +452,7 @@ export class View3D {
       this.canvas.style.cursor = opt.magnifier() && p ? "zoom-in" : p && touchAt(p) ? "pointer" : "grab";
     }, { signal: this.events.signal });
     this.canvas.addEventListener("pointerleave", () => opt.leave(), { signal: this.events.signal });
-    this.canvas.addEventListener("wheel", (e) => { e.preventDefault(); zoomed = true; this.radius = Math.min(40, Math.max(4, this.radius * (e.deltaY > 0 ? 1.08 : 0.92))); position(); }, { passive: false, signal: this.events.signal });
+    this.canvas.addEventListener("wheel", (e) => { e.preventDefault(); zoomBy(e.deltaY > 0 ? 1.08 : .92); }, { passive: false, signal: this.events.signal });
 
     for (const [tex, view] of this.textures) { const mo = new MutationObserver(() => { tex.dirty = true; }); this.observers.push(mo); mo.observe(view.svg, { subtree: true, attributes: true, attributeFilter: ["fill", "x", "y", "y1", "y2", "r", "filter", "stroke", "stroke-dasharray", "display"] }); }
 
@@ -435,7 +533,24 @@ export class View3D {
   }
 
   setPowered(on: boolean) { if (this.cables && this.cables.visible !== on) { this.cables.visible = on; this.needsRender = true; } }
-  setCover(visible: boolean) { if (this.cover) { this.cover.visible = visible; this.needsRender = true; } }
+  setCover(visible: boolean) {
+    if (!this.cover) return;
+    this.cover.visible = visible;
+    this.coverButton?.setAttribute("aria-pressed", String(visible));
+    this.needsRender = true;
+  }
+
+  navState() { return { orbit: [...this.orbit], zoom: this.zoom }; }
+
+  restoreNav(value: unknown) {
+    if (!value || typeof value !== "object") return;
+    const { orbit, zoom } = value as ReturnType<View3D["navState"]>;
+    if (!Array.isArray(orbit) || orbit.length !== 2 || !orbit.every(Number.isFinite) ||
+      Math.abs(orbit[0]) > 1e6 || orbit[1] < 0 || orbit[1] > Math.PI || !(zoom >= .25 && zoom <= 4)) return;
+    this.orbit = [orbit[0], orbit[1]];
+    this.zoom = zoom;
+    this.refreshCamera();
+  }
 
   show(on: boolean) {
     this.visible = on;

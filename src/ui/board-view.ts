@@ -1,3 +1,4 @@
+import { cameraState, navigationKey } from "./camera.ts";
 import { svg } from "./dom.ts";
 import type { CableDef } from "../core/board.ts";
 
@@ -18,6 +19,9 @@ const SAFE_TAGS = new Set(["svg", "g", "defs", "title", "desc", "linearGradient"
   "filter", "feDropShadow", "feGaussianBlur", "feMerge", "feMergeNode", "feOffset", "feBlend", "feColorMatrix", "feComposite", "feFlood"]);
 const DYNAMIC_ATTRS = new Set(["fill", "fill-opacity", "stroke", "stroke-width", "stroke-dasharray", "stroke-opacity", "opacity", "filter", "display", "x", "y", "x1", "y1", "x2", "y2", "cx", "cy", "r", "rx", "ry", "width", "height", "points", "d", "transform"]);
 const safeValue = (v: string) => !/javascript:|data:|url\(\s*['"]?(?!#)/i.test(v) && !/[<>]/.test(v);
+
+export const CSS_PX_PER_MM = 96 / 25.4;
+export const realPixels = (units: number, mmPerUnit: number, calibration = 1) => units * mmPerUnit * CSS_PX_PER_MM * calibration;
 
 let artSequence = 0;
 
@@ -117,6 +121,8 @@ export class BoardView {
     return { x: p.x, y: p.y };
   }
 
+  private real = false;
+  private setView?: (x: number, y: number, width: number) => void;
   private base: [number, number, number, number] | null = null;
   private cables: SVGGElement | null = null;
 
@@ -143,9 +149,13 @@ export class BoardView {
 
   setCables(on: boolean) { if (this.cables) { if (on) this.cables.removeAttribute("display"); else this.cables.setAttribute("display", "none"); } }
 
-  enablePanZoom(blocked: () => boolean) {
+  viewBox(): [number, number, number, number] {
+    return (this.svg.getAttribute("viewBox") ?? "0 0 1 1").trim().split(/[ ,]+/).map(Number) as [number, number, number, number];
+  }
+
+  enablePanZoom(blocked: () => boolean, fit: () => void) {
     const svgEl = this.svg;
-    const vb = () => (svgEl.getAttribute("viewBox") ?? "0 0 1 1").split(/\s+/).map(Number) as [number, number, number, number];
+    const vb = () => this.viewBox();
     this.base = vb();
     const [bx, by, bw, bh] = this.base;
     const set = (x: number, y: number, w: number) => {
@@ -154,18 +164,31 @@ export class BoardView {
       svgEl.setAttribute("viewBox", `${nx} ${ny} ${nw} ${nh}`);
       svgEl.classList.toggle("sb-zoomed", z < 0.999);
     };
+    this.setView = set;
+    svgEl.setAttribute("tabindex", "0");
     const zoomAt = (clientX: number, clientY: number, factor: number) => {
       const [x, y, w, hh] = vb(), p = this.toBoard(clientX, clientY);
       const nw = Math.min(bw, Math.max(bw * 0.12, w * factor)), k = nw / w;
       set(p.x - (p.x - x) * k, p.y - (p.y - y) * k, nw);
       void hh;
     };
-    svgEl.addEventListener("wheel", (e) => { if (!e.ctrlKey && !e.metaKey && !svgEl.classList.contains("sb-zoomed")) return; e.preventDefault(); zoomAt(e.clientX, e.clientY, e.deltaY > 0 ? 1.15 : 0.87); }, { passive: false });
-    svgEl.addEventListener("dblclick", (e) => { if ((e.target as Element).closest(".touch")) return; set(bx, by, bw); });
+    svgEl.addEventListener("wheel", (e) => { if (this.real || e.ctrlKey || e.metaKey || e.altKey) return; e.preventDefault(); zoomAt(e.clientX, e.clientY, e.deltaY > 0 ? 1.15 : 0.87); }, { passive: false });
+    svgEl.addEventListener("keydown", e => {
+      if (e.target !== svgEl) return;
+      const key = navigationKey(e);
+      if (key === "0") fit();
+      else if ((key === "+" || key === "-") && !this.real) {
+        const box = svgEl.getBoundingClientRect();
+        zoomAt(box.left + box.width / 2, box.top + box.height / 2, key === "+" ? .8 : 1.25);
+      } else return;
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    svgEl.addEventListener("dblclick", (e) => { if ((e.target as Element).closest(".touch")) return; fit(); });
     const pts = new Map<number, { x: number; y: number }>();
     let pinch: { d: number; w: number } | null = null, pan: { x: number; y: number; vb: [number, number, number, number] } | null = null;
     svgEl.addEventListener("pointerdown", (e) => {
-      if ((e.target as Element).closest(".touch") || blocked()) return;
+      if (this.real || (e.target as Element).closest(".touch") || blocked()) return;
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), w: vb()[2] }; pan = null; }
       else if (pts.size === 1 && svgEl.classList.contains("sb-zoomed")) { pan = { x: e.clientX, y: e.clientY, vb: vb() }; try { svgEl.setPointerCapture(e.pointerId); } catch { /* capture unsupported */ } }
@@ -177,7 +200,7 @@ export class BoardView {
         const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
         if (d > 0) { const [x, y, w] = vb(); const nw = Math.min(bw, Math.max(bw * 0.12, pinch.w * (pinch.d / d))); const p = this.toBoard((a.x + b.x) / 2, (a.y + b.y) / 2); set(p.x - (p.x - x) * (nw / w), p.y - (p.y - y) * (nw / w), nw); }
       } else if (pan) {
-        const r = svgEl.getBoundingClientRect(), s = pan.vb[2] / r.width;
+        const r = svgEl.getBoundingClientRect(), s = Math.max(pan.vb[2] / r.width, pan.vb[3] / r.height);
         const dx = (e.clientX - pan.x) * s * (this.side === "back" ? -1 : 1), dy = (e.clientY - pan.y) * s;
         set(pan.vb[0] - dx, pan.vb[1] - dy, pan.vb[2]);
       }
@@ -188,6 +211,40 @@ export class BoardView {
   }
 
   resetZoom() { if (this.base) { this.svg.setAttribute("viewBox", this.base.join(" ")); this.svg.classList.remove("sb-zoomed"); } }
+
+  setRealSize(on: boolean, mmPerUnit: number, calibration: number) {
+    this.real = on;
+    this.resetZoom();
+    const [, , width, height] = this.viewBox();
+    this.svg.style.width = on ? `${realPixels(width, mmPerUnit, calibration)}px` : "";
+    this.svg.style.height = on ? `${realPixels(height, mmPerUnit, calibration)}px` : "";
+  }
+
+  centerOn([x, y, width, height]: [number, number, number, number]) {
+    if (this.real) {
+      const frame = this.svg.parentElement;
+      const matrix = this.svg.getScreenCTM();
+      if (frame && matrix) {
+        const center = new DOMPoint(x + width / 2, y + height / 2).matrixTransform(matrix);
+        const box = frame.getBoundingClientRect();
+        frame.scrollBy(center.x - box.left - box.width / 2, center.y - box.top - box.height / 2);
+      }
+      return;
+    }
+    const [, , w, h] = this.viewBox();
+    const span = Math.max(w, width * 1.2, height * w / h * 1.2);
+    this.setView?.(x + (width - span) / 2, y + (height - span * h / w) / 2, span);
+  }
+
+  navState() {
+    const [x, y, w, h] = this.viewBox();
+    return { x: x + w / 2, y: y + h / 2, k: w };
+  }
+
+  restoreNav(value: unknown) {
+    if (!cameraState(value, 1e7) || !this.base) return;
+    this.setView?.(value.x - value.k / 2, value.y - value.k * this.base[3] / this.base[2] / 2, value.k);
+  }
 
   setLayer(cls: string, visible: boolean) {
     for (const e of this.svg.querySelectorAll(`.${cls}`)) { if (visible) e.removeAttribute("display"); else e.setAttribute("display", "none"); }
@@ -208,8 +265,15 @@ export class BoardView {
     const copy = this.svg.cloneNode(true) as SVGSVGElement;
     copy.removeAttribute("class");
     copy.removeAttribute("style");
-    copy.setAttribute("width", String(this.width));
-    copy.setAttribute("height", String(this.height));
+    const [x, , width, height] = this.viewBox();
+    copy.setAttribute("width", String(width));
+    copy.setAttribute("height", String(height));
+    copy.removeAttribute("tabindex");
+    if (this.side === "back") {
+      const orientation = svg("g", { transform: `translate(${2 * x + width} 0) scale(-1 1)` });
+      orientation.append(...copy.children);
+      copy.append(orientation);
+    }
     copy.querySelectorAll(".touch, .sb-highlight").forEach((e) => e.remove());
     return new XMLSerializer().serializeToString(copy);
   }

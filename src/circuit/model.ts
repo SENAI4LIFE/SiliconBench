@@ -52,6 +52,7 @@ export function sizeOf(def: PartDef, rot: Rot = 0): [number, number] {
   return rot === 90 || rot === 270 ? [def.h, def.w] : [def.w, def.h];
 }
 
+export const CIRCUIT_GRID = 10;
 export const CIRCUIT_LIMITS = { min: -1000, max: 5000, parts: 2000, wires: 5000, joints: 20000 };
 export const WIRE_ROUTE_LIMIT = 32;
 

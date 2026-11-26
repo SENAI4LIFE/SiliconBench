@@ -1,3 +1,4 @@
+import { pcbSubstrate } from "./board-substrate.ts";
 import { assertPcb, pcbForScreen, pcbBounds, type PcbDocument } from "./pcb.ts";
 import type {
   BoardPackage
@@ -23,7 +24,7 @@ export function pcbToBoard(doc:PcbDocument):BoardPackage {
       x:t.at[0],y:t.at[1],text:t.text,size:t.size,side:l.side==="bottom"?"back" as const:"front" as const
     })))
   },{
-    id,name:doc.name
+    id,name:doc.name, substrate: pcbSubstrate(doc, bbox[0] - 2, bbox[1] - 2, 10)
   });
   board.pcbDocument=original;
   board.def.clock={
@@ -49,7 +50,7 @@ export function importedCircuitPart(board:BoardPackage):PartDef {
   }
   return {
     type:board.def.id,name:board.def.name,category:"boards",family:"Imported PCBs",role:"board",simulation:"placement only",w:w/k,h:h/k,pins,style:{
-      color:"#24553a",headers:[],components:[],silk:[]
+      color:"#24553a",headers:[],components:[],silk:[],substrate:pcbSubstrate(d,x,y,1/k)
     },groups:[...nets.values()].filter(g=>g.length>1),note:"Imported PCBs can be inspected and traced. Only digital logic would be simulated when parts are mapped; analog and power circuits are not simulated."
   };
 }

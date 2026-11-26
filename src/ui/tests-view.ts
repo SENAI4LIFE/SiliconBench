@@ -6,11 +6,19 @@ import { icon } from "./icons.ts";
 import { Cancelled, runnerBusy, TestRunner } from "./test-runner.ts";
 import type { Workbench } from "./workbench.ts";
 
+export function scrollTestResult(pane: HTMLElement, item: HTMLElement) {
+  const frame = pane.getBoundingClientRect(), row = item.getBoundingClientRect();
+  const status = pane.querySelector<HTMLElement>("[data-summary]")?.getBoundingClientRect();
+  if (row.top < (status?.bottom ?? frame.top)) pane.scrollTop += row.top - (status?.bottom ?? frame.top);
+  else if (row.bottom > frame.bottom) pane.scrollTop += row.bottom - frame.bottom;
+}
+
 export class TestsView {
   private suites: TestSuite[];
   get tests(): TestSuite[] { return structuredClone(this.suites); }
   private runner: TestRunner | null = null;
   private realTime = true;
+  private follow = false;
 
   private readonly root: HTMLElement;
   private readonly bench: Workbench;
@@ -31,13 +39,15 @@ export class TestsView {
         <div class="sb-nb-tools">
           <div class="sb-seg"><button class="sb-btn" data-mode="real" aria-pressed="${this.realTime}">${t("Real time")}</button><button class="sb-btn" data-mode="fast" aria-pressed="${!this.realTime}">${t("Fast")}</button></div>
           <button class="sb-btn sb-primary" data-all${this.suites.length && !unavailable ? "" : " disabled"}>${icon("play")}<span>${t("Run all")}</span></button>
+          <label class="sb-test-follow"><input type="checkbox" data-test-follow${this.follow ? " checked" : ""}> ${t("Follow test run")}</label>
           <button class="sb-btn" data-stop disabled>${icon("pause")}<span>${t("Stop")}</span></button>
           ${this.bench.viewer ? "" : `<button class="sb-btn sb-ghost sb-icon-only" data-export title="${t("Export tests (JSON)")}">${icon("download")}</button>
           <label class="sb-btn sb-ghost sb-icon-only" title="${t("Import tests (JSON)")}">${icon("upload")}<input type="file" accept=".json,application/json" class="sb-visually-hidden" data-import></label>
           `}
         </div></div>
-      <p class="sb-note" data-summary>${this.suites.length ? t(unavailable ? "Not applicable without an FPGA board." : "Each scenario powers the board off and on, then replays its inputs and checks the outputs.") : t(this.bench.viewer ? "This project has no tests." : "This project has no tests. Import a tests.json or add tests to the project package.")}</p>
+      <p class="sb-note">${this.suites.length ? t(unavailable ? "Not applicable without an FPGA board." : "Each scenario powers the board off and on, then replays its inputs and checks the outputs.") : t(this.bench.viewer ? "This project has no tests." : "This project has no tests. Import a tests.json or add tests to the project package.")}</p>
       ${unavailable ? "" : `<p class="sb-note">${t("Tests isolate FPGA inputs from the circuit and suspend MCUs; connected-system tests are not supported.")}</p>`}
+      <output class="sb-test-status" data-summary aria-live="polite"></output>
       <div class="sb-error" data-err hidden></div>
       ${this.suites.map((s, si) => `<section class="sb-panel sb-suite"><h3>${esc(s.name)}</h3>${s.description ? `<p class="sb-note">${esc(s.description)}</p>` : ""}
         ${s.scenarios.map((sc, ci) => `<div class="sb-scn" data-scn="${si}:${ci}"><div class="sb-nb-scn-head"><b>${esc(sc.name)}</b><span class="sb-scn-res" data-res>${unavailable ? t("Not applicable") : ""}</span><button class="sb-btn" data-run="${si}:${ci}"${unavailable ? " disabled" : ""}>${icon("play")}<span>${t("Run")}</span></button></div>
@@ -48,6 +58,8 @@ export class TestsView {
     r.querySelectorAll<HTMLElement>("[data-run]").forEach((b) => { b.onclick = () => { const [si, ci] = b.dataset.run!.split(":").map(Number); void this.run([[si, ci]]); }; });
     $(r, "[data-all]").onclick = () => void this.run(this.suites.flatMap((s, si) => s.scenarios.map((_, ci) => [si, ci] as [number, number])));
     $(r, "[data-stop]").onclick = () => this.runner?.cancel();
+    const follow = $<HTMLInputElement>(r, "[data-test-follow]");
+    follow.onchange = () => { this.follow = follow.checked; };
     if (!this.bench.viewer) {
     $(r, "[data-export]").onclick = () => download("tests.json", JSON.stringify(this.suites, null, 2), "application/json");
     $<HTMLInputElement>(r, "[data-import]").onchange = async (e) => {
@@ -71,6 +83,10 @@ export class TestsView {
     buttons.forEach((b) => { b.disabled = true; });
     $<HTMLButtonElement>(r, "[data-stop]").disabled = false;
     let passed = 0, total = 0, completed = 0, unsuccessful = 0;
+    const summary = $(r, "[data-summary]");
+    const counts = (ok: number, n: number) => t("{ok} of {n} checks passed", { ok, n });
+    summary.classList.remove("sb-fail");
+    summary.textContent = t("Running");
     const wasRunning = this.bench.frame?.running ?? true;
     try {
       for (const [si, ci] of list) {
@@ -91,7 +107,11 @@ export class TestsView {
           li.classList.add(pass ? "sb-pass" : "sb-fail");
           box.querySelectorAll(".sb-active").forEach((x) => x.classList.remove("sb-active"));
           li.classList.add("sb-active");
-          li.scrollIntoView({ block: "nearest" });
+          summary.textContent = counts(passed + ok, total + n);
+          if (this.follow) {
+            const pane = r.closest<HTMLElement>("[data-v=tests]");
+            if (pane) scrollTestResult(pane, li);
+          }
         };
         this.runner = new TestRunner(this.bench);
         try {
@@ -108,8 +128,7 @@ export class TestsView {
           if (e instanceof Cancelled) break;
         }
       }
-      if (list.length > 1) {
-        const summary = $(r, "[data-summary]");
+      if (list.length) {
         summary.textContent = t("{ok} of {n} checks passed", { ok: passed, n: total }) + " · " + t("{done} of {all} scenarios completed", { done: completed, all: list.length }) + (unsuccessful || completed !== list.length ? " · " + t("Unsuccessful test run") : "");
         summary.classList.toggle("sb-fail", !!unsuccessful || completed !== list.length);
       }

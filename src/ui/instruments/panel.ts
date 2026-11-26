@@ -29,7 +29,7 @@ export class InstrumentPanel {
 
   constructor(root: HTMLElement, snapshot: () => InstrumentSnapshot, highlight: (key: string) => void) {
     this.root = root; this.snapshot = snapshot; this.highlight = highlight;
-    root.innerHTML = `<div class="cv-instrument"><h4>${t("Logic probe / multimeter")}</h4>
+    root.innerHTML = `<button class="sb-btn cv-instrument-close" data-close-instruments>${t("Close instruments")}</button><div class="cv-instrument"><h4>${t("Logic probe / multimeter")}</h4>
       <label class="sb-field">${t("Probe pin")}<select class="sb-select" data-probe-pin></select></label>
       <p class="sb-note">${t("Click a pin or wire, or select a pin here.")}</p>
       <dl class="cv-facts"><dt>${t("Net")}</dt><dd data-probe-net></dd><dt>${t("Logic level")}</dt><dd data-probe-level></dd><dt>${t("DC voltage")}</dt><dd data-probe-voltage></dd><dt>${t("Branch current")}</dt><dd data-probe-current></dd><dt>${t("Part power")}</dt><dd data-probe-power></dd><dt>${t("Drivers")}</dt><dd data-probe-drivers></dd></dl><p class="sb-note">${t("DC estimates use heuristic source resistance and LED curves; see Circuit model sources. Current follows the component branch; power is the part total.")}</p></div>

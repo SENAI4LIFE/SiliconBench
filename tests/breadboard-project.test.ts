@@ -84,7 +84,7 @@ test("viewer and editor share circuit style hooks and SVG definitions", () => {
   assert.ok(inline(editor));
   assert.equal(inline(viewer), inline(editor));
   for (const selector of ["cv-dc-effects", "cv-dc-warm", "cv-dc-label", "cv-dc-smoke"]) assert.ok(inline(viewer)!.includes("." + selector));
-  const canvas = (html: string) => /data-instruments[\s\S]*?class="cv-canvas"[^>]*>(<svg[\s\S]*?<\/svg>)/.exec(html)?.[1];
+  const canvas = (html: string) => /class="cv-canvas"[^>]*>(<svg[\s\S]*?<\/svg>)/.exec(html)?.[1];
   assert.equal(canvas(viewer), canvas(editor));
   assert.match(canvas(viewer)!, /id="cv-solder"/);
 });
@@ -118,6 +118,34 @@ test("schematic preserves electrical nets with deterministic, nonoverlapping sym
   for (const [i, a] of diagram.symbols.entries()) for (const b of diagram.symbols.slice(i + 1)) {
     assert.ok(a.x + a.width < b.x || b.x + b.width < a.x || a.y + a.height < b.y || b.y + b.height < a.y);
   }
+});
+
+test("schematic board and module lands preserve outline, pitch, rotation and header order", () => {
+  const parts = [
+    { id: "uno", type: "arduino-uno-r3", x: 90, y: 15 },
+    { id: "mega", type: "arduino-mega-2560", x: 10, y: 5 },
+    { id: "driver", type: "l298n-module", x: -5, y: 10, rot: 90 as const },
+  ];
+  const diagram = buildSchematic({ ...emptyCircuit(), parts, wires: [{ id: "test", a: "uno:D13", b: "driver:4" }] });
+  const symbol = (id: string) => diagram.symbols.find(s => s.terminals[0].part.id === id)!;
+  const pin = (id: string, terminal: string) => symbol(id).pins.find(p => p.terminal.pin.id === terminal)!;
+  const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-7, `${a} differs from ${b}`);
+  const uno = symbol("uno"), mega = symbol("mega"), driver = symbol("driver");
+  assert.ok(uno.outline && mega.outline && driver.outline);
+  assert.deepEqual([uno.width, uno.height, mega.width, mega.height], [270, 210, 400, 210]);
+  assert.deepEqual([pin("uno", "D13").side, pin("uno", "A0").side, pin("mega", "D22").side], ["top", "bottom", "right"]);
+  const [d13, d12, d8, d7] = ["D13", "D12", "D8", "D7"].map(id => pin("uno", id).point);
+  near(d12[0] - d13[0], 10);
+  near(d12[1], d13[1]);
+  assert.ok(d7[0] - d8[0] > 10);
+  near(pin("mega", "D24").point[1] - pin("mega", "D22").point[1], 10);
+  const [in1, in2] = ["5", "6"].map(id => pin("driver", id));
+  near(in1.point[0] - in2.point[0], 10);
+  near(in1.point[1], in2.point[1]);
+  assert.deepEqual([in1.side, in2.side], ["top", "top"]);
+  const signal = diagram.nets.find(n => n.pins.includes(pin("uno", "D13")))!;
+  assert.equal(signal.labelled, false);
+  assert.ok(signal.wires.some(w => w[0] === pin("driver", "4").point));
 });
 
 function svgTree(xml: string): Element {

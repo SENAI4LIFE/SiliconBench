@@ -35,6 +35,7 @@ export interface ComponentDef {
   description: string;
   shape?: string;
   heightMm?: number;
+  contactOrigin?: [number, number];
   passive?: boolean;
 }
 
@@ -83,6 +84,7 @@ export interface BoardDef {
   device?: { family: string; part: string };
   units: { width: number; height: number; mmPerUnit: number };
   pcb: Rect;
+  substrate?: import("./board-substrate.ts").BoardSubstrate;
   art: { front: string; back?: string };
   clock: { pin: string; name: string };
   inputs: InputDef[];
@@ -154,6 +156,14 @@ export function validateBoard(def: BoardDef): string[] {
   const { width, height, mmPerUnit } = def.units;
   if (![width, height, mmPerUnit].every((v) => Number.isFinite(v) && v > 0)) fail("units need positive width, height and mmPerUnit");
   if (!isRect(def.pcb)) fail("pcb must be [x, y, w, h]");
+  const point = (p: unknown): p is [number, number] => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite);
+  const surface = def.substrate;
+  if (surface !== undefined && (!surface || !Number.isFinite(surface.thicknessMm) || surface.thicknessMm <= 0 ||
+      !Array.isArray(surface.contours) || !surface.contours.length ||
+      surface.contours.some(ring => !Array.isArray(ring) || ring.length < 3 || !ring.every(point)) ||
+      !Array.isArray(surface.drills) || surface.drills.some(drill => !drill || !point(drill.at) ||
+        drill.end !== undefined && !point(drill.end) || !Number.isFinite(drill.diameter) || drill.diameter <= 0 ||
+        drill.depth !== undefined && (!point(drill.depth) || drill.depth[0] < 0 || drill.depth[1] > 1 || drill.depth[0] >= drill.depth[1])))) fail("Invalid PCB substrate");
   for (const name of [def.art.front, def.art.back]) if (name !== undefined && !/^[\w][\w.-]*\.svg$/.test(String(name))) fail(`art file ${String(name)} must be an .svg file name without folders`);
   let malformed = list.length > 0;
   for (const k of ["inputs", "outputs", "components", "componentsBack"] as const) if (Array.isArray(def[k]) && !(def[k] as unknown[]).every(object)) { fail(`${k} entries must be objects`); malformed = true; }
@@ -241,7 +251,6 @@ export function validateBoard(def: BoardDef): string[] {
       for (const n of W.notes ?? []) if (!Array.isArray(n) || n.length !== 2 || !Number.isFinite(n[0]) || typeof n[1] !== "string") fail("wiring: notes must be [y, text]");
     }
   }
-  const point = (p: unknown): p is [number, number] => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite);
   if (def.model3d) {
     const M = def.model3d;
     if (!Array.isArray(M.blocks)) fail("model3d.blocks must be an array");

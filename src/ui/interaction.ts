@@ -23,5 +23,15 @@ export function inputAccessibility(element: Element, mode: string, value: number
   element.setAttribute(mode === "toggle" ? "aria-checked" : "aria-pressed", String(!!value));
 }
 
-export const supportsImageExport = (view: string, kind: "png" | "svg" | "pdf") =>
-  view === "circuit" || view === "schematic" || (kind !== "pdf" && (view === "top" || view === "bottom" || (kind === "png" && (view === "3d" || view === "analyser"))));
+export const supportsImageExport = (view: string, kind: "png" | "svg" | "pdf" | "pdf-physical") =>
+  kind === "pdf-physical" ? view === "circuit" :
+    view === "circuit" || view === "schematic" ||
+    kind !== "pdf" && (view === "top" || view === "bottom" || kind === "png" && ["3d", "analyser", "pcb"].includes(view));
+
+export function syncViewActions(shell: HTMLElement, bench: { canExport(kind: string): boolean; canRecord(): boolean }) {
+  shell.querySelectorAll<HTMLButtonElement>("[data-export]").forEach(button => {
+    button.hidden = !bench.canExport(button.dataset.export ?? "");
+  });
+  const capture = shell.querySelector<HTMLButtonElement>("[data-top=capture]");
+  if (capture) capture.disabled = !bench.canExport("png") && !bench.canRecord();
+}

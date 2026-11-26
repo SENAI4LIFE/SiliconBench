@@ -422,22 +422,18 @@ test("the complete screenshot sequence makes rigid rail links without collisions
   root.querySelector("[data-act=rails]").onclick!(); assert.equal(view.undo.length, 2); assert.equal(JSON.stringify(view.doc), after);
 });
 
-test("assembly checks expose a count while collapsed, accessible rows, and Escape dismissal", () => {
+test("assembly checks expose a count while collapsed and accessible rows in More", () => {
   const doc = board(); doc.parts.push({ id: "U1", type: "arduino-uno-r3", x: 90, y: 0 }, { id: "D1", type: "led", x: 90, y: 40 });
   doc.wires.push({ id: "wire", a: "U1:GND_5", b: "D1:K" });
-  const { view, root } = assemblyEditor(doc), panel = root.querySelector("[data-assembly-checks]"), button = root.querySelector("[data-act=checks]");
-  panel.hidden = true; view.showAssemblyChecks();
+  const { view, root } = assemblyEditor(doc), panel = root.querySelector("[data-assembly-checks]"), disclosure = root.querySelector("[data-checks]");
+  Reflect.set(disclosure, "open", false); view.showAssemblyChecks();
   assert.equal(root.querySelector("[data-check-count]").textContent, "1"); assert.equal(panel.innerHTML, "");
-  (button.onclick as unknown as (event: { currentTarget: AssemblySurface }) => void)({ currentTarget: button });
-  assert.equal(panel.hidden, false); assert.equal(button.attributes.get("aria-expanded"), "true");
+  Reflect.set(disclosure, "open", true); disclosure.emit("toggle", {});
   assert.match(panel.innerHTML, /<ul/); assert.match(panel.innerHTML, /<li><button/); assert.match(panel.innerHTML, /role="img" aria-label=/);
   assert.ok(panel.innerHTML.includes(t("{part}: {count} floating pins ({pins})", { part: "D1", count: 1, pins: "A" })));
   const row = new AssemblySurface(); row.dataset.checkItem = "D1";
   Reflect.set(panel, "querySelectorAll", () => [row]); view.showAssemblyChecks(); row.onclick!();
   assert.equal(view.selected, "D1"); assert.equal(view.undo.length, 0);
-  panel.emit("keydown", { key: "Escape" });
-  assert.equal(panel.hidden, true); assert.equal(button.attributes.get("aria-expanded"), "false");
   const markup = view.template();
-  assert.match(markup, /aria-controls="cv-assembly-checks"/);
-  assert.match(markup, /data-assembly-checks[^>]*hidden[^>]*position:absolute[^>]*max-height:15rem;overflow:auto/);
+  assert.match(markup, /data-drawer="more" hidden>[\s\S]*<details data-checks><summary>[\s\S]*data-check-count[\s\S]*<div data-assembly-checks>/);
 });

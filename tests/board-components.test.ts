@@ -6,7 +6,7 @@ import { emptyCircuit } from "../src/circuit/model.ts";
 import { buildNets } from "../src/circuit/nets.ts";
 import { evaluate } from "../src/circuit/sim.ts";
 import { solveDC } from "../src/circuit/dc.ts";
-import { t, getLang, setLang } from "../src/ui/i18n.ts";
+import { t, getLang, setLang, translationIn } from "../src/ui/i18n.ts";
 
 // Independent schematic/BOM transcription for the represented module/revision.
 // Optional NC resistors/capacitors and alternative modules are deliberately excluded.
@@ -119,6 +119,95 @@ for (const [type, fixture] of Object.entries(inventories)) {
     }
   });
 }
+
+
+const pico2w = CATALOG.find(d => d.type === "raspberry-pi-pico-2-w")!;
+
+test("Pico 2 W: official main header and SWD order, pitch and mounting holes", () => {
+  const names = "GP0 GP1 GND GP2 GP3 GP4 GP5 GND GP6 GP7 GP8 GP9 GND GP10 GP11 GP12 GP13 GND GP14 GP15 GP16 GP17 GND GP18 GP19 GP20 GP21 GND GP22 RUN GP26 GP27 AGND GP28 ADC_VREF 3V3(OUT) 3V3_EN GND VSYS VBUS SWCLK GND SWDIO".split(" ");
+  assert.equal(pico2w.name, "Raspberry Pi Pico 2 W");
+  assert.deepEqual(pico2w.pins.map(p => p.label), names);
+  assert.deepEqual(pico2w.pins.map(p => p.id), [...Array.from({ length: 40 }, (_, i) => `P${i + 1}`), "J2.1", "J2.2", "J2.3"]);
+  assert.deepEqual([pico2w.w * 2.54, pico2w.h * 2.54], [51, 21]);
+  const mm = (n: number) => Number(((n + 0.5) * 2.54).toFixed(4));
+  const coordinates = pico2w.pins.map(p => [mm(p.x), mm(p.y)]);
+  for (let i = 0; i < 20; i++) {
+    const x = Number((1.37 + i * 2.54).toFixed(2));
+    assert.deepEqual(coordinates[i], [x, 19.39]);
+    assert.deepEqual(coordinates[39 - i], [x, 1.61]);
+  }
+  assert.deepEqual(coordinates.slice(40), [[31.2, 9.9159], [31.2, 7.3759], [31.2, 4.8359]]);
+  assert.deepEqual(pico2w.style!.holes!.map(([x, y, r]) => [mm(x), mm(y), r * 2.54]), [
+    [2, 4.8, 1.05], [2, 16.2, 1.05], [49, 4.8, 1.05], [49, 16.2, 1.05],
+  ]);
+  assert.deepEqual(pico2w.groups, [["P3", "P8", "P13", "P18", "P23", "P28", "P33", "P38", "J2.2"]]);
+});
+
+test("Pico 2 W: schematic inventory, citations, ratings and internal wireless LED", () => {
+  const schematic = "https://datasheets.raspberrypi.com/picow/pico-2-w-schematic.pdf";
+  const parts = pico2w.style!.components!;
+  const refs = "ANT C1 C2 C4 C5 C6 C7 C8 C9 C10 C11 C12 C13 C14 C15 C16 C17 C18 C19 C20 C21 C22 C23 C24 C25 C26 C27 C28 C29 C30 C31 C32 C33 C34 C35 C36 C37 C38 C39 C40 C41 C100 C101 C102 C103 D1 D2 FB1 FB2 FL1 J0 J1 J2 L1 L2 L3 L4 MH1 MH2 Q1 R1 R2 R3 R5 R6 R7 R8 R9 R10 R11 R12 R13 R14 R17 R18 R19 R20 R21 R22 R23 R24 R25 R26 SH1 SW1 TP1 TP2 TP3 TP4 TP5 TP6 U1 U2 U3 U4 X1 X2".split(" ");
+  assert.deepEqual(parts.map(c => c.ref).sort(), refs.sort());
+  assert.deepEqual(parts.filter(c => c.populated === false).map(c => c.ref).sort(),
+    "C36 C37 J0 J2 MH1 MH2 TP1 TP2 TP3 TP4 TP5 TP6".split(" "));
+  assert.equal(BOARD_ASSEMBLIES[pico2w.type].source, schematic);
+  for (const c of parts) {
+    assert.ok(c.value && c.package && c.detail);
+    assert.match(c.source!, /^https:\/\/[^/]*raspberrypi\.com\//);
+    assert.match(c.layoutSource!, /pico-2-w-datasheet\.pdf#page=/);
+    if (c.w && c.h) assert.equal(c.approx, true, c.ref);
+  }
+  const byRef = new Map(parts.map(c => [c.ref, c]));
+  assert.equal(byRef.get("U3")?.value, "W25Q32RVXHJQ");
+  assert.equal(byRef.get("U4")?.value, "CYW43439KUBG");
+  assert.equal(byRef.get("U2")?.dc?.maxAmps, 0.3);
+  assert.equal(byRef.get("D2")?.pin, "WL_GPIO0");
+  assert.equal(boardLedState(pico2w, byRef.get("D2")!, () => 1, () => 3.3), null);
+  assert.deepEqual(boardButtonContacts(pico2w, ["SW1"]), []);
+  assert.equal(pico2w.simulation, "pinout only");
+  assert.match(pico2w.run!, /RP2350 is not emulated/);
+  for (const p of pico2w.pins) {
+    assert.ok(p.detail && p.source?.startsWith("https://"), p.id);
+    if (!/^GP\d+$/.test(p.label!)) continue;
+    assert.match(p.source!, /rp2350-datasheet\.pdf/);
+    assert.match(p.detail, /SPI[01].*UART[01].*I2C[01].*PWM\d+ [AB].*SIO, PIO0, PIO1, PIO2/);
+  }
+  assert.match(pico2w.pins.find(p => p.label === "GP12")!.detail!, /HSTX/);
+  assert.match(pico2w.pins[30].detail!, /ADC0/);
+  assert.match(pico2w.pins[31].detail!, /ADC1/);
+  assert.match(pico2w.pins[33].detail!, /ADC2/);
+  assert.match(pico2w.pins[38].detail!, /1\.8–5\.5 V/);
+  assert.match(pico2w.pins[35].detail!, /below 300 mA/);
+  assert.match(pico2w.note!, /2, 4, 8 or 12 mA.*100 mA.*5\.5 V.*IOVDD \+ 0\.3 V/);
+});
+
+test("Pico 2 W: drawn bodies and labels clear other parts and holes", () => {
+  const obstacles = boardObstacles(pico2w);
+  for (const body of obstacles.filter(o => o.kind === "body")) {
+    for (const o of obstacles) {
+      if (o === body || o.side === "bottom") continue;
+      assert.ok(!over(body.box, o.box), `${body.id} / ${o.id ?? o.kind}`);
+    }
+  }
+  const labels = boardLabels(pico2w);
+  for (const [index, label] of labels.entries()) {
+    for (const other of labels.slice(index + 1)) assert.ok(!over(label.box, other.box), `${label.id} / ${other.id}`);
+    const owner = label.owner && obstacles.find(o => o.kind === "body" && o.id === label.owner);
+    for (const o of obstacles) {
+      if (o === owner || (o.side === "bottom" && owner && o.box[0] >= owner.box[0] && o.box[1] >= owner.box[1]
+        && o.box[0] + o.box[2] <= owner.box[0] + owner.box[2] && o.box[1] + o.box[3] <= owner.box[1] + owner.box[3])) continue;
+      assert.ok(!over(label.box, o.box), `${label.id} / ${o.id ?? o.kind}`);
+    }
+  }
+});
+
+test("Pico 2 W: Portuguese board, pin and component descriptions", () => {
+  const strings = [pico2w.run!, pico2w.licence!, pico2w.note!, pico2w.simulation!, pico2w.source!.label,
+    ...pico2w.docs!.map(d => d.label),
+    ...pico2w.pins.filter(p => !/^GP\d+$/.test(p.label!)).map(p => p.detail!),
+    ...pico2w.style!.components!.map(c => c.detail.split(" position approximate; from ")[0])];
+  for (const s of new Set(strings)) assert.notEqual(translationIn(s, "pt"), s, s);
+});
 
 test("power and GPIO LEDs follow their actual rails, polarity and pin mappings", () => {
   for (const type of Object.keys(inventories)) {

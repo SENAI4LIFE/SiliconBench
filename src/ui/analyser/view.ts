@@ -65,6 +65,9 @@ export class LogicAnalyser {
   private cursors: [number, number] = [0, 0];
   private selected = 0;
   private active = false;
+  private samplingGap = false;
+  private rawCycle = 0;
+  private epoch = 0;
   private lastDraw = 0;
   private importGeneration = 0;
   private tableKey = "";
@@ -76,23 +79,33 @@ export class LogicAnalyser {
     this.capture = new Capture(ports);
     $(root, "[data-an=port]").innerHTML = ports.map((p) => `<option value="${esc(p.name)}">${esc(p.name)}</option>`).join("");
     this.wire();
+    this.syncCursors();
     const observer = new ResizeObserver(() => this.draw(true)); observer.observe(root);
     signal.addEventListener("abort", () => observer.disconnect(), { once: true });
   }
 
   setActive(on: boolean) {
+    if (this.active && !on) this.samplingGap = true;
     this.active = on;
-    if (on && !this.capture.frozen) this.clear();
     if (on) this.draw(true);
   }
 
   apply(frame: Frame) {
-    const first = this.frame === null;
-    const reset = this.frame !== null && frame.cycles < this.frame.cycles;
-    this.frame = frame;
+    const reset = this.frame !== null && frame.cycles < this.rawCycle;
+    if (reset) { this.epoch += this.rawCycle + 1; this.samplingGap = true; }
+    this.rawCycle = frame.cycles;
+    const cycle = frame.cycles + this.epoch;
+    this.frame = { ...frame, cycles: cycle };
     if (this.capture.frozen || !this.active) return;
-    if (reset || first) { this.capture.reset(frame.cycles, frame.ports); this.range = null; }
-    this.capture.ingest(frame.cycles, frame.trace ?? {}, frame.ports);
+    if (this.samplingGap) {
+      this.capture.resumeAfterGap(cycle, frame.ports);
+      this.samplingGap = false;
+      this.status("Sampling gap in capture");
+    } else {
+      const trace = this.epoch && frame.trace ? Object.fromEntries(Object.entries(frame.trace).map(([port, changes]) =>
+        [port, changes.map(([time, value]) => [time + this.epoch, value] as [number, string])])) : frame.trace;
+      this.capture.ingest(cycle, trace ?? {}, frame.ports);
+    }
     if (this.capture.fired !== null && this.capture.trigger) {
       this.range = this.triggerRange();
       this.status("Trigger fired"); this.freezeButton();
@@ -124,6 +137,7 @@ export class LogicAnalyser {
 
   private clear() {
     this.capture.reset(this.frame?.cycles ?? 0, this.frame?.ports ?? {});
+    this.samplingGap = false;
     this.range = null; this.cursors = [this.capture.start, this.capture.end]; this.syncCursors();
     this.status(this.capture.frozen ? "Capture frozen" : this.capture.trigger ? "Trigger armed" : "Sampled every clock cycle while this view is open.");
     this.draw(true);
@@ -143,8 +157,12 @@ export class LogicAnalyser {
     $<HTMLSelectElement>(root, "[data-an=window]").onchange = () => { this.windowS = Number(read("window")); this.range = null; this.draw(true); };
     click("freeze", () => {
       this.capture.frozen = !this.capture.frozen;
-      if (!this.capture.frozen) { this.capture.trigger = null; this.clear(); }
-      else this.status("Capture frozen");
+      if (!this.capture.frozen) {
+        this.capture.trigger = null; this.capture.fired = null;
+        if (this.frame) this.capture.resumeAfterGap(this.frame.cycles, this.frame.ports);
+        this.samplingGap = false;
+        this.status("Sampling gap in capture");
+      } else this.status("Capture frozen");
       this.freezeButton(); this.draw(true);
     });
     click("clear", () => this.clear());
@@ -178,7 +196,9 @@ export class LogicAnalyser {
     click("arm", () => {
       try {
         const trigger: Trigger = { port: read("port"), condition: condition.value as Trigger["condition"], value: condition.value === "equals" ? read("value") : "0", pre: Number(read("pre")) };
-        this.capture.arm(trigger, this.windowS * this.hz); this.clear(); this.freezeButton();
+        this.capture.arm(trigger, this.windowS * this.hz);
+        if (this.frame) this.capture.resumeAfterGap(this.frame.cycles, this.frame.ports);
+        this.status("Trigger armed"); this.freezeButton(); this.draw(true);
       } catch { this.status("Enter a decimal, 0x hexadecimal or 0b binary value that fits the port width."); }
     });
     click("disarm", () => { this.capture.trigger = null; this.capture.fired = null; this.range = null; this.status("Trigger disarmed"); });

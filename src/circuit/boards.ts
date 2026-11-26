@@ -37,6 +37,7 @@ export interface BoardSilk { x: number; y: number; text: string; size: number; r
 
 export interface BoardStyle {
   pcb?: BoardPcb;
+  substrate?: import("../core/board-substrate.ts").BoardSubstrate;
   /** Board outline as a polygon in grid units; a plain rectangle when absent. */
   outline?: [number, number][];
   /** Mounting holes: x, y, radius in grid units. */
@@ -188,7 +189,8 @@ export function boardLabels(def: PartDef): BoardLabel[] {
     for(const r of row) {
       let best:BoardLabel|undefined;
       // Half-pitch shifts let a label sit between the holes of a neighbouring connector.
-      each: for(const shift of [0,-.5,.5]) for(const size of SIZES) for(const flip of [1,-1]) for(const gap of GAPS) {
+      const gaps = edgePin(r.p) ? GAPS : [...GAPS, .4];
+      each: for(const shift of [0,-.5,.5]) for(const size of SIZES) for(const flip of [1,-1]) for(const gap of gaps) {
         const l=pinLabel(r,r.direction*flip,gap,size,shift);
         if(fits(l,r.p)){best=l;break each;}
       }
@@ -324,6 +326,29 @@ export const arduinoMega: PartDef & { style: BoardStyle } = {
   docs: [{ label: "Official PCB design files", url: megaPcb.source.url }, { label: "Schematic (PDF)", url: "https://docs.arduino.cc/resources/schematics/A000067-schematics.pdf" }, { label: "Documentation", url: "https://docs.arduino.cc/hardware/mega-2560/" }],
   note: "Header order from the Arduino documentation; SDA/SCL beside AREF are the same signals as D20/D21. PCB geometry and header locations follow the official CAD layout."
 };
+
+const pico2wDatasheet = "https://pip-assets.raspberrypi.com/categories/1088-raspberry-pi-pico-2-w/documents/RP-008304-DS-4-pico-2-w-datasheet.pdf";
+const pico2wSchematic = "https://datasheets.raspberrypi.com/picow/pico-2-w-schematic.pdf";
+const rp2350Datasheet = "https://pip-assets.raspberrypi.com/categories/1214-rp2350/documents/RP-008373-DS-4-rp2350-datasheet.pdf";
+const picoUnits = (mm: number) => mm / 2.54;
+const picoAt = (mm: number) => picoUnits(mm) - 0.5;
+const pico2wSwd = [9.9159, 7.3759, 4.8359].map(y => [31.2, y] as const);
+
+function pico2wComponent(
+  ref: string, value: string, packageName: string, detail: string, box: LabelBox,
+  extra: Partial<BoardComponent> = {}
+): BoardComponent {
+  const [x, y, w, h] = box;
+  return { kind: "passive", name: value, ref, value, package: packageName, detail,
+    x: picoAt(x), y: picoAt(y), w: picoUnits(w), h: picoUnits(h), ...extra };
+}
+
+function pico2wTestPad(ref: string, x: number, y: number, detail: string): BoardComponent {
+  return pico2wComponent(ref, "Test point", "Bare test pad", detail, [x, y, 0, 0],
+    { kind: "connector", name: "Bare test pad", populated: false, side: "bottom", approx: false,
+      layoutSource: pico2wDatasheet + "#page=10",
+      pads: [[picoAt(x - 0.75), picoAt(y - 0.75), picoUnits(1.5), picoUnits(1.5)]] });
+}
 
 /** Fitted references transcribed from the cited revision. NC alternatives are excluded.
  * Rectangles are approximate drawing envelopes, not manufacturing footprints.
@@ -708,6 +733,117 @@ export const BOARD_ASSEMBLIES: Record<string, { source: string; layout: string; 
       {"kind": "crystal", "ref": "X1", "name": "12MHz", "value": "12MHz", "package": "Xtal, SMT, 3.2x2.5mm, 30ppm, 50R, Fundamental, 10p load, 12MHz", "detail": "Main clock reference.", "x": 12.476, "y": 4.088, "w": 1.25, "h": 0.9},
     ]
   },
+  "raspberry-pi-pico-2-w": {
+    source: pico2wSchematic,
+    layout: pico2wDatasheet + "#page=21",
+    parts: [
+      pico2wComponent("C1", "47 µF", "M2012", "Buck-boost input decoupling.", [6.52, 7, 1.201, 1.99]),
+      pico2wComponent("C2", "47 µF", "M2012", "Buck-boost output decoupling.", [13.451, 7.549, 1.235, 1.99]),
+      pico2wComponent("C4", "100 nF", "M0603", "RP2350 I/O supply bypass capacitor.", [19.868, 14.686, 0.309, 0.618]),
+      pico2wComponent("C5", "100 nF", "M0603", "RP2350 I/O supply bypass capacitor.", [24.054, 14.583, 0.309, 0.618]),
+      pico2wComponent("C6", "100 nF", "M0603", "RP2350 I/O supply bypass capacitor.", [19.971, 5.593, 0.275, 0.583]),
+      pico2wComponent("C7", "100 nF", "M0603", "RP2350 I/O supply bypass capacitor.", [22.99, 5.49, 0.275, 0.583]),
+      pico2wComponent("C8", "100 nF", "M0603", "RP2350 I/O supply bypass capacitor.", [27.211, 11.907, 0.48, 0.515]),
+      pico2wComponent("C9", "4.7 µF", "M1005", "RP2350 core supply decoupling.", [27.931, 10.569, 0.995, 0.515]),
+      pico2wComponent("C10", "100 nF", "M0603", "RP2350 USB and flash I/O supply bypass capacitor.", [18.358, 10.843, 0.515, 0.515]),
+      pico2wComponent("C11", "100 nF", "M0603", "RP2350 core supply decoupling.", [22.064, 14.583, 0.309, 0.618]),
+      pico2wComponent("C12", "100 nF", "M0603", "RP2350 core supply decoupling.", [22.338, 5.49, 0.309, 0.583]),
+      pico2wComponent("C13", "4.7 µF", "M1005", "ADC supply filter capacitor.", [17.672, 4.804, 0.995, 0.515]),
+      pico2wComponent("C14", "100 nF", "M0603", "RP2350 I/O supply bypass capacitor.", [26.25, 5.593, 0.309, 0.583]),
+      pico2wComponent("C15", "100 nF", "M0603", "Flash supply decoupling.", [15.235, 11.152, 0.583, 0.275]),
+      pico2wComponent("C16", "15 pF", "M0603", "Main crystal load capacitor.", [28.686, 12.456, 0.549, 0.275]),
+      pico2wComponent("C17", "15 pF", "M0603", "Main crystal load capacitor.", [30.23, 12.456, 0.549, 0.275]),
+      pico2wComponent("C18", "4.7 µF", "M1005", "Flash supply decoupling.", [18.564, 14.309, 0.515, 0.995]),
+      pico2wComponent("C19", "4.7 µF", "M1005", "RP2350 core regulator output decoupling.", [17.431, 7.995, 0.48, 0.995]),
+      pico2wComponent("C20", "100 nF", "M0603", "Buck-boost input decoupling.", [11.701, 10.397, 0.583, 0.275]),
+      pico2wComponent("C21", "47 µF", "M2012", "Buck-boost output decoupling.", [13.451, 3.637, 1.235, 1.99]),
+      pico2wComponent("C22", "4.7 µF", "M1005", "RP2350 core regulator input decoupling.", [18.358, 7.995, 0.515, 0.995]),
+      pico2wComponent("C23", "4.7 µF", "M1005", "RP2350 core regulator analog supply decoupling.", [17.672, 6.108, 0.995, 0.515]),
+      pico2wComponent("C24", "4.7 µF", "M1005", "Wireless supply input decoupling.", [35.137, 12.73, 0.515, 0.995]),
+      pico2wComponent("C25", "1 µF", "M0603", "Wireless LDO input bypass capacitor.", [38.877, 6.966, 0.309, 0.583]),
+      pico2wComponent("C26", "4.7 µF", "M1005", "Wireless switching regulator output decoupling.", [35.172, 14.549, 0.48, 0.995]),
+      pico2wComponent("C27", "1 µF", "M0603", "Wireless 3.3 V regulator output decoupling.", [39.804, 7.858, 0.309, 0.583]),
+      pico2wComponent("C28", "1 µF", "M0603", "Bluetooth power amplifier supply decoupling.", [40.353, 10.123, 0.309, 0.618]),
+      pico2wComponent("C29", "4.7 µF", "M1005", "Wireless 3.3 V regulator output decoupling.", [34.074, 10.877, 0.995, 0.515]),
+      pico2wComponent("C30", "2.2 µF", "M1005", "Wireless low-noise LDO output decoupling.", [39.838, 12.525, 0.515, 0.995]),
+      pico2wComponent("C31", "2.2 µF", "M1005", "Wireless core LDO output decoupling.", [33.627, 11.804, 0.995, 0.515]),
+      pico2wComponent("C32", "100 nF", "M0603", "Wireless low-noise supply bypass capacitor.", [37.814, 7.206, 0.583, 0.275]),
+      pico2wComponent("C33", "1 µF", "M0603", "Wireless low-noise supply bypass capacitor.", [39.838, 11.221, 0.618, 0.275]),
+      pico2wComponent("C34", "100 nF", "M0603", "Wireless core supply bypass capacitor.", [38.431, 13.931, 0.583, 0.275]),
+      pico2wComponent("C35", "100 nF", "M0603", "Wireless I/O supply bypass capacitor.", [35.172, 10.225, 0.583, 0.275]),
+      pico2wComponent("C36", "NF", "M0603", "Unfitted antenna-side RF shunt capacitor footprint.", [46.649, 17.5, 0, 0], { populated: false }),
+      pico2wComponent("C37", "NF", "M0603", "Unfitted radio-side RF shunt capacitor footprint.", [41.828, 9.059, 0, 0], { populated: false }),
+      pico2wComponent("C38", "10 pF", "M0603", "Couples the external LNA path to the RF feed.", [40.868, 8.99, 0.275, 0.583]),
+      pico2wComponent("C39", "10 pF", "M0603", "Series RF coupling capacitor.", [39.907, 8.853, 0.583, 0.275]),
+      pico2wComponent("C40", "18 pF", "M0603", "Radio crystal load capacitor.", [37.951, 5.833, 0.275, 0.583]),
+      pico2wComponent("C41", "18 pF", "M0603", "Radio crystal load capacitor.", [34.588, 5.387, 0.583, 0.275]),
+      pico2wComponent("C100", "0.36 pF", "Package not specified in source", "Antenna feed capacitance.", [46.77, 8.75, 0.515, 0.995]),
+      pico2wComponent("C101", "0.3 pF", "Package not specified in source", "Antenna feed capacitance.", [46.77, 11.255, 0.515, 0.995]),
+      pico2wComponent("C102", "0.2 pF", "Package not specified in source", "Antenna ground branch capacitance.", [49.961, 11.255, 0.515, 0.995]),
+      pico2wComponent("C103", "0.2 pF", "Package not specified in source", "Antenna ground branch capacitance.", [49.961, 8.75, 0.515, 0.995]),
+      pico2wComponent("D1", "PMEG6010ELR", "Package not specified in source", "USB supply isolation diode.", [4.907, 4.049, 2.814, 1.99]),
+      pico2wComponent("D2", "Green", "Package not specified in source", "Driven by WL_GPIO0 on the CYW43439.", [4.392, 15.407, 0.789, 1.578], { kind: "led", name: "Green user LED", pin: "WL_GPIO0" }),
+      pico2wComponent("FB1", "BLM18AG601SN1", "M1608", "Ferrite bead filters the radio supply (600 Ω at 100 MHz).", [33.525, 13.691, 0.789, 1.613]),
+      pico2wComponent("FB2", "BLM03AG601SN1D", "M0603", "Ferrite bead filters the radio crystal supply (600 Ω at 100 MHz).", [38.946, 5.902, 0.515, 0.48]),
+      pico2wComponent("FL1", "LFB212G45CG7D227", "Package not specified in source", "2.4 GHz RF band-pass filter.", [40.868, 12.765, 1.373, 2.127]),
+      pico2wComponent("J1", "690-005-298-486", "Micro-B USB receptacle", "Connects native USB data and board power.", [-1.304, 6.725, 5.902, 7.515], { kind: "usb", name: "Micro-B USB (native)" }),
+      pico2wComponent("L1", "1 µH", "Package not specified in source", "Buck-boost energy storage inductor.", [9.265, 3.363, 2.471, 1.99], { kind: "inductor" }),
+      pico2wComponent("L2", "3.3 µH", "Package not specified in source", "RP2350 core regulator inductor.", [15.201, 7.48, 1.613, 2.025], { kind: "inductor" }),
+      pico2wComponent("L3", "2.2 µH", "M1608", "Wireless switching regulator inductor.", [36.441, 14.824, 1.613, 0.789], { kind: "inductor" }),
+      pico2wComponent("L4", "4.7 nH", "M0603", "RF inductor in the external LNA path.", [39.907, 9.402, 0.583, 0.275], { kind: "inductor", name: "LQP03HQ4N7H02D" }),
+      pico2wComponent("Q1", "DMG1012T", "Package not specified in source", "ADC power-off isolation MOSFET.", [21.446, 3.123, 1.029, 1.784], { kind: "ic" }),
+      pico2wComponent("R1", "10 kΩ", "M0603", "VBUS detection divider.", [24.637, 4.049, 0.583, 0.309]),
+      pico2wComponent("R2", "100 kΩ", "M0603", "Buck-boost enable pull-up.", [7.034, 3.26, 0.549, 0.275]),
+      pico2wComponent("R3", "470 Ω", "M0603", "User LED current limiting.", [6.863, 13.417, 0.309, 0.583]),
+      pico2wComponent("R5", "20 kΩ", "M0603", "VSYS sense divider.", [19.765, 3.843, 0.583, 0.309]),
+      pico2wComponent("R6", "10 kΩ", "M0603", "VSYS sense divider.", [23.882, 3.706, 0.309, 0.583]),
+      pico2wComponent("R7", "200 Ω", "M1005", "ADC reference filter resistor.", [15.578, 4.049, 0.48, 0.961]),
+      pico2wComponent("R8", "100 kΩ", "M0603", "Power-save pull-down.", [6.108, 13.417, 0.309, 0.583]),
+      pico2wComponent("R9", "1 Ω", "M0603", "ADC supply filter resistor.", [17.534, 3.912, 0.583, 0.275]),
+      pico2wComponent("R10", "5.6 kΩ", "M0603", "VBUS detection divider.", [24.637, 3.466, 0.583, 0.275]),
+      pico2wComponent("R11", "1 kΩ", "M0603", "BOOTSEL flash select isolation.", [15.304, 16.299, 0.583, 0.275]),
+      pico2wComponent("R12", "27 Ω", "M0603", "USB D+ series termination.", [16.917, 10.74, 0.618, 0.275]),
+      pico2wComponent("R13", "27 Ω", "M0603", "USB D− series termination.", [16.917, 10.157, 0.618, 0.275]),
+      pico2wComponent("R14", "1 kΩ", "M0603", "Main oscillator series resistor.", [30.23, 11.77, 0.549, 0.275]),
+      pico2wComponent("R17", "27 Ω", "M0603", "RP2350 core regulator analog supply filter resistor.", [16.436, 6.211, 0.583, 0.275]),
+      pico2wComponent("R18", "100 Ω", "M0603", "SWDIO series resistor.", [27.314, 9.127, 0.583, 0.309]),
+      pico2wComponent("R19", "100 Ω", "M0603", "SWCLK series resistor.", [27.314, 9.779, 0.583, 0.309]),
+      pico2wComponent("R20", "100 kΩ", "M0603", "Buck-boost feedback divider.", [12.696, 8.853, 0.309, 0.583]),
+      pico2wComponent("R21", "560 kΩ", "M0603", "Buck-boost feedback divider.", [12.696, 7.789, 0.309, 0.583]),
+      pico2wComponent("R22", "470 Ω", "M0603", "Couples wireless SPI output to the shared data and IRQ line.", [33.936, 7.446, 0.309, 0.583]),
+      pico2wComponent("R23", "10 kΩ", "M0603", "Links the radio IRQ signal to the shared wireless SPI data line.", [34.005, 9.162, 0.583, 0.275]),
+      pico2wComponent("R24", "0 Ω", "M0603", "Jumper links the antenna feed to the RF filter.", [45.157, 17.191, 0.583, 0.309]),
+      pico2wComponent("R25", "220 Ω", "M0603", "Radio oscillator series resistor.", [34.966, 6.211, 0.309, 0.583]),
+      pico2wComponent("R26", "22 Ω", "M0603", "Bluetooth power amplifier supply filter resistor.", [40.593, 7.686, 0.583, 0.309]),
+      pico2wComponent("SW1", "TP-1221U-K9K5325", "Tactile switch", "Hold at power-up to enter the USB bootloader.", [9.814, 12.284, 4.426, 3.431], { kind: "button", name: "BOOTSEL", control: {signal: "QSPI_SS", action: "boot"} }),
+      pico2wComponent("U1", "RP2350A0A2", "QFN-60", "Main microcontroller.", [19.525, 7, 7, 7], { kind: "ic", name: "RP2350A" }),
+      pico2wComponent("U2", "RT6154AGQW", "Package not specified in source", "3.3 V buck-boost regulator. WL_GPIO1 selects PFM or PWM mode.", [8.922, 5.902, 3.157, 4.152], { kind: "regulator", dc: {rail: "3V3", maxAmps: 0.3, source: pico2wDatasheet + "#page=9"} }),
+      pico2wComponent("U3", "W25Q32RVXHJQ", "Package not specified in source", "External 4 MiB QSPI firmware flash.", [15.201, 12.49, 2.025, 2.985], { kind: "ic" }),
+      pico2wComponent("U4", "CYW43439KUBG", "Package not specified in source", "2.4 GHz Wi-Fi 4 and Bluetooth 5.2 radio. GP23 enables it, GP24 shares data and IRQ, GP25 selects it, and GP29 shares the SPI clock with VSYS sensing.", [36.304, 8.27, 2.848, 4.873], { kind: "ic", name: "CYW43439", source: pico2wDatasheet + "#page=18" }),
+      pico2wComponent("X1", "ABM8-272-T3", "Package not specified in source", "12 MHz main clock reference.", [28.515, 13.348, 2.402, 3.191], { kind: "crystal", name: "12 MHz crystal" }),
+      pico2wComponent("X2", "37.4 MHz", "Package not specified in source", "Radio clock reference.", [36.029, 5.559, 1.304, 1.716], { kind: "crystal", name: "37.4 MHz crystal" }),
+      pico2wComponent("ANT", "2.4 GHz PCB antenna", "PCB antenna", "Abracon Niche antenna at the wireless end. The carrier-board keep-out is 14 × 9 mm.", [46.5, 10.5, 0, 0],
+        { name: "Abracon Niche antenna", layoutSource: pico2wDatasheet + "#page=12" }),
+      pico2wComponent("J0", "CON_PICO_40W", "Bare plated header pads", "Unpopulated header pads.", [1.37, 19.39, 0, 0],
+        { kind: "connector", populated: false, approx: false }),
+      pico2wComponent("J2", "NF", "Bare plated header pads", "Unpopulated SWD debug pads.", [31.2, 7.3759, 0, 0],
+        { kind: "connector", name: "SWD debug header", populated: false, layoutSource: pico2wDatasheet + "#page=10",
+          approx: false, pads: pico2wSwd.map(([x, y]) => [picoAt(x - 0.7874), picoAt(y - 0.7874), picoUnits(1.5748), picoUnits(1.5748)]) }),
+      pico2wComponent("MH1", "Mounting hole", "PCB drill", "Grounded mounting hole at the antenna end.", [49, 16.2, 0, 0],
+        { kind: "connector", populated: false, approx: false, layoutSource: pico2wDatasheet + "#page=7" }),
+      pico2wComponent("MH2", "Mounting hole", "PCB drill", "Grounded mounting hole at the antenna end.", [49, 4.8, 0, 0],
+        { kind: "connector", populated: false, approx: false, layoutSource: pico2wDatasheet + "#page=7" }),
+      pico2wComponent("SH1", "SHJJ-031306", "Shield can", "Grounded RF shield shown with its lid removed.", [37.813, 10.500, 0, 0],
+        { kind: "module", name: "RF shield", pads: [[32.598, 4.392, 10.431, 0.39], [32.598, 16.218, 10.431, 0.39], [32.598, 4.782, 0.39, 11.436], [42.639, 4.782, 0.39, 11.436]]
+          .map(([x, y, w, h]) => [picoAt(x), picoAt(y), picoUnits(w), picoUnits(h)]) }),
+      pico2wTestPad("TP1", 4.5, 10.5, "USB ground test pad."),
+      pico2wTestPad("TP2", 1.2, 11.5, "USB D- test pad."),
+      pico2wTestPad("TP3", 1.2, 9.5, "USB D+ test pad."),
+      pico2wTestPad("TP4", 9.5, 13, "WL_GPIO1 power-save test pad."),
+      pico2wTestPad("TP5", 12, 13, "WL_GPIO0 LED test pad."),
+      pico2wTestPad("TP6", 14.5, 13, "BOOTSEL test pad."),
+    ]
+  },
 };
 
 export function assemblyInfo(type: string): Record<string, ComponentInfo> {
@@ -722,9 +858,11 @@ export function fittedParts(type: string): Set<string> {
 }
 export function sourcedComponents(type: string): BoardComponent[] {
   const a = BOARD_ASSEMBLIES[type];
-  return a.parts.map(c => ({ ...c,
-    source: a.source, layoutSource: a.layout, approx: true,
-    detail: `${c.detail} position approximate; from ${a.layout} component layout` }));
+  return a.parts.map(c => {
+    const layoutSource = c.layoutSource ?? a.layout, approx = c.approx ?? true;
+    return { ...c, source: c.source ?? a.source, layoutSource, approx,
+      detail: approx ? `${c.detail} position approximate; from ${layoutSource} component layout` : c.detail };
+  });
 }
 
 /** Resolve printed GPIO names without changing any saved pin identifier. */
@@ -850,6 +988,100 @@ export const raspberryPico: PartDef & { style: BoardStyle } = {
   source: { label: "Raspberry Pi Pico datasheet", url: "https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf" },
   docs: [{ label: "Datasheet with schematic (PDF)", url: "https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf" }, { label: "Pinout (PDF)", url: "https://datasheets.raspberrypi.com/pico/Pico-R3-A4-Pinout.pdf" }, { label: "Design files (ZIP)", url: "https://datasheets.raspberrypi.com/pico/RPi-Pico-R3-PUBLIC-20200119.zip" }],
   note: "Pin numbers follow the Raspberry Pi Pico datasheet. The on-board LED is on GP25 (not on a header). Drawing positions are approximate."
+};
+
+
+const pico2wGpioFunctions: Record<number, string> = {
+  0: "SPI0 RX, UART0 TX, I2C0 SDA, PWM0 A, QMI CS1n, USB OVCUR DET",
+  1: "SPI0 CSn, UART0 RX, I2C0 SCL, PWM0 B, TRACECLK, USB VBUS DET",
+  2: "SPI0 SCK, UART0 CTS, I2C1 SDA, PWM1 A, TRACEDATA0, USB VBUS EN, UART0 TX",
+  3: "SPI0 TX, UART0 RTS, I2C1 SCL, PWM1 B, TRACEDATA1, USB OVCUR DET, UART0 RX",
+  4: "SPI0 RX, UART1 TX, I2C0 SDA, PWM2 A, TRACEDATA2, USB VBUS DET",
+  5: "SPI0 CSn, UART1 RX, I2C0 SCL, PWM2 B, TRACEDATA3, USB VBUS EN",
+  6: "SPI0 SCK, UART1 CTS, I2C1 SDA, PWM3 A, USB OVCUR DET, UART1 TX",
+  7: "SPI0 TX, UART1 RTS, I2C1 SCL, PWM3 B, USB VBUS DET, UART1 RX",
+  8: "SPI1 RX, UART1 TX, I2C0 SDA, PWM4 A, QMI CS1n, USB VBUS EN",
+  9: "SPI1 CSn, UART1 RX, I2C0 SCL, PWM4 B, USB OVCUR DET",
+  10: "SPI1 SCK, UART1 CTS, I2C1 SDA, PWM5 A, USB VBUS DET, UART1 TX",
+  11: "SPI1 TX, UART1 RTS, I2C1 SCL, PWM5 B, USB VBUS EN, UART1 RX",
+  12: "HSTX, SPI1 RX, UART0 TX, I2C0 SDA, PWM6 A, CLOCK GPIN0, USB OVCUR DET",
+  13: "HSTX, SPI1 CSn, UART0 RX, I2C0 SCL, PWM6 B, CLOCK GPOUT0, USB VBUS DET",
+  14: "HSTX, SPI1 SCK, UART0 CTS, I2C1 SDA, PWM7 A, CLOCK GPIN1, USB VBUS EN, UART0 TX",
+  15: "HSTX, SPI1 TX, UART0 RTS, I2C1 SCL, PWM7 B, CLOCK GPOUT1, USB OVCUR DET, UART0 RX",
+  16: "HSTX, SPI0 RX, UART0 TX, I2C0 SDA, PWM0 A, USB VBUS DET",
+  17: "HSTX, SPI0 CSn, UART0 RX, I2C0 SCL, PWM0 B, USB VBUS EN",
+  18: "HSTX, SPI0 SCK, UART0 CTS, I2C1 SDA, PWM1 A, USB OVCUR DET, UART0 TX",
+  19: "HSTX, SPI0 TX, UART0 RTS, I2C1 SCL, PWM1 B, QMI CS1n, USB VBUS DET, UART0 RX",
+  20: "SPI0 RX, UART1 TX, I2C0 SDA, PWM2 A, CLOCK GPIN0, USB VBUS EN",
+  21: "SPI0 CSn, UART1 RX, I2C0 SCL, PWM2 B, CLOCK GPOUT0, USB OVCUR DET",
+  22: "SPI0 SCK, UART1 CTS, I2C1 SDA, PWM3 A, CLOCK GPIN1, USB VBUS DET, UART1 TX",
+  26: "SPI1 SCK, UART1 CTS, I2C1 SDA, PWM5 A, USB VBUS EN, UART1 TX, ADC0",
+  27: "SPI1 TX, UART1 RTS, I2C1 SCL, PWM5 B, USB OVCUR DET, UART1 RX, ADC1",
+  28: "SPI1 RX, UART0 TX, I2C0 SDA, PWM6 A, USB VBUS DET, ADC2",
+};
+
+const pico2wPowerPins: Record<string, Pick<PinDef, "kind" | "detail">> = {
+  "GND": { kind: "ground", detail: "Digital ground." },
+  "AGND": { kind: "ground", detail: "Analog ground reference for the ADC." },
+  "RUN": { kind: "input", detail: "Active-low RP2350 reset with an internal pull-up of about 50 kΩ to 3.3 V." },
+  "ADC_VREF": { kind: "input", detail: "ADC supply and reference from the filtered 3.3 V rail. Supports an external reference." },
+  "3V3(OUT)": { kind: "power", detail: "Regulated 3.3 V output. Keep external load below 300 mA. Available current depends on VSYS and board load." },
+  "3V3_EN": { kind: "input", detail: "Buck-boost enable. R2 pulls it to VSYS through 100 kΩ. Pull low to disable the regulator." },
+  "VSYS": { kind: "power", detail: "Main system supply input, 1.8–5.5 V." },
+  "VBUS": { kind: "power", detail: "Micro-USB bus voltage, nominally 5 V (±10%). D1 feeds VSYS from VBUS." },
+};
+
+const pico2wPins: PinDef[] = [...PICO_A, ...PICO_B].map((label, i) => {
+  const firstRow = i < 20, number = String(i + 1);
+  const pin = { id: `P${number}`, number, label, x: picoAt(1.37) + (firstRow ? i : 39 - i), y: picoAt(firstRow ? 19.39 : 1.61) };
+  if (label.startsWith("GP")) return { ...pin, kind: "bidirectional",
+    detail: `${pico2wGpioFunctions[Number(label.slice(2))]}, SIO, PIO0, PIO1, PIO2`, source: rp2350Datasheet + "#page=18" };
+  return { ...pin, ...pico2wPowerPins[label], power: powerOf(label) === 0 ? 0 : undefined, source: pico2wDatasheet + "#page=9" };
+});
+const pico2wDebugPins: { label: string; kind: PinDef["kind"]; detail: string }[] = [
+  { label: "SWCLK", kind: "input", detail: "Serial Wire Debug clock. Internal 60 kΩ pull-up and R19 in series." },
+  { label: "GND", kind: "ground", detail: "Debug ground reference." },
+  { label: "SWDIO", kind: "bidirectional", detail: "Serial Wire Debug data. Internal 60 kΩ pull-up and R18 in series." },
+];
+pico2wPins.push(...pico2wDebugPins.map((pin, i): PinDef => {
+  const [x, y] = pico2wSwd[i], id = `J2.${i + 1}`;
+  return { ...pin, id, number: id, x: picoAt(x), y: picoAt(y), power: powerOf(pin.label), source: pico2wDatasheet + "#page=19" };
+}));
+
+const pico2wWidth = picoUnits(51), pico2wHeight = picoUnits(21);
+const pico2wCastellations = (y: number, direction: 1 | -1): [number, number][] =>
+  Array.from({ length: 20 }, (_, i) => Array.from({ length: 9 }, (_, step): [number, number] => {
+    const angle = Math.PI * step / 8;
+    return [picoAt(1.37) + (direction === 1 ? 19 - i : i) + direction * picoUnits(0.5) * Math.cos(angle),
+      y + direction * picoUnits(0.5) * Math.sin(angle)];
+  })).flat();
+
+export const raspberryPico2W: PartDef & { style: BoardStyle } = {
+  type: "raspberry-pi-pico-2-w", name: "Raspberry Pi Pico 2 W", category: "boards", role: "board",
+  w: pico2wWidth, h: pico2wHeight, pins: pico2wPins, groups: [gnds(pico2wPins)],
+  style: {
+    color: "#1f7a3e", finish: "matte",
+    outline: [[pico2wWidth - 0.5, -0.5], ...pico2wCastellations(-0.5, 1), [-0.5, -0.5],
+      [-0.5, pico2wHeight - 0.5], ...pico2wCastellations(pico2wHeight - 0.5, -1),
+      [pico2wWidth - 0.5, pico2wHeight - 0.5]],
+    holes: [2, 49].flatMap(x => [4.8, 16.2].map((y): [number, number, number] => [picoAt(x), picoAt(y), picoUnits(1.05)])),
+    headers: [],
+    components: sourcedComponents("raspberry-pi-pico-2-w"),
+  },
+  mcu: "RP2350A · Cortex-M33 / Hazard3 · 150 MHz",
+  simulation: "pinout only", run: "Pinout only. The RP2350 is not emulated.",
+  licence: "Open hardware design. The Abracon Niche antenna requires a separate licence.",
+  source: { label: "Raspberry Pi Pico 2 W datasheet", url: pico2wDatasheet },
+  docs: [
+    { label: "Board datasheet (PDF)", url: pico2wDatasheet },
+    { label: "Schematic (PDF)", url: pico2wSchematic },
+    { label: "Pinout diagram", url: "https://www.raspberrypi.com/documentation/microcontrollers/images/pico2w-pinout.svg" },
+    { label: "Documentation", url: "https://www.raspberrypi.com/documentation/microcontrollers/pico-series.html#wireless-raspberry-pi-pico-2-boards" },
+    { label: "RP2350 datasheet (PDF)", url: rp2350Datasheet },
+    { label: "RP2350 GPIO ratings (PDF)", url: rp2350Datasheet + "#page=1337" },
+    { label: "Pico SDK examples", url: "https://github.com/raspberrypi/pico-examples" },
+  ],
+  note: "Component positions and drawn sizes are approximate. GPIO logic is 3.3 V with 2, 4, 8 or 12 mA drive settings and a 100 mA combined limit in each direction. GP0–GP22 tolerate up to 5.5 V when powered at 3.3 V. GP26–GP28 inputs are limited to IOVDD + 0.3 V, with an ADC range from ground to ADC_VREF.",
 };
 
 // STM32F103C8T6 "Blue Pill": two 20-pin headers numbered from the same end (stm32-base.org).
@@ -1003,5 +1235,5 @@ export const esp32S2Saola1: PartDef & { style: BoardStyle } = {
 
 for (const def of [raspberryPico, bluePill, esp32S3DevKitC1, esp32C3DevKitM1, esp32C6DevKitC1, esp32DevKitM1, esp32S2Saola1]) addBoardPinDetails(def);
 
-export const EXTRA_BOARDS = [arduinoNano, arduinoMega, raspberryPico, bluePill, iceBreaker,
+export const EXTRA_BOARDS = [arduinoNano, arduinoMega, raspberryPico, raspberryPico2W, bluePill, iceBreaker,
   esp32S3DevKitC1, esp32C3DevKitM1, esp32C6DevKitC1, esp32DevKitM1, esp32S2Saola1];

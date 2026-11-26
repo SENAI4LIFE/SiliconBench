@@ -94,7 +94,7 @@ test("analyser controller, keyboard, touch and import lifecycle", async (context
       analyser.apply(frame(13)); analyser.draw(true);
       assert.equal(field("table").children[0].querySelector("[data-map]"), mapping, "live redraw keeps focused selects mounted");
     });
-    await context.test("trigger freezes displayed values, preserves capture across hidden panes and resumes fresh", () => {
+    await context.test("trigger freezes displayed values, preserves capture across hidden panes and resumes with a sampling gap", () => {
       const { analyser, field, abort } = fixture(); field("arm").click();
       analyser.apply(frame(10, "0", "7", { flag: [[4, "1"], [5, "0"]], data: [[3, "5"], [7, "7"]] }));
       assert.equal(analyser.capture.frozen, false); assert.equal(analyser.capture.fired, 4);
@@ -103,8 +103,27 @@ test("analyser controller, keyboard, touch and import lifecycle", async (context
       assert.equal(field("freeze").attributes.get("aria-pressed"), "true");
       assert.equal(field("table").children[1].querySelector("[data-value]").textContent, "1000");
       analyser.setActive(false); analyser.apply(frame(40)); analyser.setActive(true); assert.equal(analyser.capture.end, 29);
-      field("freeze").click(); assert.equal(analyser.capture.frozen, false); assert.equal(analyser.capture.start, 40); assert.equal(analyser.capture.trigger, null);
+      field("freeze").click(); assert.equal(analyser.capture.frozen, false); assert.equal(analyser.capture.start, 0); assert.equal(analyser.capture.end, 40); assert.equal(analyser.capture.trigger, null);
+      assert.deepEqual(analyser.capture.history.data.slice(-2), [[30, "xxxx"], [40, "0011"]]);
       abort.abort(); assert.ok(disconnected > 0);
+    });
+    await context.test("18 retains an unfrozen buffer, cursor and zoom across views and clears explicitly", () => {
+      const { analyser, field } = fixture();
+      analyser.apply(frame(10, "1", "5", { flag: [[5, "1"]] }));
+      field("a").value = "0.5"; field("a").onchange!();
+      field("in").click();
+      const range = Reflect.get(analyser, "range");
+      analyser.setActive(false);
+      analyser.apply(frame(20));
+      analyser.setActive(true);
+      assert.equal(Reflect.get(analyser, "range"), range);
+      assert.equal(field("a").value, "0.5");
+      assert.deepEqual(analyser.capture.history.flag, [[0, "0"], [5, "1"]]);
+      analyser.apply(frame(21));
+      assert.deepEqual(analyser.capture.history.flag, [[0, "0"], [5, "1"], [11, "x"], [21, "0"]]);
+      assert.match(field("status").textContent, /Sampling gap/);
+      field("clear").click();
+      assert.deepEqual(analyser.capture.history.flag, [[21, "0"]]);
     });
     await context.test("validates bus equals values before replacing an existing capture", () => {
       const { analyser, field } = fixture();

@@ -396,7 +396,7 @@ test("P2/P3: keyboard resize values, canvas textual equivalents and dialog focus
   for (const attr of ["aria-valuemin", "aria-valuemax", "aria-valuenow", "tabindex"]) assert.ok(workbench.includes(attr));
   assert.equal((circuit.match(/data-circuit-text><\/div>/g) ?? []).length, 2);
   assert.match(circuit, /data-text-part/); assert.match(circuit, /data-text-pin/); assert.match(circuit, /data-text-state/);
-  assert.match(pcb, /e.key==="Enter"\)this.select\(\[this.cx,this.cy\]\)/); assert.match(pcb, /this.selectCopper\(primitive\)/);
+  assert.match(pcb, /key==="Enter"\)this.select\(\[this.cx,this.cy\]\)/); assert.match(pcb, /this.selectCopper\(primitive\)/);
   assert.match(source("src/ui/designer/dialog.ts"), /aria-labelledby", "cv-design-title/);
   assert.match(workbench, /inspectorReturn\?\.focus\(\)/); assert.match(workbench, /\$\(card, "\[data-close\]"\).focus\(\)/);
   const language = getLang(); try { setLang("pt"); for (const text of ["Resize panes", "Recording limit reached", "Circuit canvas", "Parts, pins and connections", "Select part", "Keyboard cursor", "Input exceeds the collection limit", "Documentation exceeds the text limit", "Board artwork exceeds the depth limit", "Invalid lead span"]) assert.notEqual(t(text), text); assert.equal(t("Resize panes"), "Redimensionar painéis"); } finally { setLang(language); }

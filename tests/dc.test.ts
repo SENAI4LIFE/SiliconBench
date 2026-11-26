@@ -208,8 +208,8 @@ test("an unsolved prospective load prevents polyfuse reset", () => {
 
 test("Replace UI invokes replacement and damage survives undoing older wiring", () => {
   const doc = ledCircuit(); doc.damage = { d: ledDamage };
-  const nodes = new Map<string, { innerHTML: string; onclick?: () => void; querySelector: (s: string) => unknown; querySelectorAll: () => unknown[]; addEventListener: () => void }>();
-  const node = (s: string): any => { if (!nodes.has(s)) nodes.set(s, { innerHTML: "", querySelector: node, querySelectorAll: () => [], addEventListener() {} }); return nodes.get(s); };
+  const nodes = new Map<string, { innerHTML: string; dataset: Record<string, string>; onclick?: () => void; querySelector: (s: string) => unknown; querySelectorAll: () => unknown[]; addEventListener: () => void }>();
+  const node = (s: string): any => { if (!nodes.has(s)) nodes.set(s, { innerHTML: "", dataset: {}, querySelector: node, querySelectorAll: () => [], addEventListener() {} }); return nodes.get(s); };
   const view: any = Object.assign(Object.create(CircuitView.prototype), { root: { querySelector: node }, doc, selected: "d", extra: [], failures: new FailureTracker(), animatedFailures: new Set(["d"]), mcus: new Map(), snapshot() {}, changed() {} });
   view.renderProps(); assert.match(node("[data-props]").innerHTML, /data-replace/); assert.match(node("[data-props]").innerHTML, /48/);
   node("[data-replace]").onclick(); assert.equal(doc.damage, undefined);

@@ -84,7 +84,7 @@ const c5g = JSON.parse(readFileSync(new URL("../public/boards/c5g/board.json",im
 const table = c5g.wiring.tables["GPIO 2x20"] as string[][];
 const fpga = fpgaTemplate(c5g.name,Object.fromEntries(table.map(r=>[r[0],r[1]])),"JP9");
 const boards = [...CATALOG.filter(d=>d.category === "boards"),fpga];
-assert.equal(boards.length,13);
+assert.equal(boards.length,14);
 
 for (const phase of ["metadata", "loaded PCB"]) {
   if (phase === "loaded PCB") await Promise.all(boards.map(d=>loadBoardGeometry(d.type)));
@@ -130,6 +130,9 @@ for (const phase of ["metadata", "loaded PCB"]) {
         return result;
       };
       const cornersInside=(b:Box)=>[[b[0],b[1]],[b[0]+b[2],b[1]],[b[0],b[1]+b[3]],[b[0]+b[2],b[1]+b[3]]].every(([x,y])=>inOutline(x,y));
+      if (d.type === "raspberry-pi-pico-2-w") {
+        for (const p of d.pins) assert.ok(inOutline(p.x, p.y), `outside pin ${p.id}`);
+      }
       const distance=(x:number,y:number,b:Box)=>Math.hypot(Math.max(b[0]-x,0,x-b[0]-b[2]),Math.max(b[1]-y,0,y-b[1]-b[3]));
       for (const l of labels) {
         const pin=d.pins.find(p=>p.id===l.id), component=d.style?.components?.find(c=>l.id===`ref-${c.ref}` || l.id===`name-${c.ref}`);
@@ -177,7 +180,7 @@ for (const phase of ["metadata", "loaded PCB"]) {
 
 test("Library previews contain complete board artwork and its outside bounds",()=>{
   for (const d of boards) assert.equal(drawThumbnail(d),drawBoard(d));
-  const root={innerHTML:"",querySelector:()=>null,querySelectorAll:()=>[]};
+  const root={innerHTML:"",querySelector:(s: string)=>s === ".lib-detail" ? { querySelector: () => ({}) } : null,querySelectorAll:()=>[]};
   buildLibrary(root as unknown as HTMLElement,"");
   for (const d of CATALOG.filter(d=>d.category==="boards")) {
     const match=root.innerHTML.match(new RegExp(`<svg data-board-preview="${d.type}" viewBox="([^"]+)"[^>]*>([\\s\\S]*?)</svg>`));
@@ -185,6 +188,25 @@ test("Library previews contain complete board artwork and its outside bounds",()
     assert.equal(match[1],boardViewBox(d));
     assert.equal(match[2],drawBoard(d));
   }
+});
+
+
+test("Library includes the Pico 2 W reference card and pin details", () => {
+  const more = { innerHTML: "" };
+  let open = false;
+  const panel = { querySelector: (s: string) => s === "[data-pinout-detail]" ? more : {}, style: { setProperty() {} }, showModal() { open = true; } };
+  const control = { dataset: { pinout: "raspberry-pi-pico-2-w" },
+    setAttribute: () => {}, querySelector: () => ({ textContent: "" }), onclick: () => {} };
+  const root = { innerHTML: "", querySelector: (s: string) => s === ".lib-detail" ? panel : null, querySelectorAll: (s: string) => s === "[data-pinout]" ? [control] : [] };
+  buildLibrary(root as unknown as HTMLElement, "");
+  const markup = root.innerHTML.match(/<article class="lib-card">\s*<div class="lib-thumb"><svg data-board-preview="raspberry-pi-pico-2-w"[\s\S]*?<\/article>/)?.[0];
+  assert.ok(markup?.includes("<h3>Raspberry Pi Pico 2 W</h3>"));
+  for (const doc of boards.find(d => d.type === control.dataset.pinout)!.docs!) assert.ok(markup!.includes(doc.url));
+  control.onclick();
+  assert.equal(open, true);
+  assert.match(more.innerHTML, /J2\.1.*SWCLK.*J2\.2.*GND.*J2\.3.*SWDIO/);
+  assert.match(more.innerHTML, /WL_GPIO0/);
+  assert.match(more.innerHTML, /lib-power[^>]*>[^<]*<br><small>Main system supply input/);
 });
 
 test("exported HTML round trip keeps every board and FPGA connection on the shared renderer",async()=>{
@@ -204,7 +226,7 @@ test("exported HTML round trip keeps every board and FPGA connection on the shar
   assert.throws(() => restoreBoardFills({ "arduino-nano": { top: [[0, 'M1 1" aria-hidden="true']], bottom: [] } }), /Invalid embedded PCB fills/);
   restoreBoardFills(data.pcbFills);
   const restored=readCircuit(data.project.circuit,[fpga]);
-  assert.equal(restored.parts.length,13);
+  assert.equal(restored.parts.length,boards.length);
   assert.deepEqual(restored.parts,circuit.parts);
   const loadedFpga=fpgaTemplate(data.board.def.name,Object.fromEntries(data.board.def.wiring.tables["GPIO 2x20"].map((r:string[])=>[r[0],r[1]])),"JP9");
   assert.equal(drawBoard(loadedFpga),drawBoard(fpga));

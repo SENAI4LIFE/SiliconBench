@@ -23,7 +23,7 @@ export function viewerBoard(board: BoardPackage): BoardPackage {
     if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).filter(([key]) => !["sources", "recentProjects", "localPath", "filePath"].includes(key)).map(([key, value]) => [key, clean(value)]));
     return value;
   };
-  const def = board.def && pick(board.def, ["format", "formatVersion", "id", "version", "name", "vendor", "device", "units", "pcb", "art", "clock", "inputs", "outputs", "categories", "components", "componentsBack", "docs", "model3d", "wiring", "pads", "licence"]);
+  const def = board.def && pick(board.def, ["format", "formatVersion", "id", "version", "name", "vendor", "device", "units", "pcb", "substrate", "art", "clock", "inputs", "outputs", "categories", "components", "componentsBack", "docs", "model3d", "wiring", "pads", "licence"]);
   const art = (svg: string) => svg?.replace(/<!--[\s\S]*?-->|<metadata\b[^>]*>[\s\S]*?<\/metadata\s*>/gi, "")
     .replace(/\s[\w:.-]+\s*=\s*("[^"]*"|'[^']*')/g, (attribute, quoted: string) => localPath.test(quoted.slice(1, -1)) ? "" : attribute);
   return { def: clean(def) as BoardPackage["def"], front: art(board.front), ...(board.back ? { back: art(board.back) } : {}), ...(board.pcbDocument ? { pcbDocument: clean(board.pcbDocument) as BoardPackage["pcbDocument"] } : {}) };

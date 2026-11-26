@@ -217,7 +217,7 @@ export class Notebook {
         break;
       }
       case "signals": {
-        el.innerHTML = `${b.title ? `<h4>${esc(b.title)}</h4>` : ""}<div class="sb-nb-sigs">${b.items.map((it, i) => `<div class="sb-nb-signal"><span>${esc(it.label)}</span><code data-sig="${i}">—</code></div>`).join("")}</div>`;
+        el.innerHTML = `${b.title ? `<h4>${esc(b.title)}</h4>` : ""}<div class="sb-nb-sigs">${b.items.map((it, i) => `<div class="sb-nb-signal"><span>${esc(it.label)}</span><code class="sb-bus-value" tabindex="0" aria-label="${esc(it.label)}" data-sig="${i}">—</code></div>`).join("")}</div>`;
         const cells = [...el.querySelectorAll<HTMLElement>("[data-sig]")];
         const update = () => b.items.forEach((it, i) => {
           const v = this.value(it), port = this.bench()?.info?.ports.find((p) => p.name === it.port);

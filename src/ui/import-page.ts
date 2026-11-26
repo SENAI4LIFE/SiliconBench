@@ -1,3 +1,4 @@
+import { orbitFitDistance } from "./camera.ts";
 import { PcbView } from "./pcb-view/view.ts";
 import { importedPcbPackages, pcbToBoard, saveImportedPcb } from "./pcb-view/packages.ts";
 import { PCB_SCOPE } from "./pcb-view/translations.ts";
@@ -12,7 +13,7 @@ import { icon } from "./icons.ts";
 import { loadThree } from "./view3d.ts";
 export function buildImport(el: HTMLElement, addBoard: (b: BoardPackage) => void) {
   el.innerHTML = `<div class="sb-doc"><h2>${t("Import")}</h2>
-    <label class="sb-drop" tabindex="0">${icon("import")}<b>${t("Choose a file to import")}</b><span>${importers.filter((i) => i.status === "ready").flatMap((i) => i.extensions).join(" · ")}</span><input type="file" multiple class="sb-visually-hidden" data-import-file></label>
+    <label class="sb-drop">${icon("import")}<b>${t("Choose a file to import")}</b><span>${[...new Set(importers.filter(i => i.status === "ready").flatMap(i => i.extensions))].join(" · ")}</span><input type="file" multiple class="sb-visually-hidden" data-import-file></label>
     <p class="sb-note">${t("Select PCB layers and drills together, or a fabrication ZIP.")} ${t(PCB_SCOPE)}</p><p class="sb-note">${t("PCB input limits")}: ${t("32 MiB per file, 64 MiB total, 128 files, 250,000 primitives, 2,000,000 points.")}</p>
     <div data-import-result></div>
     <h3>${t("Importers")}</h3><table class="sb-table sb-importers"><thead><tr><th>${t("Format")}</th><th>${t("Type")}</th><th>${t("Status")}</th></tr></thead><tbody>${importers.map((i) => `<tr><td>${esc(t(i.label))}<br><span class="sb-note">${esc(t(i.notes ?? ""))}</span></td><td><code>${esc(i.extensions.join(" "))}</code></td><td><span class="sb-tag${i.status === "ready" ? " sb-used" : ""}">${t(i.status)}</span></td></tr>`).join("")}</tbody></table></div>`;
@@ -53,13 +54,14 @@ export function buildImport(el: HTMLElement, addBoard: (b: BoardPackage) => void
         if (!validateBoard(b.def).filter((x) => x !== "clock.pin is not set").length && b.def.components.length) addBoard(b);
       } else if (r.kind === "model3d") {
         const m = r.model, size = m.bbox ? m.bbox.max.map((v, i) => (v - m.bbox!.min[i]).toFixed(2)).join(" × ") : "—";
-        out.innerHTML = `<div class="sb-panel"><h3>${icon("cube")}${t("Model loaded")} · ${esc(f.name)}</h3><p>${Number(m.meshes) || 0} ${t("meshes")} · ${Number(m.nodes) || 0} ${t("nodes")} · ${t("size")} ${esc(size)}</p><div class="sb-mini3d" style="height:320px"></div></div>`;
+        out.innerHTML = `<div class="sb-panel"><h3>${icon("cube")}${t("Model loaded")} · ${esc(f.name)}</h3><p>${Number(m.meshes) || 0} ${t("meshes")} · ${Number(m.nodes) || 0} ${t("nodes")} · ${t("size")} ${esc(size)}</p><div class="sb-links"><button class="sb-btn" data-model-pause aria-pressed="false">${t("Pause rotation")}</button><button class="sb-btn" data-model-fit>${t("Fit to view")}</button></div><div class="sb-mini3d sb-import-model"></div></div>`;
         validateGltfAllocations(m.data);
         const box = $(out, ".sb-mini3d");
         const [THREE, { GLTFLoader }] = await Promise.all([loadThree(), import("three/examples/jsm/loaders/GLTFLoader.js")]);
         const manager = new THREE.LoadingManager();
         manager.setURLModifier((url) => (/^(data|blob):/.test(url) ? url : "data:,"));
         new GLTFLoader(manager).parse(m.data, "", (gltf) => {
+          if (!box.isConnected) return;
           const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
           renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1));
           renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -71,9 +73,37 @@ export function buildImport(el: HTMLElement, addBoard: (b: BoardPackage) => void
           gltf.scene.position.sub(c);
           scene.add(gltf.scene);
           const cam = new THREE.PerspectiveCamera(35, 1.6, s / 100, s * 20);
-          let a = 0.6, width = 0, height = 0;
+          let a = 0.6, width = 0, height = 0, distance = 0, paused = false;
           const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-          const draw = () => { if (!box.isConnected) { renderer.dispose(); return; } const w = box.clientWidth, hh = box.clientHeight; if (document.hidden || !w || !hh || !box.closest(".sb-visible")) { requestAnimationFrame(draw); return; } if (w !== width || hh !== height) { width = w; height = hh; renderer.setSize(w, hh, false); cam.aspect = w / hh; cam.updateProjectionMatrix(); } if (!reduced.matches) a += 0.006; cam.position.set(Math.sin(a) * s * 1.4, s * 0.7, Math.cos(a) * s * 1.4); cam.lookAt(0, 0, 0); renderer.render(scene, cam); requestAnimationFrame(draw); };
+          const fit = () => {
+            distance = orbitFitDistance(s / 2, cam.fov, cam.aspect);
+            cam.far = distance + s * 2;
+            cam.updateProjectionMatrix();
+          };
+          const pause = $(out, "[data-model-pause]");
+          pause.onclick = () => {
+            paused = !paused;
+            pause.setAttribute("aria-pressed", String(paused));
+            pause.textContent = t(paused ? "Resume rotation" : "Pause rotation");
+          };
+          $(out, "[data-model-fit]").onclick = () => { a = .6; fit(); };
+          const draw = () => {
+            if (!box.isConnected) { renderer.dispose(); return; }
+            const w = box.clientWidth, hh = box.clientHeight;
+            if (document.hidden || !w || !hh || !box.closest(".sb-visible")) { requestAnimationFrame(draw); return; }
+            if (w !== width || hh !== height) {
+              width = w; height = hh;
+              renderer.setSize(w, hh, false);
+              cam.aspect = w / hh;
+              fit();
+            }
+            if (!paused && !reduced.matches) a += .006;
+            const elevation = .43;
+            cam.position.set(Math.sin(a) * Math.cos(elevation) * distance, Math.sin(elevation) * distance, Math.cos(a) * Math.cos(elevation) * distance);
+            cam.lookAt(0, 0, 0);
+            renderer.render(scene, cam);
+            requestAnimationFrame(draw);
+          };
           draw();
         }, (err) => { out.innerHTML += `<div class="sb-error">${esc(String(err))}</div>`; });
       } else if (r.kind === "netlist") {

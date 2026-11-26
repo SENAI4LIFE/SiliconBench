@@ -121,7 +121,7 @@ export function renderMarkdown(md: string): string {
       i += 2;
       const rows: string[] = [];
       while (i < lines.length && /^\|.*\|\s*$/.test(lines[i])) rows.push(`<tr>${cells(lines[i++]).map((c) => `<td>${c}</td>`).join("")}</tr>`);
-      out.push(`<table class="sb-table"><thead><tr>${head.map((c) => `<th>${c}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>`);
+      out.push(`<div class="sb-markdown-table" tabindex="0"><table class="sb-table"><thead><tr>${head.map((c) => `<th>${c}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`);
       continue;
     }
     if (!line.trim()) { i++; continue; }

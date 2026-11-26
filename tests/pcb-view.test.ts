@@ -70,7 +70,7 @@ class Element {
   }
   fire(name:string,event:Record<string,unknown>={}){
     this.events.get(name)?.({
-      preventDefault(){},currentTarget:this,...event
+      preventDefault(){},stopPropagation(){},currentTarget:this,...event
     });
   }
   click(){

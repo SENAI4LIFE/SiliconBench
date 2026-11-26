@@ -14,6 +14,7 @@ import { getLang, setLang, t } from "./ui/i18n.ts";
 import { icon } from "./ui/icons.ts";
 import { installLegacyApi } from "./ui/legacy.ts";
 import { routeExternalLinks } from "./ui/external.ts";
+import { syncViewActions } from "./ui/interaction.ts";
 import type { ExportKind, Workbench } from "./ui/workbench.ts";
 
 const BOARDS = `${import.meta.env.BASE_URL}boards`;
@@ -41,7 +42,8 @@ function shell(embedded: Embedded | null, addBoard: (board: BoardPackage) => voi
         <div role="menu" hidden>
           <button role="menuitem" data-export="png">${icon("camera")}${t("PNG image of the focused view")}</button>
           <button role="menuitem" data-export="svg">${icon("front")}${t("SVG drawing of the focused view")}</button>
-          <button role="menuitem" data-export="pdf">${icon("doc")}${t("Circuit or schematic drawing (PDF)")}</button>
+          <button role="menuitem" data-export="pdf">${icon("doc")}${t("PDF drawing (fit to A4)")}</button>
+          <button role="menuitem" data-export="pdf-physical">${icon("ruler")}${t("Circuit PDF (physical scale 1:1)")}</button>
           <button role="menuitem" data-export="holes-csv">${icon("list")}${t("Holes and connections (CSV)")}</button>
           <button role="menuitem" data-export="holes-tex">${icon("list")}${t("Holes and connections (LaTeX)")}</button>
           <button role="menuitem" data-export="components">${icon("list")}${t("Component list (CSV)")}</button>
@@ -50,7 +52,7 @@ function shell(embedded: Embedded | null, addBoard: (board: BoardPackage) => voi
           <button role="menuitem" data-export="layout">${icon("layout")}${t("Workspace layout (JSON)")}</button>
         </div></div>
       <button class="sb-tool" data-top="theme" title="${t("Theme")}">${icon("contrast")}<span>${t("System")}</span></button>
-      <button class="sb-tool" data-top="capture" title="${t("Capture")}">${icon("camera")}<span>${t("Capture")}</span></button>
+      <button class="sb-tool" data-top="capture" title="${t("Capture")}" aria-label="${t("Capture")}">${icon("camera")}<span>${t("Capture")}</span></button>
     </div>
   </header>
   <main class="sb-main">
@@ -68,17 +70,37 @@ function shell(embedded: Embedded | null, addBoard: (board: BoardPackage) => voi
   const favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"][type="image/svg+xml"]')?.href ?? "";
   logo.src = favicon.startsWith("data:") ? favicon : ICON_URL;
   let libraryMounted = false, importMounted = false;
+  const tabs = [...app.querySelectorAll<HTMLButtonElement>("[data-tab]")];
+  for (const tab of tabs) {
+    const id = tab.dataset.tab!;
+    const panel = $(app, `[data-page="${id}"]`);
+    tab.id = `sb-nav-${id}`;
+    tab.tabIndex = id === "board" ? 0 : -1;
+    panel.id = `sb-page-${id}`;
+    tab.setAttribute("aria-controls", panel.id);
+    panel.setAttribute("role", "tabpanel");
+    panel.setAttribute("aria-labelledby", tab.id);
+  }
   const mountImport = () => import("./ui/import-page.ts").then(({ buildImport }) => buildImport($(app, "[data-import]"), addBoard));
   document.addEventListener("siliconbench:pcbs-changed",()=>{libraryMounted=false;});
   const show = (tab: string) => {
     if (tab === "library" && !libraryMounted) { libraryMounted = true; void import("./ui/library.ts").then(({ buildLibrary }) => buildLibrary($(app, "[data-library]"), import.meta.env.BASE_URL)); }
     if (tab === "import" && !importMounted) { importMounted = true; void mountImport(); }
-    app.querySelectorAll<HTMLElement>("[data-tab]").forEach((b) => { const on = b.dataset.tab === tab; b.setAttribute("aria-selected", String(on)); b.classList.toggle("ativo", on); });
+    tabs.forEach((b) => { const on = b.dataset.tab === tab; b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; b.classList.toggle("ativo", on); });
     app.querySelectorAll<HTMLElement>("[data-page]").forEach((p) => { const on = p.dataset.page === tab; p.classList.toggle("sb-visible", on); p.classList.toggle("visivel", on); });
     scrollTo(0, 0);
     document.dispatchEvent(new CustomEvent("siliconbench:tab", { detail: tab }));
   };
-  app.querySelectorAll<HTMLElement>("[data-tab]").forEach((b) => { b.onclick = () => show(b.dataset.tab!); });
+  tabs.forEach((b, i) => {
+    b.onclick = () => show(b.dataset.tab!);
+    b.onkeydown = event => {
+      const next = { ArrowLeft: (i + tabs.length - 1) % tabs.length, ArrowRight: (i + 1) % tabs.length, Home: 0, End: tabs.length - 1 }[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      tabs[next].click();
+      tabs[next].focus();
+    };
+  });
   document.addEventListener("siliconbench:open-pcb", () => show("import"));
   document.addEventListener("siliconbench:show-simulator", () => { if (!$(app, '[data-page="board"]').classList.contains("sb-visible")) show("board"); });
   const lang = $<HTMLSelectElement>(app, "[data-top=lang]");
@@ -86,14 +108,33 @@ function shell(embedded: Embedded | null, addBoard: (board: BoardPackage) => voi
   lang.onchange = () => { setLang(lang.value as "en" | "pt"); };
   const themes: Theme[] = ["system", "light", "dark"], names = { system: "System", light: "Light", dark: "Dark" } as const;
   const themeBtn = $(app, "[data-top=theme]");
-  const setTheme = (th: Theme) => { applyTheme(th); themeBtn.dataset.theme = th; themeBtn.innerHTML = `${icon(th === "dark" ? "moon" : th === "light" ? "sun" : "contrast")}<span>${t(names[th])}</span>`; };
+  const setTheme = (th: Theme) => {
+    applyTheme(th);
+    themeBtn.dataset.theme = th;
+    themeBtn.innerHTML = `${icon(th === "dark" ? "moon" : th === "light" ? "sun" : "contrast")}<span>${t(names[th])}</span>`;
+    themeBtn.setAttribute("aria-label", t("Theme: {theme}", { theme: t(names[th]) }));
+  };
   setTheme((themes as string[]).includes(storage.get("theme") ?? "") ? (storage.get("theme") as Theme) : "system");
   themeBtn.onclick = () => setTheme(themes[(themes.indexOf(themeBtn.dataset.theme as Theme) + 1) % themes.length]);
   const menu = $(app, ".sb-menu [role=menu]"), menuBtn = $(app, "[data-top=export]");
   const closeMenu = () => { menu.hidden = true; menuBtn.setAttribute("aria-expanded", "false"); };
-  menuBtn.onclick = (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; menuBtn.setAttribute("aria-expanded", String(!menu.hidden)); if (!menu.hidden) menu.querySelector<HTMLElement>("button")?.focus(); };
-  document.addEventListener("click", closeMenu);
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
+  menuBtn.onclick = (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; menuBtn.setAttribute("aria-expanded", String(!menu.hidden)); if (!menu.hidden) menu.querySelector<HTMLElement>("button:not([hidden]):not(:disabled)")?.focus(); };
+  const items = [...menu.querySelectorAll<HTMLButtonElement>("[role=menuitem]")];
+  menu.addEventListener("keydown", event => {
+    const visible = items.filter(item => !item.hidden && !item.disabled);
+    const i = visible.indexOf(event.target as HTMLButtonElement);
+    const next = { ArrowDown: (i + 1) % visible.length, ArrowUp: (i + visible.length - 1) % visible.length, Home: 0, End: visible.length - 1 }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    visible[next]?.focus();
+  });
+  document.addEventListener("click", () => {
+    if (!menu.hidden && menu.contains(document.activeElement)) menuBtn.focus();
+    closeMenu();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !menu.hidden) { closeMenu(); menuBtn.focus(); }
+  });
   return app;
 }
 
@@ -153,10 +194,13 @@ async function start() {
       welcome.hidden = true;
       boot.hidden = true;
       mount.hidden = false;
-      $(app, "[data-subtitle]").textContent = embedded?.options?.subtitle ?? `${project.name} · ${board?.def.name ?? t("Circuit")}`;
+      const subtitle = $(app, "[data-subtitle]");
+      subtitle.textContent = subtitle.title = embedded?.options?.subtitle ?? `${project.name} · ${board?.def.name ?? t("Circuit")}`;
       (window as unknown as { siliconbench: Workbench }).siliconbench = bench;
       if (board && embedded?.options?.legacyApi) installLegacyApi(bench, app);
-      app.querySelectorAll<HTMLButtonElement>("[data-export=components], [data-export=pins]").forEach(button => { button.hidden = !board; });
+      const actions = () => syncViewActions(app, candidate!);
+      candidateRoot.addEventListener("siliconbench:actions", actions);
+      actions();
       runExtension();
       document.dispatchEvent(new CustomEvent("siliconbench:ready", { detail: bench }));
       if (!embedded?.project) rememberProject(bench.projectFile());
@@ -183,14 +227,15 @@ async function start() {
       const root = bench.root; bench.dispose(); root.remove(); bench = null;
       delete (window as unknown as { siliconbench?: Workbench }).siliconbench;
       welcome.hidden = false; mount.hidden = true; renderRecent();
-      $(app, "[data-subtitle]").textContent = embedded?.options?.subtitle ?? t("Simulator");
+      const subtitle = $(app, "[data-subtitle]");
+      subtitle.textContent = subtitle.title = embedded?.options?.subtitle ?? t("Simulator");
     }
     opens.next();
     $<HTMLElement>(app, '[data-tab="board"]').click();
   };
   welcome.innerHTML = `<div class="sb-welcome">
     <div class="sb-hero"><h1>${t("Open a project")}</h1><p>${t("Build a breadboard circuit or simulate a synthesised FPGA design.")}</p>
-      <label class="sb-drop" data-drop tabindex="0">${icon("upload")}<b>${t("Drop a project package here")}</b><span>${t("or click to choose a .sbproj project or .json package, or a netlist (.v) with its constraints (.qsf, .xdc, .pcf)")}</span><input type="file" class="sb-visually-hidden" multiple accept=".sbproj,.json,.v,.qsf,.xdc,.pcf" data-file></label>
+      <label class="sb-drop" data-drop>${icon("upload")}<b>${t("Drop a project package here")}</b><span>${t("or click to choose a .sbproj project or .json package, or a netlist (.v) with its constraints (.qsf, .xdc, .pcf)")}</span><input type="file" class="sb-visually-hidden" multiple accept=".sbproj,.json,.v,.qsf,.xdc,.pcf" data-file></label>
       <form class="sb-form" data-new-circuit>
         <label>${t("Project name")}<input class="sb-input" name="projectName" required maxlength="80" value="${esc(t("Breadboard project"))}"></label>
         <button class="sb-btn sb-primary" type="submit">${t("Create breadboard project")}</button>
@@ -267,7 +312,7 @@ ${diagnostic(e)}`); }
     if (!box || embedded?.project) return;
     const list = recentProjects();
     box.hidden = !list.length;
-    box.querySelector("ul")!.innerHTML = list.map((r, i) => `<li><button class="sb-btn" data-recent-open="${i}">${icon("play")}<span>${esc(r.name)}</span></button><span class="sb-note">${esc(r.project.board ?? t("Circuit"))} · ${esc(new Date(r.at).toLocaleString(getLang() === "pt" ? "pt-BR" : "en"))}</span><button class="sb-tool" data-recent-remove="${i}" title="${t("Remove from the list")}" aria-label="${t("Remove from the list")}">×</button></li>`).join("");
+    box.querySelector("ul")!.innerHTML = list.map((r, i) => `<li><button class="sb-btn" data-recent-open="${i}" title="${esc(r.name)}">${icon("play")}<span title="${esc(r.name)}">${esc(r.name)}</span></button><span class="sb-recent-name" aria-hidden="true">${esc(r.name)}</span><span class="sb-note">${esc(r.project.board ?? t("Circuit"))} · ${esc(new Date(r.at).toLocaleString(getLang() === "pt" ? "pt-BR" : "en"))}</span><button class="sb-tool" data-recent-remove="${i}" title="${t("Remove from the list")}" aria-label="${t("Remove from the list")}">×</button></li>`).join("");
     box.querySelectorAll<HTMLElement>("[data-recent-open]").forEach((b) => { b.onclick = () => { const r = recentProjects()[Number(b.dataset.recentOpen)]; if (r) void open(normalizeProject(r.project)); }; });
     box.querySelectorAll<HTMLElement>("[data-recent-remove]").forEach((b) => { b.onclick = () => { forgetProject(Number(b.dataset.recentRemove)); renderRecent(); }; });
   };
@@ -275,13 +320,14 @@ ${diagnostic(e)}`); }
   const autosave = () => { if (bench && !embedded?.project) rememberProject(bench.projectFile()); };
   addEventListener("pagehide", autosave);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") autosave(); });
-  const shortcuts = h("dialog", { class: "sb-dialog sb-shortcuts" }) as HTMLDialogElement;
-  shortcuts.innerHTML = `<h3>${t("Keyboard shortcuts")}</h3><table class="sb-table"><tbody>
+  const shortcuts = h("dialog", { class: "sb-dialog sb-shortcuts", "aria-labelledby": "sb-shortcuts-title" }) as HTMLDialogElement;
+  shortcuts.innerHTML = `<h3 id="sb-shortcuts-title">${t("Keyboard shortcuts")}</h3><table class="sb-table"><tbody>
     <tr><td><kbd>Space</kbd></td><td>${t("Run or pause")}</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>${t("Save project")}</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>${t("Undo the last circuit edit")}</td></tr>
     <tr><td><kbd>R</kbd></td><td>${t("Rotate the selected circuit part")}</td></tr>
     <tr><td><kbd>Delete</kbd></td><td>${t("Remove the selected circuit part or wire")}</td></tr>
+    <tr><td><kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></td><td>${t("With a Top, Bottom, 3D, PCB, Circuit or Schematic canvas focused, use plus and minus to zoom and zero to fit.")}</td></tr>
     <tr><td><kbd>Esc</kbd></td><td>${t("Close menus, dialogs and capture")}</td></tr>
     <tr><td><kbd>?</kbd></td><td>${t("Show this list")}</td></tr>
     <tr><td>${t("Board keys")}</td><td>${t("Switches and buttons use the keys shown on each board control")}</td></tr>
@@ -303,6 +349,11 @@ ${diagnostic(e)}`); }
 
 function buildHelp(el: HTMLElement) {
   el.innerHTML = `<div class="sb-doc"><h2>${t("How it works")}</h2>
+    <h3>${t("Circuit and schematic")}</h3>
+    <p>${t("Use More for jumper options and breadboard assembly. Open Properties and connections to inspect the selected part or trace a net. Wheel or pinch to zoom, and use Fit to frame the drawing.")}</p>
+    <p>${t("With a Top, Bottom, 3D, PCB, Circuit or Schematic canvas focused, use plus and minus to zoom and zero to fit.")}</p>
+    <p>${t("Physical-scale PDF preserves Circuit pitch. Print at Actual size (100%). Fit to A4 scales the drawing to the page.")}</p>
+    <h3>${t("FPGA simulation")}</h3>
     <p>${t("SiliconBench compiles the structural Verilog netlist of a synthesised design into JavaScript and runs it cycle by cycle in a Web Worker. Pins come from the constraints file (.qsf, .xdc or .pcf): each top-level port is tied to a switch, button, LED or display of the board by its pin name.")}</p>
     <h3>${t("1. Package a project")}</h3><pre class="sb-cmd">python tools/package_project.py path/to/project.qsf -g CLK_HZ=1000 --clock-hz 1000</pre>
     <p>${t("The tool reads the VHDL files, language version and top entity from the .qsf, synthesises with GHDL and writes a project package. With <code>--html</code> it also writes a single page that opens with the project loaded.")}</p>

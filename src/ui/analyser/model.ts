@@ -114,6 +114,19 @@ export class Capture implements Waveform {
     for (const p of this.signals) this.history[p.name] = [[cycle, BigInt(values[p.name] ?? "0").toString(2).padStart(p.width, "0")]];
   }
 
+  resumeAfterGap(cycle: number, values: Record<string, string>) {
+    if (!this.signals.every(port => this.history[port.name]?.length)) { this.reset(cycle, values); return; }
+    if (cycle <= this.end) return;
+    for (const port of this.signals) {
+      appendTrace(this.history[port.name], [
+        ...(cycle > this.end + 1 ? [[this.end + 1, "x".repeat(port.width)] as Sample] : []),
+        [cycle, BigInt(values[port.name] ?? "0").toString(2).padStart(port.width, "0")]
+      ]);
+    }
+    this.end = cycle;
+    this.start = Math.max(this.start, ...this.signals.map(port => this.history[port.name][0][0]));
+  }
+
   arm(trigger: Trigger, span: number) {
     const port = this.signals.find((p) => p.name === trigger.port);
     if (!port || !["rising", "falling", "equals"].includes(trigger.condition) || !Number.isFinite(trigger.pre) || trigger.pre < 0 || trigger.pre > 1 || !(span > 0) || !Number.isFinite(span) || (trigger.condition !== "equals" && port.width !== 1)) throw new Error("Invalid trigger");

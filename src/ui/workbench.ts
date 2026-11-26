@@ -1,5 +1,6 @@
 import { CONNECTION_HEADERS, connectionRows, latexTable } from "../circuit/connections.ts";
 import { buildSchematic, schematicSvg } from "../circuit/schematic.ts";
+import { SchematicView } from "./schematic-view.ts";
 import { canvasPng, parseArtwork, rasterSvg } from "./drawing-export.ts";
 import { svgToPdf } from "./vector-pdf.ts";
 import { assertPcb } from "../core/pcb.ts";
@@ -9,7 +10,7 @@ import { csv, paneRatio, RECORDING_LIMITS } from "./lifecycle.ts";
 import { PcbView } from "./pcb-view/view.ts";
 import { VIEWER_BUILD } from "./build-mode.ts";
 import { diagnostic } from "./diagnostics.ts";
-import { assertCircuitLimits } from "../circuit/model.ts";
+import { CIRCUIT_GRID, assertCircuitLimits } from "../circuit/model.ts";
 import { pdfBlob } from "./resources.ts";
 import { analyserControls, analyserDetails, ANALYSER_HELP, LogicAnalyser } from "./analyser/view.ts";
 import { bindPaneFocus, inputAccessibility, supportsImageExport, toggleRun } from "./interaction.ts";
@@ -19,7 +20,7 @@ import { bitOffset, type Port } from "../core/netlist.ts";
 import type { ProjectPackage } from "../core/project.ts";
 import type { EngineInfo, Frame } from "../engine/engine.ts";
 import { createHost, type EngineHost } from "../engine/host.ts";
-import { BoardView, type Touch } from "./board-view.ts";
+import { BoardView, realPixels, type Touch } from "./board-view.ts";
 import { CircuitView } from "./circuit-view.ts";
 import { $, download, esc, h, storage, svg } from "./dom.ts";
 import { t } from "./i18n.ts";
@@ -35,8 +36,9 @@ const VIEWS: [ViewId, string, IconName][] = [
   ["pcb", "PCB", "layers"], ["top", "Top", "front"], ["bottom", "Bottom", "back"], ["3d", "3D", "cube"], ["wiring", "Wiring", "wiring"], ["circuit", "Circuit", "breadboard"], ["schematic", "Schematic", "wiring"],
   ["components", "Components", "list"], ["electronics", "Electronics", "chip"], ["analyser", "Logic analyser", "wave"], ["layers", "Layers", "layers"], ["tests", "Tests", "check"], ["notes", "Docs", "doc"]
 ];
-export type ExportKind = "png" | "svg" | "pdf" | "holes-csv" | "holes-tex" | "components" | "pins" | "layout" | "viewer";
+export type ExportKind = "png" | "svg" | "pdf" | "pdf-physical" | "holes-csv" | "holes-tex" | "components" | "pins" | "layout" | "viewer";
 type Tree = number | ["row" | "col", Tree, Tree];
+const RECORDING_FORMATS = ["video/webm;codecs=vp9", "video/webm", "video/mp4"];
 const LAYOUTS: Record<string, Tree> = { "1": 0, "2v": ["row", 0, 1], "2h": ["col", 0, 1], "3": ["row", 0, ["col", 1, 2]], "4": ["col", ["row", 0, 1], ["row", 2, 3]] };
 const leaves = (n: Tree): number => (typeof n === "number" ? 1 : leaves(n[1]) + leaves(n[2]));
 interface Layout { layout: string; views: ViewId[]; ratios: Record<string, number>; layers: Record<string, boolean> }
@@ -47,7 +49,7 @@ const LAYERS: [string, string, boolean][] = [
 ];
 
 /** A saved pane arrangement; exported viewers open with the author's arrangement. */
-export interface ViewerLayout { layout: string; views: ViewId[]; focus?: number; maximised?: number | null; ratios?: Record<string, number> }
+export interface ViewerLayout { layout: string; views: ViewId[]; focus?: number; maximised?: number | null; ratios?: Record<string, number>; layers?: Record<string, boolean>; cameras?: Partial<Record<ViewId, unknown>> }
 export interface WorkbenchOptions {
   viewer?: boolean;
   mainThread?: boolean; onError?: (m: string) => void; onEditHdl?: () => void;
@@ -95,6 +97,9 @@ export class Workbench {
   private readonly allowed?: ReadonlySet<ViewId>;
   private readonly onKeyUp: (e: KeyboardEvent) => void;
 
+  private savedCameras?: ViewerLayout["cameras"];
+  private paneObserver?: ResizeObserver;
+  private shortWorkspace = false;
   private schematicUrl: string | null = null;
   private inspectorReturn: HTMLElement | null = null;
 
@@ -131,6 +136,7 @@ export class Workbench {
       else root.querySelector('[data-view="bottom"]')?.remove();
       const saved = this.viewer ? null : (() => { try { return JSON.parse(storage.get(this.layoutKey()) ?? "null") as Layout | null; } catch { return null; } })();
       const raw = opt.layout;
+      this.savedCameras = raw?.cameras;
       const normalize = (value: unknown): Layout => {
         const r = value && typeof value === "object" ? value as Partial<Layout> : {};
         return {
@@ -145,7 +151,7 @@ export class Workbench {
       this.layout = given ?? normalize(saved);
       if (this.allowed && !given && (board || !saved)) this.layout = { layout: "1", views: [...this.allowed], ratios: {}, layers: {} };
       this.layout.views = this.layout.views.map((v) => (this.views().includes(v) ? v : this.views()[0]));
-      if (given) { const panes = leaves(LAYOUTS[given.layout]); this.focus = index(raw!.focus, panes) ?? 0; this.maximised = index(raw!.maximised, panes); }
+      if (given) { const panes = leaves(LAYOUTS[given.layout]); this.maximised = index(raw!.maximised, panes); this.focus = this.maximised ?? index(raw!.focus, panes) ?? 0; }
       while (this.layout.views.length < 4) this.layout.views.push(this.views()[this.layout.views.length % this.views().length]);
       this.layout.layers ??= {};
       // With fewer views than panes some panes would stay empty: offer only arrangements the views can fill.
@@ -175,6 +181,11 @@ export class Workbench {
       const editHdl = root.querySelector<HTMLElement>("[data-act=edit-hdl]");
       if (editHdl) editHdl.onclick = () => opt.onEditHdl?.();
       this.wireBoards();
+      if (this.savedCameras) {
+        this.front?.restoreNav(this.savedCameras.top);
+        this.back?.restoreNav(this.savedCameras.bottom);
+        this.pcbView?.restoreNav(this.savedCameras.pcb);
+      }
       this.phone.addEventListener("change", () => { if (this.info || !this.board) this.mount(); }, { signal: this.disposer.signal });
       this.onKeyDown = (e) => this.key(e, true);
       this.onKeyUp = (e) => this.key(e, false);
@@ -200,7 +211,7 @@ export class Workbench {
     return `
     <div class="sb-toolbar" role="toolbar" aria-label="${t("Simulator")}">
       <div class="sb-group">
-        <button class="sb-btn sb-primary" data-act="run" title="${t("Run or pause")} (Space)">${icon("pause")}<span>${t("Pause")}</span></button>
+        <button class="sb-btn sb-primary" data-act="run" title="${t("Run or pause")} (Space)" aria-label="${t("Pause")}">${icon("pause")}<span>${t("Pause")}</span></button>
         ${def ? `<button class="sb-btn" data-act="reset" title="${t("Power cycle")}">${icon("restart")}<span>${t("Power cycle")}</span></button>
         <button class="sb-btn" data-act="power" aria-pressed="true" title="${t("Power")}">${icon("power")}<span>${t("Power")}</span></button>` : ""}
       </div>
@@ -213,27 +224,27 @@ export class Workbench {
       </div>
       <div class="sb-group">
         <button class="sb-btn" data-act="zoom" aria-pressed="false" title="${t("Magnifier")}">${icon("zoom")}<span>${t("Magnifier")}</span></button>
-        <button class="sb-btn" data-act="real" aria-pressed="false" title="${t("Real size")}">${icon("ruler")}<span>${t("Real size")}</span></button>
+        <button class="sb-btn" data-act="real" aria-pressed="false" title="${t("Real size")}">${icon("ruler")}<span>${t("Real size")}</span></button><button class="sb-btn sb-icon-only" data-act="calibrate" title="${t("Calibrate real size")}" aria-label="${t("Calibrate real size")}">${icon("ruler")}</button>
       </div>` : ""}
       <div class="sb-group">
         <label class="sb-field">${icon("layout")}<select class="sb-select" data-act="layout" aria-label="${t("Layout")}"><option value="1">${t("1 pane")}</option><option value="2v">${t("2 side by side")}</option><option value="2h">${t("2 stacked")}</option><option value="3">${t("3 panes")}</option><option value="4">${t("4 panes")}</option></select></label>
         ${this.viewer ? "" : `<button class="sb-btn sb-ghost sb-icon-only" data-act="default-layout" title="${t("Reset layout")}" aria-label="${t("Reset layout")}">${icon("restart")}</button>`}
       </div>
-      <div class="sb-status" aria-live="polite"><span class="sb-dot"></span><span data-field="status" data-campo="status">${t("Running")}</span>${def ? `<span>·</span><span data-field="time">0.000 s</span>` : ""}</div>
+      <div class="sb-status"><span class="sb-dot" aria-hidden="true"></span><span data-field="status" data-campo="status" role="status">${t("Running")}</span>${def ? `<span class="sb-elapsed"><span aria-hidden="true"> · </span><span data-field="time">0.000 s</span></span>` : ""}</div>
     </div>
     <nav class="sb-viewbar" aria-label="${t("Views")}">${VIEWS.filter(([id]) => !this.allowed || this.allowed.has(id)).map(([id, name, ic]) => `<button data-view="${id}" title="${t("Show")} ${t(name)} ${t("in the focused pane")}">${icon(ic)}<span>${t(name)}</span></button>`).join("")}</nav>
     <div class="sb-area"></div>
     <div class="sb-stash">
       <div class="sb-view" data-v="pcb"><div data-pcb-view></div></div>
-      <div class="sb-view" data-v="top"><div class="sb-board-frame"></div></div>
-      <div class="sb-view" data-v="bottom"><div class="sb-board-frame"></div></div>
-      <div class="sb-view" data-v="3d"><div class="sb-3d"></div></div>
+      <div class="sb-view sb-board-pane" data-v="top"><div class="sb-board-frame"></div><button class="sb-btn sb-board-fit" data-board-fit>${t("Fit to view")}</button></div>
+      <div class="sb-view sb-board-pane" data-v="bottom"><div class="sb-board-frame"></div><button class="sb-btn sb-board-fit" data-board-fit>${t("Fit to view")}</button></div>
+      <div class="sb-view sb-board-pane" data-v="3d"><div class="sb-3d"></div></div>
       <div class="sb-view sb-scroll" data-v="wiring">
         <div class="sb-list-head"><div><h2>${t("Wiring")}</h2><p>${esc(def?.wiring?.note ?? "")} ${t("Click a block to list its pins.")}</p></div>
           <div class="sb-filters"><label class="sb-btn">${icon("doc")}<span>${t("Open the official schematic (PDF)")}</span><input type="file" accept="application/pdf,.pdf" class="sb-visually-hidden" data-schematic></label>${def?.docs?.schematic ? `<a class="sb-btn sb-ghost" href="${esc(def.docs.schematic.url)}" target="_blank" rel="noopener noreferrer">${icon("external")}<span>${esc(def.docs.schematic.label)}</span></a>` : ""}</div></div>
         <p class="sb-note" data-schematic-note>${esc(def?.docs?.schematic?.note ?? t("Open your copy of the official schematic to view it here. It stays on this device."))}</p>
-        <iframe class="sb-schematic" data-schematic-frame title="${t("Official schematic")}" sandbox="" hidden></iframe>
-        <div data-field="diagram"></div><div data-field="group"></div></div>
+        <div class="sb-diagram-tools"><button class="sb-btn" data-diagram="out">${t("Zoom out")}</button><button class="sb-btn" data-diagram="in">${t("Zoom in")}</button></div>
+        <div data-field="diagram" tabindex="0" role="region" aria-label="${t("Wiring")}"></div><div data-field="group"></div></div>
       <div class="sb-view sb-scroll" data-v="components"><div data-field="library"></div></div>
       <div class="sb-view sb-scroll" data-v="electronics"><div class="sb-cards">
         <section class="sb-panel"><h3>${icon("info")}${t("Project")}</h3><dl data-field="project"></dl></section>
@@ -248,7 +259,7 @@ export class Workbench {
         </div>
       </div>
       <div class="sb-view" data-v="circuit"><div data-circuit class="cv-host"></div></div>
-      <div class="sb-view sb-scroll sb-circuit-schematic" data-v="schematic" tabindex="0" role="region" aria-label="${t("Schematic")}"></div>
+      <div class="sb-view sb-circuit-schematic" data-v="schematic"></div>
       <div class="sb-view sb-scroll" data-v="tests"><div data-tests></div></div>
       <div class="sb-view sb-scroll" data-v="notes"><div data-notes></div></div>
       <div class="sb-view sb-scroll" data-v="layers"><div class="sb-layers">
@@ -258,6 +269,8 @@ export class Workbench {
     </div>
     <div class="sb-loupe" hidden><svg class="sb-lens" viewBox="0 0 140 87"><use href="#art-front"></use></svg><div class="sb-loupe-info"></div></div>
     <div class="sb-card" hidden role="dialog" aria-modal="false"></div>
+    <dialog class="sb-dialog sb-wiring-pdf" aria-label="${t("Official schematic")}"><form method="dialog"><b>${t("Official schematic")}</b><button class="sb-btn">${t("Close")}</button></form><iframe class="sb-schematic" data-schematic-frame title="${t("Official schematic")}" sandbox=""></iframe></dialog>
+    <dialog class="sb-dialog sb-calibration"><form><h3>${t("Calibrate real size")}</h3><p>${t("Measure the reference line with a ruler and enter its length in millimetres.")}</p><div class="sb-calibration-ruler"><div></div></div><label class="sb-field">${t("Measured length (mm)")}<input class="sb-input" type="number" min="25" max="400" step="any" value="100" required></label><div class="sb-links"><button class="sb-btn sb-primary">${t("Apply")}</button><button class="sb-btn" type="button" data-calibrate-close>${t("Cancel")}</button></div></form></dialog>
     <div class="sb-tip" hidden></div>`;
   }
 
@@ -272,17 +285,24 @@ export class Workbench {
       ];
       $(this.root, "[data-field=project]").innerHTML = rows.concat(p.details ?? []).map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join("");
       if (info.warnings.length) { $(this.root, "[data-field=warnings-card]").hidden = false; $(this.root, "[data-field=warnings]").innerHTML = info.warnings.map((w) => `<li>${esc(diagnostic(w))}</li>`).join(""); }
-      $(this.root, "[data-field=ports]").innerHTML = this.ports().map((x) => `<div class="sb-port"><span class="sb-dir ${x.dir === "input" ? "in" : "out"}">${x.dir === "input" ? "IN" : "OUT"}</span><code>${esc(x.name)}${x.width > 1 ? `[${x.left}:${x.right}]` : ""}</code><code class="sb-value" data-port="${esc(x.name)}"></code></div>`).join("");
+      $(this.root, "[data-field=ports]").innerHTML = this.ports().map((x) => `<div class="sb-port"><span class="sb-dir ${x.dir === "input" ? "in" : "out"}">${x.dir === "input" ? "IN" : "OUT"}</span><code>${esc(x.name)}${x.width > 1 ? `[${x.left}:${x.right}]` : ""}</code><code class="sb-value sb-bus-value" tabindex="0" aria-label="${esc(x.name)}" data-port="${esc(x.name)}"></code></div>`).join("");
       this.analyser = new LogicAnalyser($(this.root, '[data-v="analyser"]'), this.ports(), this.project.clockHz, this.disposer.signal);
     }
     this.notebook = new Notebook($(this.root, "[data-notes]"), projectIdentity(this.project), this.project.docs, () => this, true, this.project.name);
     this.testsView = new TestsView($(this.root, "[data-tests]"), this);
     this.circuit = new CircuitView($(this.root, "[data-circuit]"), this);
+    this.circuit.restoreNav(this.savedCameras?.circuit);
     if (info && def) {
       this.buildNets();
       this.buildLibrary($(this.root, "[data-field=library]"));
     }
     this.mount();
+    const area = $(this.root, ".sb-area");
+    this.paneObserver = new ResizeObserver(() => {
+      const short = area.clientHeight > 0 && area.clientHeight < 420;
+      if (short !== this.shortWorkspace) { this.shortWorkspace = short; this.mount(); }
+    });
+    this.paneObserver.observe(area);
     for (const [c] of LAYERS) { const el = this.root.querySelector<HTMLInputElement>(`[data-layer="${c}"]`); if (!el) continue; if (c in this.layout.layers) el.checked = this.layout.layers[c]; this.setLayer(c, el.checked); }
     this.listeners.forEach((f) => f());
   }
@@ -309,7 +329,9 @@ export class Workbench {
     const tb = this.root.querySelector(".sb-toolbar")!;
     tb.classList.toggle("sb-paused", !f.running);
     tb.classList.toggle("sb-off", !f.powered);
-    $(this.root, "[data-field=status]").textContent = !f.powered ? t("Off") : f.running ? t("Running") : t("Paused");
+    const status = $(this.root, "[data-field=status]");
+    const message = !f.powered ? t("Off") : f.running ? t("Running") : t("Paused");
+    if (status.textContent !== message) status.textContent = message;
     this.paintRun(f.running);
     $(this.root, "[data-act=power]").setAttribute("aria-pressed", String(f.powered));
     const hz = this.project.clockHz;
@@ -322,7 +344,11 @@ export class Workbench {
   private paintRun(running: boolean) {
     const run = $(this.root, "[data-act=run]");
     const label = running ? t("Pause") : t("Run");
-    if (run.dataset.state !== label) { run.dataset.state = label; run.innerHTML = `${icon(running ? "pause" : "play")}<span>${label}</span>`; }
+    if (run.dataset.state !== label) {
+      run.dataset.state = label;
+      run.setAttribute("aria-label", label);
+      run.innerHTML = `${icon(running ? "pause" : "play")}<span>${label}</span>`;
+    }
   }
 
   private toggleSimulation() {
@@ -427,7 +453,29 @@ export class Workbench {
       const zoom = $(r, "[data-act=zoom]");
       zoom.onclick = () => { this.magnifier = !this.magnifier; zoom.setAttribute("aria-pressed", String(this.magnifier)); for (const v of [this.front, this.back]) v?.svg.classList.toggle("sb-zoom", this.magnifier); if (!this.magnifier) $(r, ".sb-loupe").hidden = true; };
       const real = $(r, "[data-act=real]");
-      real.onclick = () => { const on = r.classList.toggle("sb-real"); real.setAttribute("aria-pressed", String(on)); r.style.setProperty("--sb-real-width", `${(def.units.width * def.units.mmPerUnit).toFixed(1)}mm`); };
+      const dialog = $<HTMLDialogElement>(r, ".sb-calibration"), reference = $(dialog, ".sb-calibration-ruler > div");
+      const measured = $<HTMLInputElement>(dialog, "input");
+      const referenceMm = 80;
+      reference.style.width = `${realPixels(referenceMm, 1)}px`;
+      measured.value = String(referenceMm);
+      let calibration = Number(storage.get("board-scale"));
+      if (!(calibration >= .2 && calibration <= 3.2)) calibration = 1;
+      const updateReal = (on: boolean) => {
+        r.classList.toggle("sb-real", on);
+        real.setAttribute("aria-pressed", String(on));
+        for (const view of [this.front, this.back]) view?.setRealSize(on, def.units.mmPerUnit, calibration);
+      };
+      real.onclick = () => updateReal(real.getAttribute("aria-pressed") !== "true");
+      $(r, "[data-act=calibrate]").onclick = () => { measured.value = String(Number((referenceMm / calibration).toFixed(2))); dialog.showModal(); };
+      $(dialog, "[data-calibrate-close]").onclick = () => dialog.close();
+      $(dialog, "form").onsubmit = event => {
+        event.preventDefault();
+        if (!measured.reportValidity()) return;
+        calibration = referenceMm / measured.valueAsNumber;
+        storage.set("board-scale", String(calibration));
+        updateReal(true);
+        dialog.close();
+      };
     }
     $<HTMLSelectElement>(r, "[data-act=layout]").onchange = (e) => { this.layout.layout = (e.target as HTMLSelectElement).value; this.maximised = null; this.mount(); };
     if (!this.viewer) $(r, "[data-act=default-layout]").onclick = () => {
@@ -443,6 +491,7 @@ export class Workbench {
     const schematic = $<HTMLInputElement>(r, "[data-schematic]");
     schematic.onchange = async () => {
       const f = schematic.files?.[0];
+      schematic.value = "";
       if (!f) return;
       const frame = $<HTMLIFrameElement>(r, "[data-schematic-frame]");
       let pdf: Blob;
@@ -451,7 +500,7 @@ export class Workbench {
       if (this.schematicUrl) URL.revokeObjectURL(this.schematicUrl);
       this.schematicUrl = URL.createObjectURL(pdf);
       frame.src = this.schematicUrl;
-      frame.hidden = false;
+      $<HTMLDialogElement>(r, ".sb-wiring-pdf").showModal();
       $(r, "[data-schematic-note]").textContent = `${f.name} · ${t("local file, not uploaded")}`;
     };
     const card = $(r, ".sb-card");
@@ -501,7 +550,12 @@ export class Workbench {
       v.svg.addEventListener("pointerleave", () => { $(this.root, ".sb-loupe").hidden = true; });
       v.svg.addEventListener("pointerdown", (e) => { if (this.magnifier && e.pointerType !== "mouse") { const p = v.toBoard(e.clientX, e.clientY); this.showLoupe({ ...p, back: v.side === "back" }, e.clientX, e.clientY); } });
       v.svg.addEventListener("contextmenu", (e) => e.preventDefault());
-      v.enablePanZoom(() => this.magnifier);
+      const fit = () => {
+        if ($(this.root, "[data-act=real]").getAttribute("aria-pressed") === "true") $(this.root, "[data-act=real]").click();
+        v.resetZoom();
+      };
+      v.enablePanZoom(() => this.magnifier, fit);
+      $(this.root, `[data-v="${v.side === "front" ? "top" : "bottom"}"] [data-board-fit]`).onclick = fit;
       v.svg.addEventListener("click", (e) => { if (!this.magnifier) return; const p = v.toBoard(e.clientX, e.clientY); this.openCard(this.componentAt({ ...p, back: v.side === "back" })); });
     }
   }
@@ -512,7 +566,7 @@ export class Workbench {
       for (const i of this.board?.def.inputs ?? []) { const n = (i.keys ?? "").indexOf(k); const id = `${i.id}:${n}`; if (n >= 0 && i.mode === "momentary" && this.held.delete(id)) this.setInput(i.id, n, 0); }
       return;
     }
-    if (e.ctrlKey || e.altKey || e.metaKey || !this.root.offsetParent) return;
+    if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || !this.root.offsetParent) return;
     const active = document.activeElement as HTMLElement | null;
     // Hidden FPGA controls must not react to their keys in a circuit-only viewer (Space still runs or pauses).
     if (this.circuitOnly && e.key !== " ") return;
@@ -585,6 +639,8 @@ export class Workbench {
       ${diagram ? `<h4>${t("Connections to the FPGA")}${def.wiring ? ` · ${esc(def.wiring.source)}` : ""}</h4>${diagram}` : ""}${this.pinsOf(c)}${this.role(c)}
       <div class="sb-links">${doc ? `<a class="sb-btn sb-primary" href="${esc(doc)}" target="_blank" rel="noopener noreferrer">${icon("doc")}<span>${t("Datasheet")}</span></a>` : ""}${def.docs?.manual ? `<a class="sb-btn" href="${esc(def.docs.manual.url)}" target="_blank" rel="noopener noreferrer">${icon("external")}<span>${esc(def.docs.manual.label)}</span></a>` : ""}</div></div>`;
     if (card.hidden) this.inspectorReturn = document.activeElement as HTMLElement | null;
+    const pane = this.root.querySelector<HTMLElement>(`.sb-area .sb-focus .sb-board-pane`);
+    if (pane) pane.appendChild(card);
     card.setAttribute("aria-label", c.name);
     card.hidden = false;
     $(card, "[data-close]").focus();
@@ -611,18 +667,27 @@ export class Workbench {
         pick: (p) => this.openCard(this.componentAt(p)),
         press: (tch, down) => this.press(tch, down),
         toggle: (tch) => this.toggleInput(tch.id, tch.index),
-        isToggle: (tch) => this.inputDef(tch.id)?.mode === "toggle"
+        isToggle: (tch) => this.inputDef(tch.id)?.mode === "toggle",
+        coverChange: on => this.setLayer("layer-cover", on)
       });
+      this.view3d.restoreNav(this.savedCameras?.["3d"]);
       this.view3d.setBlocks(this.layout.layers["layer-main"] !== false);
       this.view3d.setCover(this.layout.layers["layer-cover"] !== false);
       this.view3d.setPowered(this.frame?.powered ?? true);
       this.view3d.show(this.mountedViews().includes("3d"));
+      this.markView();
     }).catch((e) => { box.innerHTML = `<div class="sb-loading">${e instanceof Error && e.message === "no-webgl" ? t("3D needs WebGL, which this browser has turned off. Turn on hardware acceleration and reload.") : t("The 3D view could not start.")}</div>`; this.view3d = null; this.loading3d = null; });
   }
 
   private setLayer(cls: string, on: boolean) {
     this.layout.layers[cls] = on;
-    if (cls === "layer-cover") { this.view3d?.setCover(on); return; }
+    if (cls === "layer-cover") {
+      this.view3d?.setCover(on);
+      const checkbox = this.root.querySelector<HTMLInputElement>('[data-layer="layer-cover"]');
+      if (checkbox) checkbox.checked = on;
+      this.save();
+      return;
+    }
     this.front?.setLayer(cls, on);
     this.back?.setLayer(cls, on);
     if (cls === "layer-main") this.view3d?.setBlocks(on);
@@ -634,7 +699,10 @@ export class Workbench {
 
   private save() { if (!this.viewer) storage.set(this.layoutKey(), JSON.stringify(this.layout)); }
 
-  private mountedViews(): ViewId[] { return [...this.root.querySelectorAll<HTMLElement>(".sb-area .sb-view")].map((e) => e.dataset.v as ViewId); }
+  private mountedViews(): ViewId[] {
+    return [...this.root.querySelectorAll<HTMLElement>(".sb-area .sb-view")].filter(view =>
+      !view.closest(".sb-has-max") || !!view.closest(".sb-max")).map(view => view.dataset.v as ViewId);
+  }
 
   private shown(id: ViewId, on: boolean) {
     if (id === "3d") { if (on) this.ensure3d(); else this.view3d?.show(false); }
@@ -647,14 +715,18 @@ export class Workbench {
 
   private readonly phone = matchMedia("(max-width: 760px)");
 
-  private activeLayout(): string { if (this.phone.matches) this.maximised = null; return this.phone.matches ? "1" : this.layout.layout; }
+  private singlePane(): boolean {
+    return this.phone.matches || this.shortWorkspace && ["2h", "3", "4"].includes(this.layout.layout);
+  }
 
   private mount() {
     const area = $(this.root, ".sb-area"), stash = $(this.root, ".sb-stash");
     const before = this.mountedViews();
     area.querySelectorAll(".sb-view").forEach((e) => stash.appendChild(e));
     area.innerHTML = "";
-    const total = leaves(LAYOUTS[this.activeLayout()]);
+    const layout = this.layout.layout, total = leaves(LAYOUTS[layout]);
+    if (this.focus >= total) this.focus = 0;
+    const maximised = this.singlePane() ? this.focus : this.maximised;
     const seen = new Set<ViewId>();
     for (let k = 0; k < total; k++) {
       if (seen.has(this.layout.views[k])) { const free = this.views().find((v) => !seen.has(v) && !this.layout.views.slice(0, total).includes(v)); if (free) this.layout.views[k] = free; }
@@ -663,7 +735,7 @@ export class Workbench {
     let leaf = 0;
     const pane = (): HTMLElement => {
       const k = leaf++;
-      const el = h("section", { class: `sb-pane${k === this.focus ? " sb-focus" : ""}${this.maximised === k ? " sb-max" : ""}`, "data-k": k });
+      const el = h("section", { class: `sb-pane${k === this.focus ? " sb-focus" : ""}${maximised === k ? " sb-max" : ""}`, "data-k": k });
       const view = VIEWS.find((x) => x[0] === this.layout.views[k])!;
       el.innerHTML = `<header><span class="sb-pane-title">${icon(view[2])}${t(view[1])}</span><button class="sb-btn sb-ghost sb-icon-only" data-max title="${this.maximised === k ? t("Restore") : t("Maximise")}">${icon(this.maximised === k ? "restore" : "maximize")}</button></header><div class="sb-pane-body"></div>`;
       $(el, "[data-max]").onclick = () => { this.maximised = this.maximised === k ? null : k; this.mount(); };
@@ -696,10 +768,14 @@ export class Workbench {
       el.append(ea, div, eb);
       return el;
     };
-    area.appendChild(branch(LAYOUTS[this.activeLayout()], ""));
-    area.classList.toggle("sb-has-max", this.maximised !== null);
-    area.dataset.layout = this.maximised !== null ? "1" : this.activeLayout();
+    area.appendChild(branch(LAYOUTS[layout], ""));
+    area.classList.toggle("sb-has-max", maximised !== null);
+    area.classList.toggle("sb-single-pane", this.singlePane());
+    area.dataset.layout = maximised !== null ? "1" : layout;
     const now = this.mountedViews();
+    const card = $(this.root, ".sb-card");
+    const cardView = card.closest<HTMLElement>("[data-v]")?.dataset.v as ViewId | undefined;
+    if (cardView && !now.includes(cardView)) { card.hidden = true; this.root.appendChild(card); this.mini?.close(); }
     before.filter((v) => !now.includes(v)).forEach((v) => this.shown(v, false));
     now.filter((v) => !before.includes(v)).forEach((v) => this.shown(v, true));
     if (now.includes("3d")) this.view3d?.show(true);
@@ -709,11 +785,19 @@ export class Workbench {
     this.save();
   }
 
-  private markView() { this.root.querySelectorAll<HTMLElement>("[data-view]").forEach((b) => b.setAttribute("aria-current", String(b.dataset.view === this.layout.views[this.focus]))); }
+  private markView() {
+    this.root.querySelectorAll<HTMLElement>("[data-view]").forEach(b => b.setAttribute("aria-current", String(b.dataset.view === this.focusedView())));
+    this.root.dispatchEvent(new Event("siliconbench:actions"));
+    if (this.captureBar?.isConnected && !this.canExport("png") && !this.canRecord()) void this.capture(false);
+    if (this.captureBar?.isConnected) {
+      $<HTMLButtonElement>(this.captureBar, '[data-c="png"]').hidden = !this.canExport("png");
+      $<HTMLButtonElement>(this.captureBar, '[data-c="rec"]').hidden = !this.canRecord();
+    }
+  }
 
   private choose(k: number, id: ViewId) {
     if (!this.views().includes(id)) return;
-    const total = leaves(LAYOUTS[this.activeLayout()]), other = this.layout.views.slice(0, total).indexOf(id);
+    const total = leaves(LAYOUTS[this.layout.layout]), other = this.layout.views.slice(0, total).indexOf(id);
     if (other >= 0 && other !== k) this.layout.views[other] = this.layout.views[k];
     this.layout.views[k] = id;
     this.focus = k;
@@ -722,8 +806,12 @@ export class Workbench {
 
   showView(id: ViewId) {
     if (!this.views().includes(id)) return;
-    const total = leaves(LAYOUTS[this.activeLayout()]), k = this.layout.views.slice(0, total).indexOf(id);
-    if (k >= 0) { this.focus = k; this.markView(); } else this.choose(this.focus, id);
+    const total = leaves(LAYOUTS[this.layout.layout]), k = this.layout.views.slice(0, total).indexOf(id);
+    if (k < 0) { this.choose(this.focus, id); return; }
+    if (k === this.focus && this.mountedViews().includes(id)) return;
+    this.focus = k;
+    if (this.maximised !== null && !this.singlePane()) this.maximised = k;
+    this.mount();
   }
 
   focusedView(): ViewId { return this.layout.views[this.focus]; }
@@ -734,7 +822,17 @@ export class Workbench {
     const box = $(this.root, '[data-v="wiring"]');
     if (box.dataset.ready || !this.info) return;
     box.dataset.ready = "1";
-    $(box, "[data-field=diagram]").innerHTML = boardDiagram(this.board!.def, this.info.pins);
+    const stage = $(box, "[data-field=diagram]");
+    stage.innerHTML = boardDiagram(this.board!.def, this.info.pins);
+    let width = 1080;
+    const zoom = (factor: number) => {
+      const center = (stage.scrollLeft + stage.clientWidth / 2) / stage.scrollWidth;
+      width = Math.max(980, Math.min(3200, width * factor));
+      stage.style.setProperty("--sb-wiring-width", `${width}px`);
+      stage.scrollLeft = center * stage.scrollWidth - stage.clientWidth / 2;
+    };
+    $(box, "[data-diagram=in]").onclick = () => zoom(1.25);
+    $(box, "[data-diagram=out]").onclick = () => zoom(.8);
     box.querySelectorAll<SVGGElement>(".d-block").forEach((b) => {
       const open = () => { box.querySelectorAll(".d-block").forEach((o) => o.classList.toggle("active", o === b)); $(box, "[data-field=group]").innerHTML = `<h4>${esc(b.dataset.group)}</h4>` + groupTable(this.board!.def, b.dataset.group!, this.info!.pins); };
       b.addEventListener("click", open);
@@ -772,8 +870,10 @@ export class Workbench {
       const { c, back } = items[Number(tr.dataset.k)];
       document.dispatchEvent(new CustomEvent("siliconbench:show-simulator"));
       this.showView(back ? "bottom" : "top");
-      (back ? this.back : this.front)?.highlight(c.rect);
       this.openCard(c);
+      const board = back ? this.back : this.front;
+      board?.centerOn(c.rect);
+      board?.highlight(c.rect);
     };
     el.querySelectorAll<HTMLTableRowElement>("tbody tr").forEach((tr) => {
       tr.addEventListener("click", (e) => { if (!(e.target as Element).closest("a")) open(tr); });
@@ -790,21 +890,50 @@ export class Workbench {
 
   private schematicArtwork(): string {
     const circuit = this.circuit!;
-    return schematicSvg(buildSchematic(circuit.doc, circuit.definitions), t("Schematic"), t("Place parts to draw a schematic."));
+    return schematicSvg(buildSchematic(circuit.doc, circuit.definitions, t), t("Schematic"), t("Place parts to draw a schematic."));
   }
 
   updateSchematic() {
-    const view = this.root.querySelector('.sb-area [data-v="schematic"]');
+    const view = this.root.querySelector<HTMLElement>('.sb-area [data-v="schematic"]');
     if (view && this.circuit) {
-      const artwork = this.schematicArtwork();
-      if (artwork !== this.lastSchematic) { view.innerHTML = artwork; this.lastSchematic = artwork; }
+      const diagram = buildSchematic(this.circuit.doc, this.circuit.definitions, t);
+      const artwork = schematicSvg(diagram, t("Schematic"), t("Place parts to draw a schematic."));
+      if (artwork !== this.lastSchematic) {
+        if (!this.schematicView) {
+          this.schematicView = new SchematicView(view);
+          this.schematicView.restoreNav(this.savedCameras?.schematic);
+        }
+        this.schematicView.paint(artwork, diagram.width, diagram.height);
+        this.lastSchematic = artwork;
+      }
     }
   }
 
   private lastSchematic = "";
+  private schematicView?: SchematicView;
 
   async rasterBoard(view: BoardView, scale = 2): Promise<HTMLCanvasElement> {
-    return rasterSvg(view.serialize(), view.width, view.height, view.side === "back", scale);
+    const [, , width, height] = view.viewBox();
+    return rasterSvg(view.serialize(), width, height, false, scale);
+  }
+
+  canExport(kind: string): boolean {
+    if (["png", "svg", "pdf", "pdf-physical"].includes(kind)) {
+      const view = this.focusedView();
+      if (view === "pcb" && !this.pcbView || view === "3d" && !this.view3d) return false;
+      return supportsImageExport(view, kind as "png" | "svg" | "pdf" | "pdf-physical");
+    }
+    if (kind === "holes-csv" || kind === "holes-tex") return !!this.circuit;
+    if (this.viewer) return false;
+    if (kind === "components" || kind === "pins") return !!this.board;
+    return kind === "viewer" || kind === "layout";
+  }
+
+  canRecord(): boolean {
+    const view = this.focusedView();
+    return (view === "top" || view === "bottom" || view === "analyser" || view === "3d" && !!this.view3d)
+      && typeof HTMLCanvasElement !== "undefined" && typeof HTMLCanvasElement.prototype.captureStream === "function"
+      && typeof MediaRecorder !== "undefined" && RECORDING_FORMATS.some(type => MediaRecorder.isTypeSupported(type));
   }
 
   async exportAs(kind: ExportKind) {
@@ -820,20 +949,22 @@ export class Workbench {
         else download(`${base}_connections.tex`, latexTable(rows), "application/x-tex;charset=utf-8");
         return;
       }
-      if (kind === "png" || kind === "svg" || kind === "pdf") {
-        if (!supportsImageExport(view, kind)) { this.toast(t("Open Circuit or Schematic to export PDF. PNG and SVG also support board drawings.")); return; }
+      if (kind === "png" || kind === "svg" || kind === "pdf" || kind === "pdf-physical") {
+        if (!this.canExport(kind)) { this.toast(t("Open Circuit or Schematic to export PDF. PNG and SVG also support board drawings.")); return; }
         if (view === "circuit" || view === "schematic") {
           const artwork = view === "circuit" ? this.circuit!.artwork() : this.schematicArtwork();
-          const file = `${base}_${view}.${kind}`;
+          const file = kind === "pdf-physical" ? `${base}_${view}_1-1.pdf` : `${base}_${view}.${kind}`;
           if (kind === "svg") download(file, artwork, "image/svg+xml");
           else {
             const svg = parseArtwork(artwork);
-            if (kind === "pdf") download(file, new Blob([svgToPdf(svg)], { type: "application/pdf" }));
+            if (kind === "pdf" || kind === "pdf-physical") download(file, new Blob([svgToPdf(svg, kind === "pdf-physical" ? 2.54 / CIRCUIT_GRID : undefined)], { type: "application/pdf" }));
             else {
               const w = Number(svg.getAttribute("width")), h = Number(svg.getAttribute("height"));
               download(file, await canvasPng(await rasterSvg(artwork, w, h)));
             }
           }
+        } else if (view === "pcb" && this.pcbView) {
+          download(`${base}_pcb.png`, await canvasPng(this.pcbView.pngCanvas()));
         } else if (view === "3d" && this.view3d) {
           download(`${base}_3d.png`, await (await fetch(this.view3d.snapshot())).blob());
         } else if (view === "analyser") {
@@ -860,11 +991,12 @@ export class Workbench {
 
   async capture(on?: boolean) {
     const active = on ?? !document.body.classList.contains("sb-capturing");
+    if (active && !this.canExport("png") && !this.canRecord()) return;
     document.body.classList.toggle("sb-capturing", active);
     this.captureAbort?.abort();
     this.captureAbort = new AbortController();
     this.captureBar?.remove();
-    if (!active) { this.stopRecording(); return; }
+    if (!active) { this.captureBar = null; this.stopRecording(); return; }
     const bar = h("div", { class: "sb-capture-bar" });
     bar.innerHTML = `<button class="sb-btn" data-c="png">${icon("camera")}<span>${t("Save PNG")}</span></button><button class="sb-btn" data-c="rec">${icon("record")}<span>${t("Record video")}</span></button><button class="sb-btn sb-ghost" data-c="exit">${icon("close")}<span>${t("Exit")}</span></button>`;
     this.captureBar = bar;
@@ -872,6 +1004,8 @@ export class Workbench {
     $(bar, '[data-c="png"]').onclick = () => void this.exportAs("png");
     $(bar, '[data-c="exit"]').onclick = () => void this.capture(false);
     const rec = $(bar, '[data-c="rec"]');
+    $(bar, '[data-c="png"]').hidden = !this.canExport("png");
+    rec.hidden = !this.canRecord();
     rec.onclick = () => { if (this.recorder) { this.stopRecording(); rec.innerHTML = `${icon("record")}<span>${t("Record video")}</span>`; } else if (this.startRecording()) rec.innerHTML = `${icon("record", "sb-icon sb-rec")}<span>${t("Stop recording")}</span>`; };
     const esc2 = (e: KeyboardEvent) => { if (e.key === "Escape") { document.removeEventListener("keydown", esc2); void this.capture(false); } };
     document.addEventListener("keydown", esc2, { signal: this.captureAbort.signal });
@@ -890,7 +1024,7 @@ export class Workbench {
     const view = this.focusedView();
     if (!["top", "bottom", "3d", "analyser"].includes(view)) { this.toast(t("Recording supports Top, Bottom, 3D and Logic analyser.")); return false; }
     let source: HTMLCanvasElement | null = view === "3d" && this.view3d ? this.view3d.canvas : view === "analyser" ? this.root.querySelector<HTMLCanvasElement>(".sb-area .sb-waves") : null;
-    if (!source) {
+    if (!source && (view === "top" || view === "bottom")) {
       const v = view === "bottom" && this.back ? this.back : this.front!;
       source = document.createElement("canvas");
       const vb = (v.svg.getAttribute("viewBox") ?? `0 0 ${v.width} ${v.height}`).split(/\s+/).map(Number);
@@ -900,7 +1034,8 @@ export class Workbench {
       paint();
       this.recordTimer = window.setInterval(paint, 120);
     }
-    const type = typeof MediaRecorder === "undefined" || typeof source.captureStream !== "function" ? undefined : ["video/webm;codecs=vp9", "video/webm", "video/mp4"].find((m) => MediaRecorder.isTypeSupported(m));
+    if (!source) return false;
+    const type = typeof MediaRecorder === "undefined" || typeof source.captureStream !== "function" ? undefined : RECORDING_FORMATS.find((m) => MediaRecorder.isTypeSupported(m));
     const chunks: Blob[] = [];
     let bytes = 0;
     try {
@@ -1002,7 +1137,11 @@ export class Workbench {
       const title = document.querySelector("[data-title]")?.textContent?.trim(), subtitle = document.querySelector("[data-subtitle]")?.textContent?.trim();
       const layout: ViewerLayout = circuitOnly && !this.circuitOnly
         ? { layout: "1", views: CIRCUIT_ONLY_VIEWS, focus: 0, maximised: null }
-        : { layout: this.layout.layout, views: [...this.layout.views], focus: this.focus, maximised: this.maximised, ratios: { ...this.layout.ratios } };
+        : { layout: this.layout.layout, views: [...this.layout.views], focus: this.focus, maximised: this.maximised, ratios: { ...this.layout.ratios }, layers: { ...this.layout.layers } };
+      layout.cameras = {
+        top: this.front?.navState(), bottom: this.back?.navState(), "3d": this.view3d?.navState(), pcb: this.pcbView?.navState(),
+        circuit: this.circuit?.navState(), schematic: this.schematicView?.navState()
+      };
       const html = await buildViewer(template, this.board, project, {
         title: title && title !== "SiliconBench" ? title : `${project.name || "SiliconBench"} · SiliconBench`,
         subtitle: circuitOnly ? `${project.name} · ${t("Circuit")}` : subtitle || `${project.name} · ${this.board!.def.name}`,
@@ -1026,6 +1165,7 @@ export class Workbench {
     if (this.disposer.signal.aborted) return;
     this.disposer.abort();
     this.rejectReady?.(new Error("The project was closed"));
+    this.paneObserver?.disconnect();
     this.pcbView?.dispose();
     this.notebook?.dispose();
     if (this.schematicUrl) URL.revokeObjectURL(this.schematicUrl);
@@ -1037,6 +1177,7 @@ export class Workbench {
     this.stopRecording(true);
     this.cancels.forEach((c) => c("The project was closed"));
     this.circuit?.dispose();
+    this.schematicView?.dispose();
     this.host?.close();
     this.mini?.close();
     this.view3d?.dispose();

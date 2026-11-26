@@ -1,3 +1,4 @@
+import { blindDrillPath, substratePath, type BoardSubstrate } from "../core/board-substrate.ts";
 import { strokePolygons } from "../core/pcb-polygons.ts";
 import { stitchPcbOutline, assertPcb, emptyPcb, indexPcbNets, pcbLayer, type PcbPoint, type PcbDocument } from "../core/pcb.ts";
 import { BOARD_FORMAT, BOARD_FORMAT_VERSION, type BoardDef, type BoardPackage, type ComponentDef } from "../core/board.ts";
@@ -170,7 +171,7 @@ const ICONS: Record<string, string> = {
 const LABELS: Record<string, string> = { chip: "Integrated circuit", passive: "Passive", led: "LED", switch: "Switch", clock: "Clock", jumper: "Jumper", connector: "Connector", power: "Power" };
 const escXml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
-export function geometryToBoard(g: BoardGeometry, meta: { id: string; name: string; vendor?: string; unitsPerMm?: number }): BoardPackage {
+export function geometryToBoard(g: BoardGeometry, meta: { id: string; name: string; vendor?: string; unitsPerMm?: number; substrate?: BoardSubstrate }): BoardPackage {
   const k = meta.unitsPerMm ?? 10, margin = 2;
   const [bx, by, bw, bh] = g.bbox;
   const X = (x: number) => +((x - bx + margin) * k).toFixed(2), Y = (y: number) => +((y - by + margin) * k).toFixed(2);
@@ -185,7 +186,8 @@ export function geometryToBoard(g: BoardGeometry, meta: { id: string; name: stri
   const side = (s: "front" | "back") => {
     const parts: string[] = [];
     const flip = s === "back" ? ` transform="translate(${width} 0) scale(-1 1)"` : "";
-    parts.push(`<path class="layer-main" d="${g.outline.map((p) => "M" + p.map(([x, y]) => `${X(x)} ${Y(y)}`).join(" L") + (p.length > 2 && samePoint(p[0], p[p.length - 1]) ? " Z" : "")).join(" ")}" fill="#1d5e3a" fill-rule="evenodd" stroke="#0e3320" stroke-width="2"/>`);
+    const substrate = meta.substrate ? substratePath(meta.substrate) : null;
+    parts.push(`<path class="layer-main" d="${substrate ?? g.outline.map((p) => "M" + p.map(([x, y]) => `${X(x)} ${Y(y)}`).join(" L") + (p.length > 2 && samePoint(p[0], p[p.length - 1]) ? " Z" : "")).join(" ")}" fill="#1d5e3a" fill-rule="evenodd" stroke="#0e3320" stroke-width="2"/>`);
     const cu = s === "front" ? "F.Cu" : "B.Cu";
     for (const t of g.tracks.filter((t) => t.layer === cu)) parts.push(`<line class="layer-tracks" x1="${X(t.x1)}" y1="${Y(t.y1)}" x2="${X(t.x2)}" y2="${Y(t.y2)}" stroke="#c98b3a" stroke-opacity="0.7" stroke-width="${(t.width * k).toFixed(2)}" stroke-linecap="round"/>`);
     for (const f of g.footprints.filter((f) => f.side === s)) {
@@ -199,10 +201,13 @@ export function geometryToBoard(g: BoardGeometry, meta: { id: string; name: stri
       if (f.reference) parts.push(`<text class="layer-silk" x="${X(f.x)}" y="${Y(f.y)}" font-size="${(1 * k).toFixed(1)}" fill="#f0f0f0" text-anchor="middle" font-family="Arial, Helvetica, sans-serif"${s === "back" ? ` transform="translate(${2 * X(f.x)} 0) scale(-1 1)"` : ""}>${escXml(f.reference)}</text>`);
     }
     for (const t of g.silk.filter((t) => t.side === s)) parts.push(`<text class="layer-silk" x="${X(t.x)}" y="${Y(t.y)}" font-size="${(t.size * k).toFixed(1)}" fill="#f0f0f0" text-anchor="middle" font-family="Arial, Helvetica, sans-serif">${escXml(t.text)}</text>`);
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}"><g id="art-${s}"${flip}>${parts.join("")}</g></svg>\n`;
+    const blind = meta.substrate && blindDrillPath(meta.substrate, s === "front" ? 0 : 1);
+    if (blind) parts.push(`<path d="${blind}" fill="#142a21"/>`);
+    const clip = substrate ? `<defs><clipPath id="pcb-substrate"><path d="${substrate}" clip-rule="evenodd"/></clipPath></defs>` : "";
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}">${clip}<g id="art-${s}"${flip}${substrate ? ` clip-path="url(#pcb-substrate)"` : ""}>${parts.join("")}</g></svg>\n`;
   };
   const front = g.footprints.filter((f) => f.side === "front"), back = g.footprints.filter((f) => f.side === "back");
-  const hasBack = back.length > 0 || g.tracks.some((t) => t.layer === "B.Cu") || g.silk.some((t) => t.side === "back");
+  const hasBack = !!meta.substrate || back.length > 0 || g.tracks.some((t) => t.layer === "B.Cu") || g.silk.some((t) => t.side === "back");
   const def: BoardDef = {
     format: BOARD_FORMAT,
     formatVersion: BOARD_FORMAT_VERSION,
@@ -212,6 +217,7 @@ export function geometryToBoard(g: BoardGeometry, meta: { id: string; name: stri
     vendor: meta.vendor ?? "",
     units: { width, height, mmPerUnit: 1 / k },
     pcb: [X(bx), Y(by), +(bw * k).toFixed(2), +(bh * k).toFixed(2)],
+    ...(meta.substrate ? { substrate: meta.substrate } : {}),
     art: { front: "front.svg", ...(hasBack ? { back: "back.svg" } : {}) },
     clock: { pin: "", name: "" },
     inputs: [],

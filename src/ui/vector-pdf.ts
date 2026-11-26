@@ -109,15 +109,30 @@ function drawText(element: Element, params: (name: string, fallback?: string) =>
 
 const inherited = ["fill", "fill-opacity", "fill-rule", "stroke", "stroke-width", "stroke-opacity", "stroke-linecap", "stroke-linejoin", "stroke-dasharray", "font-size", "font-weight", "text-anchor", "visibility"];
 
-export function svgToPdf(svg: Element): Uint8Array<ArrayBuffer> {
+export const POINTS_PER_MM = 72 / 25.4;
+
+export function pdfPage(width: number, height: number, physicalMmPerUnit?: number) {
+  if (physicalMmPerUnit !== undefined) {
+    const points = physicalMmPerUnit * POINTS_PER_MM;
+    const userUnit = Math.max(1, Math.ceil(Math.max(width, height) * points / 14400));
+    return { scale: points / userUnit, width: width * points / userUnit, height: height * points / userUnit, userUnit };
+  }
+  const landscape = width > height;
+  const w = (landscape ? 297 : 210) * POINTS_PER_MM, h = (landscape ? 210 : 297) * POINTS_PER_MM;
+  const margin = 10 * POINTS_PER_MM;
+  return { scale: Math.min((w - 2 * margin) / width, (h - 2 * margin) / height), width: w, height: h, userUnit: 1 };
+}
+
+export function svgToPdf(svg: Element, physicalMmPerUnit?: number): Uint8Array<ArrayBuffer> {
   const box = svgNumbers(svg.getAttribute("viewBox") ?? "");
   if (box.length !== 4 || !box.every(Number.isFinite) || box[2] <= 0 || box[3] <= 0) throw new Error("Invalid SVG export bounds");
   const [x, y, width, height] = box;
-  const scale = Math.min(.75, 14400 / Math.max(width, height));
+  const page = pdfPage(width, height, physicalMmPerUnit), { scale } = page;
+  const left = (page.width - width * scale) / 2, bottom = (page.height - height * scale) / 2;
   const ids = new Map<string, Element>();
   for (const element of svg.querySelectorAll("[id]")) if (!ids.has(element.id)) ids.set(element.id, element);
   const states = new Map<string, string>();
-  const output = ["q", `${vec(scale,0,0,-scale,-x*scale,(height+y)*scale)} cm`];
+  const output = ["q", `${vec(scale,0,0,-scale,left-x*scale,bottom+(height+y)*scale)} cm`];
   function draw(element: Element, previous: Record<string, string>, parentOpacity: number) {
     if (["defs", "title", "desc", "style"].includes(element.localName) || element.getAttribute("display") === "none") return;
     const alpha = parentOpacity * opacity(element.getAttribute("opacity") ?? "1");
@@ -162,21 +177,21 @@ export function svgToPdf(svg: Element): Uint8Array<ArrayBuffer> {
   }
   draw(svg, {}, 1);
   output.push("Q");
-  return pdfDocument(width * scale, height * scale, output.join("\n") + "\n", states);
+  return pdfDocument(page.width, page.height, output.join("\n") + "\n", states, page.userUnit);
 }
 
-function pdfDocument(width: number, height: number, content: string, states: Map<string, string>): Uint8Array<ArrayBuffer> {
+function pdfDocument(width: number, height: number, content: string, states: Map<string, string>, userUnit: number): Uint8Array<ArrayBuffer> {
   const graphics = [...states].map(([params, name]) => `/${name} << /Type /ExtGState ${params} >>`).join(" ");
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${vec(width, height)}] /Resources << /Font << /F1 5 0 R /F2 6 0 R /F3 7 0 R >> /ExtGState << ${graphics} >> >> /Contents 4 0 R >>`,
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${vec(width, height)}]${userUnit > 1 ? ` /UserUnit ${userUnit}` : ""} /Resources << /Font << /F1 5 0 R /F2 6 0 R /F3 7 0 R >> /ExtGState << ${graphics} >> >> /Contents 4 0 R >>`,
     `<< /Length ${content.length} >>\nstream\n${content}endstream`,
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>",
     "<< /Type /Font /Subtype /Type1 /BaseFont /Symbol >>"
   ];
-  let file = "%PDF-1.4\n";
+  let file = userUnit > 1 ? "%PDF-1.6\n" : "%PDF-1.4\n";
   const offsets = [0];
   objects.forEach((object, i) => {
     offsets.push(file.length);

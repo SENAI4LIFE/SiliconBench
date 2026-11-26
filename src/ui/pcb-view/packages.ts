@@ -1,3 +1,4 @@
+import { pcbToBoard } from "../../core/pcb-package.ts";
 import { assertPcb } from "../../core/pcb.ts";
 import type {
   BoardPackage
@@ -22,13 +23,16 @@ export async function loadImportedPcbs():Promise<BoardPackage[]>{
     return await new Promise((resolve,reject)=>{
       const tx=db.transaction("boards"),r=tx.objectStore("boards").getAll();
       r.onsuccess=()=>{
-        const boards=(r.result as BoardPackage[]).filter(b=>{
+        const boards=(r.result as BoardPackage[]).flatMap(b=>{
           try{
-            if(!b.pcbDocument)return false;
+            if(!b.pcbDocument)return [];
             assertPcb(b.pcbDocument);
-            return true;
+            if (b.def.substrate) return [b];
+            const updated = pcbToBoard(b.pcbDocument);
+            updated.def.id = b.def.id;
+            return [updated];
           }catch{
-            return false;
+            return [];
           }
         });
         boards.forEach(b=>importedPcbPackages.set(b.def.id,b));

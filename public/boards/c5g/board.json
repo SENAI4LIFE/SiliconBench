@@ -402,6 +402,7 @@
    ],
    "description": "40-pin expansion header with general-purpose I/O. HEX2 and HEX3 share its bus and only work with the back-side DIP switches S1 and S2 set to ON.",
    "shape": "header-2x20",
+   "contactOrigin": [38.5, 264.5],
    "heightMm": 9
   },
   {

@@ -1,8 +1,15 @@
 import type * as THREE_NS from "three";
 import type { ComponentDef } from "../core/board.ts";
+import { orbitFitDistance } from "./camera.ts";
 import { animateOrbit, viewCube, type Orbit } from "./viewcube.ts";
 
-type Three = typeof THREE_NS;
+type Three = typeof import("./three-runtime.ts");
+
+export const GPIO_HEADER_PITCH_MM = 2.54;
+
+export function gpioHeaderContacts(): [number, number][] {
+  return Array.from({ length: 40 }, (_, i) => [(Math.floor(i / 2) - 9.5) * GPIO_HEADER_PITCH_MM, (i % 2 - .5) * GPIO_HEADER_PITCH_MM]);
+}
 
 export function componentModel(THREE: Three, c: ComponentDef, color?: number): THREE_NS.Group {
   const g = new THREE.Group();
@@ -29,7 +36,10 @@ export function componentModel(THREE: Three, c: ComponentDef, color?: number): T
     case "hdmi": box(1.4, 0.5, 1.1, 0xc3c8cd, true); box(1, 0.25, 0.05, 0x1d1d1d, false, 0, 0, 0.56); break;
     case "audio-jacks": [0xf2c6d8, 0xacd9f0, 0xe8f0a6].forEach((col, i) => { box(0.6, 0.6, 1.4, col, false, (i - 1) * 0.75); cyl(0.16, 0.1, 0x222222, false, (i - 1) * 0.75, 0, 0.72, true); }); break;
     case "audio-jack": box(0.6, 0.6, 1.4, color ?? 0x222222); cyl(0.16, 0.1, 0x222222, false, 0, 0, 0.72, true); break;
-    case "header-2x20": header(20, 0.55); break;
+    case "header-2x20":
+      box(50.8, 6.75, 5.08, 0x141414);
+      for (const [x, z] of gpioHeaderContacts()) box(.64, 9, .64, 0xd6b25a, true, x, 1.125, z);
+      break;
     case "header-hsmc": header(30, 0.3); break;
     case "header-1x10": header(10, 0.3); break;
     case "slide-switches": for (let i = 0; i < 10; i++) { box(0.36, 0.4, 0.7, 0xc3c8cd, true, (i - 4.5) * 0.42); box(0.2, 0.2, 0.22, 0x1a1a1a, false, (i - 4.5) * 0.42, 0.28, -0.12); } break;
@@ -69,12 +79,12 @@ export function miniViewer(THREE: Three, host: HTMLElement, c: ComponentDef) {
   const sun = new THREE.DirectionalLight(0xffffff, 2.6);
   sun.position.set(3, 6, 4);
   scene.add(sun);
-  const cam = new THREE.PerspectiveCamera(35, 1.6, 0.1, 50);
+  const cam = new THREE.PerspectiveCamera(35, 1.6, 0.1, 10000);
   const obj = componentModel(THREE, c);
   const bounds = new THREE.Box3().setFromObject(obj), size = bounds.getSize(new THREE.Vector3()).length();
   obj.position.sub(bounds.getCenter(new THREE.Vector3()));
   scene.add(obj);
-  let orbit: Orbit = [0.6, 1.0], radius = size * 1.7, auto = true, alive = true;
+  let orbit: Orbit = [0.6, 1.0], zoom = 1, auto = true, alive = true;
   let drag: { x: number; y: number; orbit: Orbit } | null = null;
   const cube = viewCube(host, (o) => { auto = false; animateOrbit(orbit, o, (x) => { orbit = x; }); }, () => orbit);
   const draw = () => {
@@ -83,7 +93,7 @@ export function miniViewer(THREE: Three, host: HTMLElement, c: ComponentDef) {
     if (!w || !h || document.hidden || host.getClientRects().length === 0) { requestAnimationFrame(draw); return; }
     if (r.domElement.width !== Math.round(w * r.getPixelRatio()) || r.domElement.height !== Math.round(h * r.getPixelRatio())) { r.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
     if (auto && !matchMedia("(prefers-reduced-motion: reduce)").matches) orbit = [orbit[0] + 0.008, orbit[1]];
-    const [th, ph] = orbit;
+    const [th, ph] = orbit, radius = orbitFitDistance(size / 2, cam.fov, cam.aspect) * zoom;
     cam.position.set(radius * Math.sin(ph) * Math.sin(th), radius * Math.cos(ph), radius * Math.sin(ph) * Math.cos(th));
     cam.up.set(0, 1, 0);
     if (ph < 0.1 || ph > Math.PI - 0.1) cam.up.set(0, 0, ph < 0.1 ? -1 : 1);
@@ -95,7 +105,7 @@ export function miniViewer(THREE: Three, host: HTMLElement, c: ComponentDef) {
   r.domElement.addEventListener("pointerdown", (e) => { auto = false; drag = { x: e.clientX, y: e.clientY, orbit }; r.domElement.setPointerCapture(e.pointerId); });
   r.domElement.addEventListener("pointermove", (e) => { if (drag) orbit = [drag.orbit[0] - (e.clientX - drag.x) * 0.01, Math.min(Math.PI - 0.1, Math.max(0.1, drag.orbit[1] - (e.clientY - drag.y) * 0.01))]; });
   r.domElement.addEventListener("pointerup", () => { drag = null; });
-  r.domElement.addEventListener("wheel", (e) => { e.preventDefault(); radius = Math.min(size * 6, Math.max(size * 0.8, radius * (e.deltaY > 0 ? 1.1 : 0.9))); }, { passive: false });
+  r.domElement.addEventListener("wheel", (e) => { e.preventDefault(); zoom = Math.min(4, Math.max(.35, zoom * (e.deltaY > 0 ? 1.1 : 0.9))); }, { passive: false });
   requestAnimationFrame(draw);
   return { close() { alive = false; } };
 }

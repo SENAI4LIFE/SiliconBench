@@ -45,7 +45,7 @@ export interface PartDef {
   docs?: { label: string; url: string }[];
   style?: BoardStyle;
   family?: string;
-  simulation?: "simulated" | "placement only";
+  simulation?: "simulated" | "placement only" | "pinout only";
   logic?: string;
   supply?: [string, string];
   diodes?: { a: string; k: string; key: string; color?: string; maxAmps?: number; maxWatts?: number }[];
