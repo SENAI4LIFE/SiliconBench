@@ -4279,6 +4279,84 @@
     14
    ],
    "description": "Small six-lead package beside the Arduino header; the manual does not name it. Drawn from the board photo in the Terasic C5G user manual (figure 1-2); position approximate. The designator comes from the silkscreen."
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    694,
+    330,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part. Drawn from the board photo in the Terasic C5G user manual (figure 1-2); position approximate. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    702,
+    330,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part. Drawn from the board photo in the Terasic C5G user manual (figure 1-2); position approximate. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R104",
+   "category": "chip",
+   "rect": [
+    744,
+    611,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part. Drawn from the board photo in the Terasic C5G user manual (figure 1-2); position approximate. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    744,
+    619,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part. Drawn from the board photo in the Terasic C5G user manual (figure 1-2); position approximate. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R110",
+   "category": "chip",
+   "rect": [
+    744,
+    627,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part. Drawn from the board photo in the Terasic C5G user manual (figure 1-2); position approximate. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R111",
+   "category": "chip",
+   "rect": [
+    744,
+    635,
+    11,
+    5.5
+   ],
+   "description": "Passive or support part. Drawn from the board photo in the Terasic C5G user manual (figure 1-2); position approximate. The designator comes from the silkscreen.",
+   "passive": true
   }
  ],
  "componentsBack": [
