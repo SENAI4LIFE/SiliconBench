@@ -238,6 +238,10 @@
   "fpga": {
    "label": "FPGA",
    "icon": "M5 5h14v14H5zM8 8h8v8H8zM2 8h3M2 12h3M2 16h3M19 8h3M19 12h3M19 16h3M8 2v3M12 2v3M16 2v3M8 19v3M12 19v3M16 19v3"
+  },
+  "label": {
+   "label": "Labels",
+   "icon": "M4 6h16v12H4zM7 9v6M10 9v6M12 9v6M15 9v6M17 9v6"
   }
  },
  "components": [
@@ -1536,54 +1540,67 @@
   },
   {
    "id": "passive",
-   "name": "Tantalum capacitor",
+   "name": "SMD power inductor L4",
    "category": "chip",
    "rect": [
     505,
-    160,
+    157,
     20,
-    14
+    18
+   ],
+   "description": "Power inductor of the HDMI transmitter supply, drawn from the board photo in the Terasic C5G user manual (figure 1-2). The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C26",
+   "category": "chip",
+   "rect": [
+    527,
+    178,
+    5.5,
+    11
    ],
    "description": "Passive or support part. The designator comes from the silkscreen.",
    "passive": true
   },
   {
    "id": "passive",
-   "name": "Tantalum capacitor C26",
+   "name": "SMD power inductor L7",
    "category": "chip",
    "rect": [
     505,
-    180,
+    193,
     20,
-    14
+    18
+   ],
+   "description": "Power inductor of the HDMI transmitter supply, drawn from the board photo in the Terasic C5G user manual (figure 1-2). The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C35",
+   "category": "chip",
+   "rect": [
+    507,
+    213.5,
+    11,
+    5.5
    ],
    "description": "Passive or support part. The designator comes from the silkscreen.",
    "passive": true
   },
   {
    "id": "passive",
-   "name": "Tantalum capacitor",
-   "category": "chip",
-   "rect": [
-    505,
-    200,
-    20,
-    14
-   ],
-   "description": "Passive or support part. The designator comes from the silkscreen.",
-   "passive": true
-  },
-  {
-   "id": "passive",
-   "name": "Tantalum capacitor",
+   "name": "SMD power inductor L9",
    "category": "chip",
    "rect": [
     505,
     222,
     20,
-    14
+    18
    ],
-   "description": "Passive or support part. The designator comes from the silkscreen.",
+   "description": "Power inductor of the HDMI transmitter supply, drawn from the board photo in the Terasic C5G user manual (figure 1-2). The designator comes from the silkscreen.",
    "passive": true
   },
   {
@@ -3424,7 +3441,7 @@
    "name": "SMD resistor R49",
    "category": "chip",
    "rect": [
-    893,
+    900,
     337,
     11,
     5.5
@@ -4224,6 +4241,44 @@
    ],
    "description": "Passive or support part. The designator comes from the silkscreen.",
    "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R44",
+   "category": "chip",
+   "rect": [
+    485,
+    326,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part. Drawn from the board photo in the Terasic C5G user manual (figure 1-2); position approximate. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R49",
+   "category": "chip",
+   "rect": [
+    492.5,
+    326,
+    5.5,
+    11
+   ],
+   "description": "Passive or support part. Drawn from the board photo in the Terasic C5G user manual (figure 1-2); position approximate. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "u10",
+   "name": "Six-lead SMD IC U10",
+   "category": "chip",
+   "rect": [
+    498.4,
+    324,
+    17.2,
+    14
+   ],
+   "description": "Small six-lead package beside the Arduino header; the manual does not name it. Drawn from the board photo in the Terasic C5G user manual (figure 1-2); position approximate. The designator comes from the silkscreen."
   }
  ],
  "componentsBack": [
@@ -4252,6 +4307,3730 @@
    ],
    "description": "Soldered pins of the GPIO header, seen from the back.",
    "shape": "header-2x20"
+  },
+  {
+   "id": "u25",
+   "name": "TQFP integrated circuit U25",
+   "category": "chip",
+   "rect": [
+    212.6,
+    196.3,
+    42.0,
+    42.0
+   ],
+   "description": "Bottom-side 32-pin TQFP traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not name the part."
+  },
+  {
+   "id": "dip",
+   "name": "DIP switches S1 and S2 (7-SEG ENABLE)",
+   "category": "switch",
+   "rect": [
+    136,
+    436,
+    196,
+    86
+   ],
+   "description": "Two 8-way DIP switches on the back. S1 enables HEX2 and S2 enables HEX3, which share the bus with the GPIO header. With the switch OFF the matching display stays dark.",
+   "shape": "dip-switches"
+  },
+  {
+   "id": "gpio_verso",
+   "name": "GPIO 2x20 pins",
+   "category": "connector",
+   "rect": [
+    18,
+    243,
+    92,
+    384
+   ],
+   "description": "Soldered pins of the GPIO header, seen from the back.",
+   "shape": "header-2x20"
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C131",
+   "category": "chip",
+   "rect": [
+    913.0,
+    162.4,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R136",
+   "category": "chip",
+   "rect": [
+    916.0,
+    175.8,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R137",
+   "category": "chip",
+   "rect": [
+    901.1,
+    176.0,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C121",
+   "category": "chip",
+   "rect": [
+    806.8,
+    64.9,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C123",
+   "category": "chip",
+   "rect": [
+    806.6,
+    72.4,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "u22",
+   "name": "Small SMD diode or regulator U22",
+   "category": "chip",
+   "rect": [
+    833.5,
+    83.4,
+    6.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "u23",
+   "name": "Small SMD diode or regulator U23",
+   "category": "chip",
+   "rect": [
+    817.5,
+    84.6,
+    6.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R117",
+   "category": "chip",
+   "rect": [
+    806.0,
+    85.2,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD capacitor C122",
+   "category": "chip",
+   "rect": [
+    768.3,
+    66.0,
+    15,
+    8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD inductor L21",
+   "category": "chip",
+   "rect": [
+    771.7,
+    79.8,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R118",
+   "category": "chip",
+   "rect": [
+    771.3,
+    92.7,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C125",
+   "category": "chip",
+   "rect": [
+    776.1,
+    100.7,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Resistor array (4 resistors) RN10",
+   "category": "chip",
+   "rect": [
+    814.8,
+    100.6,
+    13,
+    6.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R122",
+   "category": "chip",
+   "rect": [
+    836.2,
+    118.8,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R123",
+   "category": "chip",
+   "rect": [
+    836.0,
+    125.2,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "q3",
+   "name": "SOT-23 transistor or diode Q3",
+   "category": "chip",
+   "rect": [
+    816.1,
+    125.6,
+    9,
+    8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R120",
+   "category": "chip",
+   "rect": [
+    793.5,
+    115.4,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "q2",
+   "name": "SOT-23 transistor or diode Q2",
+   "category": "chip",
+   "rect": [
+    776.0,
+    120.7,
+    9,
+    8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C137",
+   "category": "chip",
+   "rect": [
+    821.6,
+    221.2,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C136",
+   "category": "chip",
+   "rect": [
+    814.2,
+    221.3,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C150",
+   "category": "chip",
+   "rect": [
+    742.1,
+    224.3,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R116",
+   "category": "chip",
+   "rect": [
+    475.9,
+    80.6,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "d25",
+   "name": "SMD diode D25",
+   "category": "chip",
+   "rect": [
+    473.0,
+    109.5,
+    8,
+    12
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R119",
+   "category": "chip",
+   "rect": [
+    492.1,
+    119.7,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R121",
+   "category": "chip",
+   "rect": [
+    491.9,
+    126.2,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C126",
+   "category": "chip",
+   "rect": [
+    467.2,
+    139.6,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R134",
+   "category": "chip",
+   "rect": [
+    455.0,
+    143.1,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R125",
+   "category": "chip",
+   "rect": [
+    447.6,
+    143.2,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C127",
+   "category": "chip",
+   "rect": [
+    439.7,
+    142.1,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C128",
+   "category": "chip",
+   "rect": [
+    432.2,
+    142.2,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "d26",
+   "name": "SMD diode D26",
+   "category": "chip",
+   "rect": [
+    409.8,
+    139.1,
+    12,
+    8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R126",
+   "category": "chip",
+   "rect": [
+    413.9,
+    149.7,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "x3",
+   "name": "Four-pad SMD crystal X3",
+   "category": "chip",
+   "rect": [
+    377.0,
+    138.6,
+    14,
+    12
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R127",
+   "category": "chip",
+   "rect": [
+    412.2,
+    156.5,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C130",
+   "category": "chip",
+   "rect": [
+    415.4,
+    164.2,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R129",
+   "category": "chip",
+   "rect": [
+    404.7,
+    159.9,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R128",
+   "category": "chip",
+   "rect": [
+    392.1,
+    158.9,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    384.6,
+    159.0,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    376.2,
+    159.1,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C132",
+   "category": "chip",
+   "rect": [
+    524.2,
+    171.4,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R138",
+   "category": "chip",
+   "rect": [
+    525.2,
+    179.5,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C138",
+   "category": "chip",
+   "rect": [
+    523.7,
+    188.6,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C135",
+   "category": "chip",
+   "rect": [
+    603.1,
+    189.8,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD capacitor C134",
+   "category": "chip",
+   "rect": [
+    577.6,
+    177.9,
+    15,
+    8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C139",
+   "category": "chip",
+   "rect": [
+    580.8,
+    190.1,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C141",
+   "category": "chip",
+   "rect": [
+    629.1,
+    203.5,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R145",
+   "category": "chip",
+   "rect": [
+    564.6,
+    208.0,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R149",
+   "category": "chip",
+   "rect": [
+    564.4,
+    215.5,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R150",
+   "category": "chip",
+   "rect": [
+    564.2,
+    223.0,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R151",
+   "category": "chip",
+   "rect": [
+    563.9,
+    231.6,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C140",
+   "category": "chip",
+   "rect": [
+    477.4,
+    226.5,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C152",
+   "category": "chip",
+   "rect": [
+    414.2,
+    240.4,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R153",
+   "category": "chip",
+   "rect": [
+    430.8,
+    243.3,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R113",
+   "category": "chip",
+   "rect": [
+    163.9,
+    85.0,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R114",
+   "category": "chip",
+   "rect": [
+    136.4,
+    85.4,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C124",
+   "category": "chip",
+   "rect": [
+    119.2,
+    85.1,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R115",
+   "category": "chip",
+   "rect": [
+    103.5,
+    85.8,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "dz7",
+   "name": "Six-pin SMD part DZ7",
+   "category": "chip",
+   "rect": [
+    248.7,
+    145.4,
+    12,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    279.2,
+    158.8,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    279.0,
+    165.3,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    278.8,
+    172.8,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    252.1,
+    164.9,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    244.7,
+    165.0,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    237.3,
+    165.1,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    229.9,
+    165.2,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    222.5,
+    165.3,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C133",
+   "category": "chip",
+   "rect": [
+    196.4,
+    159.3,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R140",
+   "category": "chip",
+   "rect": [
+    197.5,
+    166.2,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    197.3,
+    172.7,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R144",
+   "category": "chip",
+   "rect": [
+    193.8,
+    184.5,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R142",
+   "category": "chip",
+   "rect": [
+    288.6,
+    200.6,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    288.3,
+    209.2,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R148",
+   "category": "chip",
+   "rect": [
+    288.0,
+    218.8,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R141",
+   "category": "chip",
+   "rect": [
+    272.8,
+    195.4,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C142",
+   "category": "chip",
+   "rect": [
+    272.2,
+    209.9,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    188.2,
+    192.1,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    188.0,
+    200.7,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C143",
+   "category": "chip",
+   "rect": [
+    186.5,
+    208.8,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C144",
+   "category": "chip",
+   "rect": [
+    186.2,
+    217.4,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    187.3,
+    225.4,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R146",
+   "category": "chip",
+   "rect": [
+    163.4,
+    209.6,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R147",
+   "category": "chip",
+   "rect": [
+    144.3,
+    209.8,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R152",
+   "category": "chip",
+   "rect": [
+    180.1,
+    238.8,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "poly_back",
+   "name": "Polymer capacitor",
+   "category": "chip",
+   "rect": [
+    108.4,
+    106.9,
+    17,
+    28
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo."
+  },
+  {
+   "id": "poly_back",
+   "name": "Polymer capacitor",
+   "category": "chip",
+   "rect": [
+    68.1,
+    107.4,
+    17,
+    28
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo."
+  },
+  {
+   "id": "poly_back",
+   "name": "Polymer capacitor",
+   "category": "chip",
+   "rect": [
+    89.2,
+    145.9,
+    28,
+    17
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo."
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R158",
+   "category": "chip",
+   "rect": [
+    812.3,
+    267.7,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R159",
+   "category": "chip",
+   "rect": [
+    804.9,
+    267.8,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R160",
+   "category": "chip",
+   "rect": [
+    796.4,
+    267.9,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "q4",
+   "name": "SOT-23 transistor or diode Q4",
+   "category": "chip",
+   "rect": [
+    812.5,
+    282.4,
+    9,
+    8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R163",
+   "category": "chip",
+   "rect": [
+    797.0,
+    281.8,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C164",
+   "category": "chip",
+   "rect": [
+    834.8,
+    310.2,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    814.4,
+    304.2,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    805.9,
+    304.3,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    797.4,
+    304.4,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    823.7,
+    311.6,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    821.4,
+    329.4,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "q5",
+   "name": "SOT-23 transistor or diode Q5",
+   "category": "chip",
+   "rect": [
+    801.7,
+    325.5,
+    9,
+    8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R168",
+   "category": "chip",
+   "rect": [
+    791.7,
+    320.6,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R171",
+   "category": "chip",
+   "rect": [
+    785.3,
+    320.6,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R167",
+   "category": "chip",
+   "rect": [
+    763.9,
+    306.5,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R170",
+   "category": "chip",
+   "rect": [
+    763.7,
+    315.1,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R172",
+   "category": "chip",
+   "rect": [
+    722.6,
+    305.9,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    722.4,
+    314.5,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R173",
+   "category": "chip",
+   "rect": [
+    740.4,
+    336.2,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    731.9,
+    336.3,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R186",
+   "category": "chip",
+   "rect": [
+    862.7,
+    402.0,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R187",
+   "category": "chip",
+   "rect": [
+    862.5,
+    409.5,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "serial_label",
+   "name": "Serial-number label",
+   "category": "label",
+   "rect": [
+    856.5,
+    416.6,
+    32,
+    140
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "passive",
+   "name": "Resistor array (4 resistors)",
+   "category": "chip",
+   "rect": [
+    798.2,
+    414.4,
+    13,
+    6.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C201",
+   "category": "chip",
+   "rect": [
+    781.2,
+    431.4,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C213",
+   "category": "chip",
+   "rect": [
+    781.0,
+    437.9,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C219",
+   "category": "chip",
+   "rect": [
+    780.8,
+    444.3,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C229",
+   "category": "chip",
+   "rect": [
+    780.3,
+    460.5,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "c246",
+   "name": "Tantalum capacitor C246",
+   "category": "chip",
+   "rect": [
+    944.3,
+    493.2,
+    27,
+    17
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C115",
+   "category": "chip",
+   "rect": [
+    921.4,
+    487.7,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C265",
+   "category": "chip",
+   "rect": [
+    920.0,
+    499.6,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R204",
+   "category": "chip",
+   "rect": [
+    760.6,
+    525.6,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    669.0,
+    285.7,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Resistor array (4 resistors) RN11",
+   "category": "chip",
+   "rect": [
+    475.0,
+    316.2,
+    13,
+    6.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Resistor array (4 resistors) RN12",
+   "category": "chip",
+   "rect": [
+    435.8,
+    316.7,
+    13,
+    6.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Resistor array (4 resistors) RN13",
+   "category": "chip",
+   "rect": [
+    379.7,
+    317.4,
+    13,
+    6.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "c186",
+   "name": "Polymer capacitor C186",
+   "category": "chip",
+   "rect": [
+    602.5,
+    328.6,
+    17,
+    28
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R179",
+   "category": "chip",
+   "rect": [
+    648.2,
+    337.3,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R180",
+   "category": "chip",
+   "rect": [
+    639.8,
+    337.4,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C179",
+   "category": "chip",
+   "rect": [
+    497.8,
+    385.5,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R185",
+   "category": "chip",
+   "rect": [
+    471.0,
+    390.0,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C200",
+   "category": "chip",
+   "rect": [
+    499.6,
+    432.7,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R192",
+   "category": "chip",
+   "rect": [
+    373.7,
+    421.2,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R193",
+   "category": "chip",
+   "rect": [
+    366.3,
+    421.3,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R203",
+   "category": "chip",
+   "rect": [
+    379.9,
+    512.0,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    737.2,
+    379.4,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    725.1,
+    377.7,
+    10.8,
+    10.8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    694.9,
+    378.8,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    687.9,
+    375.3,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    674.9,
+    373.7,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    650.6,
+    374.0,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    635.9,
+    380.3,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    705.5,
+    359.6,
+    10.8,
+    10.8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    624.3,
+    366.8,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    652.9,
+    383.9,
+    10.8,
+    10.8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    700.4,
+    390.9,
+    10.8,
+    10.8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    623.9,
+    399.3,
+    10.8,
+    10.8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    687.6,
+    403.4,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    700.0,
+    411.9,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    685.7,
+    412.9,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    685.5,
+    419.4,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    718.1,
+    417.2,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    755.7,
+    410.0,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    742.9,
+    410.1,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    749.1,
+    417.6,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    762.7,
+    422.8,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    748.7,
+    430.4,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    742.3,
+    430.5,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    691.5,
+    432.2,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    684.1,
+    432.3,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    676.7,
+    432.4,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    669.2,
+    432.5,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    661.8,
+    432.6,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    654.4,
+    432.7,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    645.9,
+    432.8,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    672.3,
+    425.2,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    662.0,
+    417.9,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    654.5,
+    417.9,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    610.6,
+    437.8,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C218",
+   "category": "chip",
+   "rect": [
+    596.4,
+    450.9,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C230",
+   "category": "chip",
+   "rect": [
+    600.2,
+    464.8,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    682.5,
+    448.4,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    675.1,
+    448.5,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    667.7,
+    448.6,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    660.3,
+    448.7,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    652.9,
+    448.8,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    645.5,
+    448.9,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    685.3,
+    463.4,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    677.9,
+    463.5,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    670.4,
+    463.6,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    663.0,
+    463.7,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    655.6,
+    463.8,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    648.2,
+    463.9,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    640.8,
+    464.0,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    756.7,
+    447.5,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    749.2,
+    447.6,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    741.8,
+    447.7,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    736.9,
+    452.2,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    756.2,
+    462.6,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    755.8,
+    476.5,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    735.7,
+    474.6,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    689.8,
+    488.1,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    691.0,
+    448.3,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    717.3,
+    462.6,
+    10.8,
+    10.8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    658.7,
+    477.3,
+    10.8,
+    10.8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    631.5,
+    463.6,
+    10.8,
+    10.8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    671.8,
+    477.9,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    674.9,
+    489.1,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    657.8,
+    496.0,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    639.5,
+    496.5,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    620.9,
+    500.3,
+    10.8,
+    10.8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    676.8,
+    500.0,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    721.9,
+    502.0,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    733.3,
+    512.6,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    720.8,
+    514.5,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    760.8,
+    519.2,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    662.7,
+    520.2,
+    10.8,
+    10.8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    638.9,
+    527.4,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C256",
+   "category": "chip",
+   "rect": [
+    594.5,
+    515.3,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "c181",
+   "name": "Polymer capacitor C181",
+   "category": "chip",
+   "rect": [
+    573.3,
+    384.9,
+    28,
+    17
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "c242",
+   "name": "Polymer capacitor C242",
+   "category": "chip",
+   "rect": [
+    570.8,
+    470.8,
+    28,
+    17
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C188",
+   "category": "chip",
+   "rect": [
+    582.6,
+    415.6,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C195",
+   "category": "chip",
+   "rect": [
+    582.3,
+    426.3,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C212",
+   "category": "chip",
+   "rect": [
+    582.0,
+    438.2,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Resistor array (4 resistors) RN22",
+   "category": "chip",
+   "rect": [
+    771.0,
+    544.6,
+    13,
+    6.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R207",
+   "category": "chip",
+   "rect": [
+    756.4,
+    544.4,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R209",
+   "category": "chip",
+   "rect": [
+    749.0,
+    544.5,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R210",
+   "category": "chip",
+   "rect": [
+    741.6,
+    544.5,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R211",
+   "category": "chip",
+   "rect": [
+    664.3,
+    547.6,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R212",
+   "category": "chip",
+   "rect": [
+    655.8,
+    547.7,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R156",
+   "category": "chip",
+   "rect": [
+    357.7,
+    261.0,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R157",
+   "category": "chip",
+   "rect": [
+    347.1,
+    261.1,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Resistor array (4 resistors) RN14",
+   "category": "chip",
+   "rect": [
+    334.2,
+    318.0,
+    13,
+    6.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R182",
+   "category": "chip",
+   "rect": [
+    228.7,
+    384.3,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R183",
+   "category": "chip",
+   "rect": [
+    216.0,
+    384.4,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    204.9,
+    383.3,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R184",
+   "category": "chip",
+   "rect": [
+    196.9,
+    384.7,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R194",
+   "category": "chip",
+   "rect": [
+    358.8,
+    422.5,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R195",
+   "category": "chip",
+   "rect": [
+    352.5,
+    422.5,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R196",
+   "category": "chip",
+   "rect": [
+    346.1,
+    422.6,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R202",
+   "category": "chip",
+   "rect": [
+    140.6,
+    499.2,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R214",
+   "category": "chip",
+   "rect": [
+    737.3,
+    596.8,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C267",
+   "category": "chip",
+   "rect": [
+    738.2,
+    606.7,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C263",
+   "category": "chip",
+   "rect": [
+    715.3,
+    594.1,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C264",
+   "category": "chip",
+   "rect": [
+    706.8,
+    594.2,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    951.9,
+    606.0,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor",
+   "category": "chip",
+   "rect": [
+    831.6,
+    598.0,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Resistor array (4 resistors) RN34",
+   "category": "chip",
+   "rect": [
+    833.6,
+    648.1,
+    13,
+    6.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C271",
+   "category": "chip",
+   "rect": [
+    803.7,
+    645.6,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Resistor array (4 resistors) RN32",
+   "category": "chip",
+   "rect": [
+    749.0,
+    645.9,
+    13,
+    6.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C272",
+   "category": "chip",
+   "rect": [
+    730.8,
+    642.2,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C270",
+   "category": "chip",
+   "rect": [
+    724.4,
+    642.3,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R218",
+   "category": "chip",
+   "rect": [
+    943.7,
+    690.3,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R216",
+   "category": "chip",
+   "rect": [
+    943.1,
+    712.9,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R219",
+   "category": "chip",
+   "rect": [
+    910.3,
+    725.7,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C276",
+   "category": "chip",
+   "rect": [
+    894.2,
+    725.4,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "c262",
+   "name": "Polymer capacitor C262",
+   "category": "chip",
+   "rect": [
+    598.2,
+    546.7,
+    17,
+    28
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor",
+   "category": "chip",
+   "rect": [
+    533.8,
+    554.6,
+    4,
+    7.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R215",
+   "category": "chip",
+   "rect": [
+    684.1,
+    608.2,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C268",
+   "category": "chip",
+   "rect": [
+    682.6,
+    615.2,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C269",
+   "category": "chip",
+   "rect": [
+    684.1,
+    634.5,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Resistor array (4 resistors) RN33",
+   "category": "chip",
+   "rect": [
+    661.1,
+    646.9,
+    13,
+    6.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C273",
+   "category": "chip",
+   "rect": [
+    650.2,
+    647.5,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C274",
+   "category": "chip",
+   "rect": [
+    563.2,
+    651.8,
+    5,
+    10
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Resistor array (4 resistors) RN24",
+   "category": "chip",
+   "rect": [
+    449.4,
+    646.3,
+    13,
+    6.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Resistor array (4 resistors) RN25",
+   "category": "chip",
+   "rect": [
+    428.2,
+    646.5,
+    13,
+    6.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Resistor array (4 resistors) RN26",
+   "category": "chip",
+   "rect": [
+    394.3,
+    646.9,
+    13,
+    6.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "d52",
+   "name": "SMD diode D52",
+   "category": "chip",
+   "rect": [
+    325.2,
+    558.1,
+    8,
+    12
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "passive",
+   "name": "Resistor array (4 resistors) RN23",
+   "category": "chip",
+   "rect": [
+    301.1,
+    647.0,
+    13,
+    6.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Resistor array (4 resistors) RN27",
+   "category": "chip",
+   "rect": [
+    272.6,
+    647.3,
+    13,
+    6.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Resistor array (4 resistors)",
+   "category": "chip",
+   "rect": [
+    249.3,
+    647.6,
+    13,
+    6.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The silkscreen designator is not legible in the photo.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Resistor array (4 resistors) RN29",
+   "category": "chip",
+   "rect": [
+    184.7,
+    648.4,
+    13,
+    6.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Resistor array (4 resistors) RN30",
+   "category": "chip",
+   "rect": [
+    161.4,
+    648.7,
+    13,
+    6.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "Resistor array (4 resistors) RN31",
+   "category": "chip",
+   "rect": [
+    126.4,
+    649.1,
+    13,
+    6.5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD ceramic capacitor C275",
+   "category": "chip",
+   "rect": [
+    42.7,
+    704.6,
+    10,
+    5
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "passive",
+   "name": "SMD resistor R217",
+   "category": "chip",
+   "rect": [
+    43.6,
+    716.9,
+    7.5,
+    4
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen.",
+   "passive": true
+  },
+  {
+   "id": "d28",
+   "name": "SOT-23 transistor or diode D28",
+   "category": "chip",
+   "rect": [
+    124.9,
+    266.1,
+    9,
+    8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "d29",
+   "name": "SOT-23 transistor or diode D29",
+   "category": "chip",
+   "rect": [
+    97.4,
+    266.4,
+    9,
+    8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "d30",
+   "name": "SOT-23 transistor or diode D30",
+   "category": "chip",
+   "rect": [
+    124.2,
+    290.8,
+    9,
+    8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "d31",
+   "name": "SOT-23 transistor or diode D31",
+   "category": "chip",
+   "rect": [
+    96.6,
+    291.1,
+    9,
+    8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "d32",
+   "name": "SOT-23 transistor or diode D32",
+   "category": "chip",
+   "rect": [
+    123.5,
+    314.4,
+    9,
+    8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "d33",
+   "name": "SOT-23 transistor or diode D33",
+   "category": "chip",
+   "rect": [
+    95.9,
+    314.7,
+    9,
+    8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "d34",
+   "name": "SOT-23 transistor or diode D34",
+   "category": "chip",
+   "rect": [
+    122.7,
+    339.1,
+    9,
+    8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "d35",
+   "name": "SOT-23 transistor or diode D35",
+   "category": "chip",
+   "rect": [
+    95.2,
+    339.5,
+    9,
+    8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "d36",
+   "name": "SOT-23 transistor or diode D36",
+   "category": "chip",
+   "rect": [
+    122.0,
+    363.8,
+    9,
+    8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "d37",
+   "name": "SOT-23 transistor or diode D37",
+   "category": "chip",
+   "rect": [
+    94.5,
+    364.2,
+    9,
+    8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "d38",
+   "name": "SOT-23 transistor or diode D38",
+   "category": "chip",
+   "rect": [
+    121.3,
+    388.5,
+    9,
+    8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "d39",
+   "name": "SOT-23 transistor or diode D39",
+   "category": "chip",
+   "rect": [
+    93.7,
+    388.9,
+    9,
+    8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "d40",
+   "name": "SOT-23 transistor or diode D40",
+   "category": "chip",
+   "rect": [
+    120.6,
+    412.2,
+    9,
+    8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "d41",
+   "name": "SOT-23 transistor or diode D41",
+   "category": "chip",
+   "rect": [
+    93.0,
+    412.5,
+    9,
+    8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "d42",
+   "name": "SOT-23 transistor or diode D42",
+   "category": "chip",
+   "rect": [
+    119.8,
+    436.9,
+    9,
+    8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "d43",
+   "name": "SOT-23 transistor or diode D43",
+   "category": "chip",
+   "rect": [
+    92.3,
+    437.2,
+    9,
+    8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "d44",
+   "name": "SOT-23 transistor or diode D44",
+   "category": "chip",
+   "rect": [
+    119.1,
+    461.6,
+    9,
+    8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "d45",
+   "name": "SOT-23 transistor or diode D45",
+   "category": "chip",
+   "rect": [
+    91.6,
+    461.9,
+    9,
+    8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "d46",
+   "name": "SOT-23 transistor or diode D46",
+   "category": "chip",
+   "rect": [
+    118.4,
+    486.3,
+    9,
+    8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "d47",
+   "name": "SOT-23 transistor or diode D47",
+   "category": "chip",
+   "rect": [
+    90.9,
+    486.6,
+    9,
+    8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "d48",
+   "name": "SOT-23 transistor or diode D48",
+   "category": "chip",
+   "rect": [
+    117.7,
+    511.0,
+    9,
+    8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "d49",
+   "name": "SOT-23 transistor or diode D49",
+   "category": "chip",
+   "rect": [
+    90.1,
+    511.3,
+    9,
+    8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "d50",
+   "name": "SOT-23 transistor or diode D50",
+   "category": "chip",
+   "rect": [
+    116.9,
+    535.7,
+    9,
+    8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "d51",
+   "name": "SOT-23 transistor or diode D51",
+   "category": "chip",
+   "rect": [
+    89.4,
+    536.1,
+    9,
+    8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
+  },
+  {
+   "id": "d53",
+   "name": "SOT-23 transistor or diode D53",
+   "category": "chip",
+   "rect": [
+    88.7,
+    559.7,
+    9,
+    8
+   ],
+   "description": "Bottom-side part traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not list its value. The designator comes from the silkscreen."
   }
  ],
  "docs": {
