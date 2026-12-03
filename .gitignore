@@ -2,10 +2,40 @@ node_modules/
 dist/
 dist-single/
 dist-viewer/
-*.log
+coverage/
+.cache/
+.vite/
+*.tsbuildinfo
 
 # Desktop app copied to the root by tools/copy-desktop.mjs
 /SiliconBench.exe
 /SiliconBench
 /SiliconBench_*-setup.exe
+*.msi
+*.AppImage
+*.deb
+*.dmg
 /junit.xml
+
+# Recordings and frame dumps from headless checks
+*.mp4
+*.webm
+*.mkv
+*.gif
+frames/
+
+*.log
+npm-debug.log*
+*.tmp
+*.temp
+*.bak
+*.swp
+*.swo
+__pycache__/
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.code-workspace
+.env
+.env.*
