@@ -270,6 +270,7 @@ A project can carry its own documentation pages in `docs`. They appear in the **
 | `signals` | Live readouts of ports (`bin`, `hex`, `dec`) or pins (`level`) |
 | `controls` | Buttons that toggle or press board inputs |
 | `scenario` | Steps that `set` inputs, `press` buttons, `run` cycles and `expect` values, each with a pass or fail mark |
+| `fsm` | A state diagram tied to the running design. The state whose `code` equals bits `lsb`…`lsb + width - 1` of `port` is highlighted live. Each transition (`from`, `to`, `label`, optional `bend` in pixels) is clickable: it applies its `set` entries to the board inputs, then holds its `press` button for 200 ms |
 
 Pages are edited in the app: **Edit** opens the blocks as JSON with a live preview, **Add block** inserts a template and **Add PDF** turns a PDF on the device into a page. Edits are saved in the browser, and **Restore original** goes back to the project's pages. The pages move as `docs.json`, which `package_project.py --docs` and `build-single.mjs --docs` add to a package.
 

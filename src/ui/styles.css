@@ -828,3 +828,15 @@ body.sb-capturing .sb-pane { border-radius: 0; }
 .sb-seg7-pos { font: 11px var(--sb-mono); }
 .sb-seg7-tip { position: absolute; top: 100%; margin-top: 6px; width: max-content; max-width: min(260px, 70vw); padding: 6px 8px; background: var(--sb-surface); color: var(--sb-text); border: 1px solid var(--sb-border); border-radius: var(--sb-radius-s); box-shadow: var(--sb-shadow-1); font-size: var(--sb-text-s); z-index: 2; pointer-events: none; }
 .sb-seg7-explain { margin: 0; min-height: 2.6em; }
+.sb-fsm { display: block; width: 100%; max-width: 920px; height: auto; font: 600 11px var(--sb-font); }
+.sb-fsm text { text-anchor: middle; fill: var(--sb-text); stroke: none; pointer-events: none; }
+.sb-fsm .sb-fsm-code { font: 700 15px var(--sb-mono); }
+.sb-fsm-state rect { fill: var(--sb-surface-2); stroke: var(--sb-border-strong); stroke-width: 2; }
+.sb-fsm-state.sb-fsm-on rect { fill: var(--sb-accent-soft); stroke: var(--sb-accent); stroke-width: 3.5; }
+.sb-fsm marker path { fill: var(--sb-text-3); }
+.sb-fsm-edge { cursor: pointer; outline: none; }
+.sb-fsm-edge path { fill: none; stroke: var(--sb-text-3); stroke-width: 1.6; }
+.sb-fsm-edge rect { fill: var(--sb-surface); stroke: var(--sb-border); }
+.sb-fsm-edge.sb-fsm-next path { stroke: var(--sb-accent); stroke-width: 2.4; }
+.sb-fsm-edge.sb-fsm-next rect { stroke: var(--sb-accent); }
+.sb-fsm-edge:hover rect, .sb-fsm-edge:focus-visible rect { fill: var(--sb-accent-soft); stroke: var(--sb-focus); stroke-width: 2; }

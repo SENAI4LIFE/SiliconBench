@@ -3,7 +3,7 @@ import { pdfBlob, resourceBlob } from "./resources.ts";
 import { diagnostic } from "./diagnostics.ts";
 import { bindMomentary } from "./interaction.ts";
 import { fingerprint, readCache } from "./identity.ts";
-import { renderMarkdown, validateDocs, type DocBlock, type DocPage, type ScenarioStep } from "../core/docs.ts";
+import { renderMarkdown, validateDocs, type DocBlock, type DocPage, type FsmTransition, type ScenarioStep } from "../core/docs.ts";
 import { $, download, esc, h, storage } from "./dom.ts";
 import { t } from "./i18n.ts";
 import { icon } from "./icons.ts";
@@ -19,6 +19,7 @@ const templates = (): Record<string, DocBlock> => ({
   scenario: { type: "scenario", title: t("Scenario"), steps: [{ label: t("Set SW0"), set: [["sw", 0, 1]], run: 1000, expect: [{ port: "ledr", value: "0b1" }] }] },
   image: { type: "image", src: "data:image/svg+xml;base64,", alt: t("Describe the image") },
   pdf: { type: "pdf", src: "https://example.com/document.pdf", title: t("Document"), height: 640 },
+  fsm: { type: "fsm", port: "ledr", width: 1, states: [{ code: 0, name: "S0", x: 80, y: 70 }, { code: 1, name: "S1", x: 300, y: 70 }], transitions: [{ from: 0, to: 1, label: "SW0 = 1", set: [["sw", 0, 1]] }, { from: 1, to: 0, label: "SW0 = 0", set: [["sw", 0, 0]], bend: 40 }] },
   display: { type: "display", title: t("Display readings"), positions: ["HEX1", "HEX0"], cases: [{ label: t("Reading"), value: "42", notes: [t("What the left digit means"), t("What the right digit means")] }] }
 });
 
@@ -244,6 +245,26 @@ export class Notebook {
         break;
       }
       case "display": renderDisplay(el, b.title, b.positions, b.cases); break;
+      case "fsm": {
+        el.innerHTML = `${b.title ? `<h4>${esc(b.title)}</h4>` : ""}${fsmSvg(b.states, b.transitions)}<p class="sb-note" data-fsm-detail></p>`;
+        const mask = (1n << BigInt(b.width ?? 4)) - 1n, detail = $(el, "[data-fsm-detail]");
+        el.querySelectorAll<SVGGElement>("[data-edge]").forEach((edge) => {
+          const tr = b.transitions[Number(edge.dataset.edge)];
+          edge.onclick = () => this.fire(tr);
+          edge.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); this.fire(tr); } };
+        });
+        const update = () => {
+          const v = this.value({ port: b.port }), code = v === null ? null : Number((v >> BigInt(b.lsb ?? 0)) & mask);
+          const state = b.states.find((x) => x.code === code);
+          el.querySelectorAll<SVGGElement>("[data-state]").forEach((node) => node.classList.toggle("sb-fsm-on", Number(node.dataset.state) === code));
+          el.querySelectorAll<SVGGElement>("[data-edge]").forEach((edge) => edge.classList.toggle("sb-fsm-next", b.transitions[Number(edge.dataset.edge)].from === code));
+          const txt = state ? `${state.name}${state.detail ? ` · ${state.detail}` : ""}` : code === null ? "—" : `${code}`;
+          if (detail.textContent !== txt) detail.textContent = txt;
+        };
+        update();
+        this.live.push(update);
+        break;
+      }
       case "scenario": {
         if (this.bench()?.board === undefined) {
           el.innerHTML = `<h4>${esc(b.title)}</h4>${b.description ? renderMarkdown(b.description) : ""}<p class="sb-note">${t("Not applicable without an FPGA board.")}</p>`;
@@ -256,6 +277,17 @@ export class Notebook {
       }
     }
     return el;
+  }
+
+  /** Drives the board along a transition: switch positions first, then one press held past the input filter. */
+  private fire(tr: FsmTransition) {
+    const b = this.bench();
+    if (!b?.host) return;
+    for (const [input, index, value] of tr.set ?? []) b.setInput(input, index, value);
+    if (!tr.press) return;
+    const [input, index] = tr.press, wait = tr.set?.length ? 150 : 0;
+    setTimeout(() => { if (!this.disposed) b.setInput(input, index, 1); }, wait);
+    setTimeout(() => { if (!this.disposed) b.setInput(input, index, 0); }, wait + 200);
   }
 
   private async runScenario(el: HTMLElement, steps: ScenarioStep[]) {
@@ -290,3 +322,26 @@ export class Notebook {
 
 }
 
+const NODE_H = 26;
+const halfWidth = (name: string) => Math.max(48, name.length * 3.6 + 12);
+/** State diagram: rounded boxes at the authored centres and clickable arrows, curved by `bend` pixels. */
+function fsmSvg(states: { code: number; name: string; x: number; y: number }[], transitions: FsmTransition[]): string {
+  const at = new Map(states.map((x) => [x.code, x]));
+  const w = Math.max(...states.map((x) => x.x + halfWidth(x.name))) + 16, hgt = Math.max(...states.map((x) => x.y)) + NODE_H + 16;
+  const edges = transitions.map((tr, i) => {
+    const a = at.get(tr.from)!, z = at.get(tr.to)!, dx = z.x - a.x, dy = z.y - a.y, len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len, ny = dx / len, bend = tr.bend ?? 0;
+    const cx = (a.x + z.x) / 2 + nx * bend * 2, cy = (a.y + z.y) / 2 + ny * bend * 2;
+    // Leaves and enters each box on its border, along the line to the curve's control point.
+    const border = (p: { x: number; y: number; name: string }, gap: number) => {
+      const ux = cx - p.x, uy = cy - p.y, k = Math.min(halfWidth(p.name) / Math.abs(ux || 1e-9), NODE_H / Math.abs(uy || 1e-9));
+      const l = Math.hypot(ux, uy) || 1;
+      return [p.x + ux * k + ux / l * gap, p.y + uy * k + uy / l * gap];
+    };
+    const [x1, y1] = border(a, 0), [x2, y2] = border(z, 3), lx = (a.x + z.x) / 2 + nx * bend, ly = (a.y + z.y) / 2 + ny * bend;
+    const lw = tr.label.length * 6.2 + 12;
+    return `<g class="sb-fsm-edge" data-edge="${i}" role="button" tabindex="0" aria-label="${esc(tr.label)}"><path d="M${x1} ${y1}Q${cx} ${cy} ${x2} ${y2}" marker-end="url(#sb-fsm-arrow)"/><rect x="${lx - lw / 2}" y="${ly - 10}" width="${lw}" height="20" rx="10"/><text x="${lx}" y="${ly + 4}">${esc(tr.label)}</text></g>`;
+  }).join("");
+  const nodes = states.map((x) => `<g class="sb-fsm-state" data-state="${x.code}"><rect x="${x.x - halfWidth(x.name)}" y="${x.y - NODE_H}" width="${2 * halfWidth(x.name)}" height="${2 * NODE_H}" rx="14"/><text x="${x.x}" y="${x.y - 4}" class="sb-fsm-code">${x.code.toString(16).toUpperCase()}</text><text x="${x.x}" y="${x.y + 13}">${esc(x.name)}</text></g>`).join("");
+  return `<svg class="sb-fsm" viewBox="0 0 ${w} ${hgt}" role="img"><defs><marker id="sb-fsm-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z"/></marker></defs>${edges}${nodes}</svg>`;
+}

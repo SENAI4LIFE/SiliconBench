@@ -7,7 +7,13 @@ export type DocBlock =
   | { type: "signals"; title?: string; items: { label: string; port?: string; pin?: string; format?: "bin" | "hex" | "dec" | "level" }[] }
   | { type: "controls"; title?: string; items: { label: string; input: string; index: number; action: "toggle" | "press" }[] }
   | { type: "scenario"; title: string; description?: string; steps: ScenarioStep[] }
-  | { type: "display"; title?: string; positions: string[]; cases: DisplayCase[] };
+  | { type: "display"; title?: string; positions: string[]; cases: DisplayCase[] }
+  | { type: "fsm"; title?: string; port: string; lsb?: number; width?: number; states: FsmState[]; transitions: FsmTransition[] };
+
+/** A state drawn at (x, y); it is current while the port bits [lsb, lsb + width) equal its code. */
+export interface FsmState { code: number; name: string; x: number; y: number; detail?: string }
+/** An arrow between two state codes. Clicking it applies `set` to the board inputs, then presses `press`. */
+export interface FsmTransition { from: number; to: number; label: string; set?: [input: string, index: number, value: number][]; press?: [input: string, index: number]; bend?: number }
 
 /** One reading of a row of seven-segment digits, with what each digit means. */
 export interface DisplayCase { label: string; value: string; notes: string[]; summary?: string }
@@ -78,6 +84,25 @@ export function validateDocs(raw: unknown): DocPage[] {
             if (typeof c.value !== "string" || c.value.length !== b.positions.length || !DISPLAY_CHARS.test(c.value)) throw new Error(`${at}: value needs one character 0-9, A-F, - or space per position`);
             if (!Array.isArray(c.notes) || c.notes.length !== b.positions.length || !c.notes.every((x) => short(x, 600))) throw new Error(`${at}: notes need one text per position`);
             if (c.summary !== undefined && !short(c.summary, 600)) throw new Error(`${at}: summary must be text`);
+          });
+          break;
+        }
+        case "fsm": {
+          const num = (v: unknown, lo: number, hi: number) => typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi;
+          const text = (v: unknown, n: number) => typeof v === "string" && v.length <= n;
+          if (!text(b.port, 64) || !b.port || (b.lsb !== undefined && !(Number.isInteger(b.lsb) && num(b.lsb, 0, 63))) || (b.width !== undefined && !(Number.isInteger(b.width) && num(b.width, 1, 16)))) throw new Error(`${where}: fsm needs a port, lsb 0 to 63 and width 1 to 16`);
+          if (!Array.isArray(b.states) || b.states.length < 1 || b.states.length > 64) throw new Error(`${where}: fsm needs 1 to 64 states`);
+          const codes = new Set<number>();
+          b.states.forEach((x, n) => {
+            if (!x || !Number.isInteger(x.code) || !num(x.code, 0, 65535) || codes.has(x.code) || !text(x.name, 40) || !x.name.trim() || !num(x.x, 0, 4000) || !num(x.y, 0, 4000) || (x.detail !== undefined && !text(x.detail, 2000))) throw new Error(`${where}, state ${n + 1}: needs a unique code, a name up to 40 characters and x, y from 0 to 4000`);
+            codes.add(x.code);
+          });
+          if (!Array.isArray(b.transitions) || b.transitions.length > 256) throw new Error(`${where}: fsm allows up to 256 transitions`);
+          b.transitions.forEach((x, n) => {
+            const at = `${where}, transition ${n + 1}`;
+            if (!x || !codes.has(x.from) || !codes.has(x.to) || x.from === x.to || !text(x.label, 80) || (x.bend !== undefined && !num(x.bend, -400, 400))) throw new Error(`${at}: needs two different known state codes and a label up to 80 characters`);
+            if (x.set !== undefined && !(Array.isArray(x.set) && x.set.length <= 32 && x.set.every((v) => Array.isArray(v) && typeof v[0] === "string" && Number.isInteger(v[1]) && num(v[1], 0, 1023) && (v[2] === 0 || v[2] === 1)))) throw new Error(`${at}: set must be [input, index, 0 or 1] entries`);
+            if (x.press !== undefined && !(Array.isArray(x.press) && typeof x.press[0] === "string" && Number.isInteger(x.press[1]) && num(x.press[1], 0, 1023))) throw new Error(`${at}: press must be [input, index]`);
           });
           break;
         }
