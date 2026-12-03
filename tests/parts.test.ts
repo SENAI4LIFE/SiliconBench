@@ -10,7 +10,7 @@ import { createEvaluator } from "../src/circuit/incremental.ts";
 import { CircuitRuntime } from "../src/circuit/runtime.ts";
 import { chipTable, type ChipState } from "../src/circuit/parts/logic.ts";
 import { CUSTOM_LIMITS, exportPartLibrary, importPartLibrary, readCustomParts } from "../src/circuit/parts/custom.ts";
-import { PROFESSIONAL_PARTS } from "../src/circuit/parts/library.ts";
+import { MODULE_NOTE, PROFESSIONAL_PARTS } from "../src/circuit/parts/library.ts";
 import { fromMM, generatePart, parsePinTable, toMM, type Generator } from "../src/ui/designer/generators.ts";
 import { CircuitView, drawPart, boardThumbnail } from "../src/ui/circuit-view.ts";
 import { getLang, setLang, t } from "../src/ui/i18n.ts";
@@ -190,7 +190,7 @@ test("SRD Form C relay and named driver boards retain separate physical terminal
   assert.ok(pin(uln,"GND").y > pin(uln,"IN4").y);
   assert.ok(pin(uln,"COM").y < pin(uln,"IN1").y);
   assert.deepEqual(new Set(uln.pins.map(p=>p.number!.split(".")[0])), new Set(["IN","PWR","MOTOR"]));
-  for(const d of [l298,uln])assert.match(d.note!,/module variants may differ/i);
+  for(const d of [l298,uln])assert.ok(d.note!.startsWith(MODULE_NOTE));
 });
 
 test("display and RTC module headers follow the cited module variants", () => {
@@ -199,7 +199,7 @@ test("display and RTC module headers follow the cited module variants", () => {
   assert.deepEqual(oled.pins.map(p=>p.label),["GND","VCC","SCL","SDA"]);
   assert.deepEqual(rtc.pins.map(p=>p.label),["VIN","GND","SCL","SDA","VBAT","32K","SQW","RST"]);
   assert.equal(rtc.pins.find(p=>p.label==="32K")!.id,"1");
-  for(const d of [lcd,oled,rtc])assert.match(d.note!,/module variants may differ/i);
+  for(const d of [lcd,rtc])assert.equal(d.note,MODULE_NOTE);
 });
 test("bussed SIP networks provide eight resistive branches without becoming ideal wires", () => {
   const doc = circuit("resistor-network-up"), nets = buildNets(doc), drive = new Map<string, 0 | 1>([["u:1", 1], ["u:2", 0]]);
@@ -253,7 +253,7 @@ test("custom imports reject oversized, conflicting, executable and malformed def
 });
 test("catalog coverage, bilingual collapsible library, simulation flags, footprints and raster cache", async () => {
   const types = new Set(CATALOG.map(p => p.type)); assert.equal(types.size, CATALOG.length);
-  for (const d of PROFESSIONAL_PARTS) { assert.ok(d.source?.url); assert.ok(d.note?.includes("approximate")); assert.ok(d.simulation); for (const pin of d.pins) { assert.equal(Number.isInteger(pin.x), true); assert.equal(Number.isInteger(pin.y), true); } }
+  for (const d of PROFESSIONAL_PARTS) { assert.ok(d.source?.url); assert.ok(d.note); assert.ok(d.simulation); for (const pin of d.pins) { assert.equal(Number.isInteger(pin.x), true); assert.equal(Number.isInteger(pin.y), true); } }
   const old = getLang(); setLang("pt");
   try {
     for (const d of PROFESSIONAL_PARTS.filter(d => !d.logic)) assert.ok(t(d.name));

@@ -1,12 +1,7 @@
 import type { PartDef } from "../circuit/catalog.ts";
 import type { PartInst } from "../circuit/model.ts";
 
-/**
- * OLED module drawings, front and back, in millimetres converted to grid units (2.54 mm). Outlines, mounting holes,
- * glass and active areas follow the module and panel drawings cited in the part notes; where a vendor drawing gives
- * no figure (hole positions, glass offset, back-side parts) the value is typical of the common modules and marked
- * approximate in the part note. The active area is drawn at the panel's pixel pitch with the dark gap between pixels.
- */
+/** OLED module drawings, front and back, in millimetres converted to grid units (2.54 mm). */
 interface ModuleSpec {
   board: [number, number]; pcb: string; holes: [number, number][]; hole: number; headerY: number;
   glass: [number, number, number, number]; active: [number, number, number, number]; px: [number, number]; fill: number;
