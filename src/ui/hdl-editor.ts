@@ -1,7 +1,8 @@
 import { normalizeProject, PROJECT_FORMAT, PROJECT_FORMAT_VERSION, type ProjectPackage } from "../core/project.ts";
-import { SOURCE_LIMITS, synthesize, validateSources, validateTop, type SourceFile } from "../core/synth.ts";
+import { GENERIC, isVhdl, SOURCE_LIMITS, synthesize, synthesizeVhdl, validateSources, validateTop, VHDL_STANDARDS, type SourceFile, type VhdlOptions } from "../core/synth.ts";
 import { diagnostic } from "./diagnostics.ts";
-import { $, esc, h } from "./dom.ts";
+import { $, esc, h, storage } from "./dom.ts";
+import { GHDL_BRIDGE_START, ghdlBridge } from "./ghdl-link.ts";
 import { t } from "./i18n.ts";
 import { loadYosys } from "./yosys-loader.ts";
 
@@ -26,10 +27,19 @@ export function editHdl(options: EditorOptions): void {
         <label>${t("Clock (Hz)")}<input class="sb-input" data-clock type="number" min="1" max="1000000000" step="any" required></label>
       </div>
       <h3>${t("Source files")}</h3>
-      <p class="sb-note">${t("Up to 32 .v/.sv files, 1 MiB per file and 4 MiB total. File order is compilation order.")}</p>
+      <p class="sb-note">${t("Up to 32 .v/.sv or .vhd/.vhdl files, 1 MiB per file and 4 MiB total. File order is compilation order.")}</p>
       <div data-sources></div>
       <div class="sb-group"><button type="button" class="sb-btn" data-add>${t("Add source")}</button>
-        <label class="sb-btn">${t("Upload sources")}<input class="sb-visually-hidden" type="file" accept=".v,.sv" multiple data-upload></label></div>
+        <label class="sb-btn">${t("Upload sources")}<input class="sb-visually-hidden" type="file" accept=".v,.sv,.vhd,.vhdl" multiple data-upload></label></div>
+      <section data-vhdl hidden>
+        <h3>${t("VHDL with GHDL")}</h3>
+        <p class="sb-note">${t("VHDL is synthesised by GHDL on this computer through a local bridge. Start it with: node tools/ghdl-bridge.mjs, then paste the address it prints.")}</p>
+        <div class="sb-form">
+          <label>${t("GHDL bridge address")}<input class="sb-input" data-ghdl-url placeholder="ws://127.0.0.1:8767/?token=…" spellcheck="false" autocomplete="off"></label>
+          <label>${t("VHDL standard")}<select class="sb-select" data-std>${VHDL_STANDARDS.map(v => `<option value="${v}">${{ "08": "VHDL-2008", "93c": "VHDL-1993", "87": "VHDL-1987" }[v]}</option>`).join("")}</select></label>
+          <label>${t("Generics (NAME=VALUE, comma separated)")}<input class="sb-input" data-generics spellcheck="false" placeholder="CLK_HZ=1000"></label>
+        </div>
+      </section>
       <h3>${t("Constraints file")}</h3>
       <label>${t("File name")}<input class="sb-input" data-constraints-name required></label>
       <label>${t("Constraints (.qsf, .xdc, .pcf)")}<textarea class="sb-input" data-constraints rows="6" spellcheck="false"></textarea></label>
@@ -48,6 +58,15 @@ export function editHdl(options: EditorOptions): void {
   field<HTMLInputElement>("[data-clock]").value = String(original?.clockHz ?? options.clockHz ?? 1000);
   field<HTMLInputElement>("[data-constraints-name]").value = original?.constraints?.name ?? "pins.qsf";
   field<HTMLTextAreaElement>("[data-constraints]").value = original?.constraints?.text ?? "";
+  field<HTMLSelectElement>("[data-std]").value = original?.vhdl?.std ?? "08";
+  field<HTMLInputElement>("[data-generics]").value = original?.vhdl?.generics.join(", ") ?? "";
+  field<HTMLInputElement>("[data-ghdl-url]").value = storage.get("ghdl-bridge") ?? "";
+  const refreshLanguage = () => { field("[data-vhdl]").hidden = !sources().some(f => isVhdl(f.name)); };
+  const vhdlOptions = (): VhdlOptions => {
+    const generics = field<HTMLInputElement>("[data-generics]").value.split(",").map(g => g.trim()).filter(Boolean);
+    if (!generics.every(g => GENERIC.test(g))) throw new Error("Generics must be NAME=VALUE pairs");
+    return { std: field<HTMLSelectElement>("[data-std]").value as VhdlOptions["std"], generics };
+  };
   const report = (error: unknown) => { const el = field("[data-error]"); el.textContent = diagnostic(error); el.hidden = false; };
   let busy = false;
   let compilation: AbortController | undefined;
@@ -62,7 +81,7 @@ export function editHdl(options: EditorOptions): void {
   const add = (source: SourceFile) => {
     const row = h("section", { "data-source": "" });
     row.innerHTML = `<div class="sb-group"><label>${t("File name")}<input class="sb-input" required maxlength="128"></label><button type="button" class="sb-btn">${t("Remove source")}</button></div>
-      <label>${t("Verilog / SystemVerilog")}<textarea class="sb-input" rows="10" spellcheck="false"></textarea></label>`;
+      <label>${t("HDL source")}<textarea class="sb-input" rows="10" spellcheck="false"></textarea></label>`;
     $<HTMLInputElement>(row, "input").value = source.name;
     $<HTMLTextAreaElement>(row, "textarea").value = source.text;
     const labelSource = () => {
@@ -70,20 +89,22 @@ export function editHdl(options: EditorOptions): void {
       row.setAttribute("role", "group");
       row.setAttribute("aria-label", t("Source file: {name}", { name }));
       $<HTMLInputElement>(row, "input").setAttribute("aria-label", t("File name: {name}", { name }));
-      $<HTMLTextAreaElement>(row, "textarea").setAttribute("aria-label", t("Verilog / SystemVerilog: {name}", { name }));
+      $<HTMLTextAreaElement>(row, "textarea").setAttribute("aria-label", t("HDL source: {name}", { name }));
       $<HTMLButtonElement>(row, "button").setAttribute("aria-label", t("Remove source: {name}", { name }));
     };
-    $<HTMLInputElement>(row, "input").oninput = labelSource;
+    $<HTMLInputElement>(row, "input").oninput = () => { labelSource(); refreshLanguage(); };
     labelSource();
-    $<HTMLButtonElement>(row, "button").onclick = () => row.remove();
+    $<HTMLButtonElement>(row, "button").onclick = () => { row.remove(); refreshLanguage(); };
     field("[data-sources]").appendChild(row);
+    refreshLanguage();
   };
   (original?.sources ?? [{ name: "top.v", text: "" }]).forEach(add);
   field("[data-add]").onclick = () => {
     const current = sources();
-    if (current.length >= SOURCE_LIMITS.count) { report(new Error("Sources must contain between 1 and 32 Verilog files")); return; }
-    let i = 1; while (current.some(f => f.name.toLowerCase() === `source${i}.v`)) i++;
-    add({ name: `source${i}.v`, text: "" });
+    if (current.length >= SOURCE_LIMITS.count) { report(new Error("Sources must contain between 1 and 32 HDL files")); return; }
+    const ext = current.some(f => isVhdl(f.name)) ? "vhd" : "v";
+    let i = 1; while (current.some(f => f.name.toLowerCase() === `source${i}.${ext}`)) i++;
+    add({ name: `source${i}.${ext}`, text: "" });
   };
   field<HTMLInputElement>("[data-upload]").onchange = async event => {
     const input = event.target as HTMLInputElement, files = [...input.files ?? []];
@@ -91,7 +112,7 @@ export function editHdl(options: EditorOptions): void {
     setBusy(true);
     try {
       if (files.some(f => f.size > SOURCE_LIMITS.fileBytes)) throw new Error("Uploaded sources must each fit within 1 MiB");
-      if (files.length > SOURCE_LIMITS.count) throw new Error("Sources must contain between 1 and 32 Verilog files");
+      if (files.length > SOURCE_LIMITS.count) throw new Error("Sources must contain between 1 and 32 HDL files");
       const incoming = await Promise.all(files.map(async f => ({ name: f.name, text: await f.text() })));
       validateSources(incoming);
       const merged = sources();
@@ -130,7 +151,10 @@ export function editHdl(options: EditorOptions): void {
     field("[data-log-panel]").hidden = true;
     try {
       const checked = validateSources(sources()), top = field<HTMLInputElement>("[data-top]").value.trim();
-      validateTop(top);
+      const vhdl = checked.some(f => isVhdl(f.name)) ? vhdlOptions() : undefined;
+      if (!vhdl) validateTop(top);
+      const bridgeUrl = field<HTMLInputElement>("[data-ghdl-url]").value.trim();
+      if (vhdl && !bridgeUrl) throw new Error(GHDL_BRIDGE_START);
       const constraints = { name: field<HTMLInputElement>("[data-constraints-name]").value, text: field<HTMLTextAreaElement>("[data-constraints]").value };
       if (!/\.(qsf|xdc|pcf)$/i.test(constraints.name) || new TextEncoder().encode(constraints.text).length > SOURCE_LIMITS.fileBytes)
         throw new Error("Constraints must fit within 1 MiB and use a .qsf, .xdc or .pcf filename");
@@ -141,20 +165,27 @@ export function editHdl(options: EditorOptions): void {
       const signal = compilation.signal;
       const progress = field("[data-progress]"), meter = field<HTMLProgressElement>("[data-meter]");
       progress.hidden = false;
-      const backend = await loadYosys(value => {
-        if (value.phase === "download") {
-          progress.textContent = t("Downloading Yosys: {done} / {total} MB", { done: ((value.done ?? 0) / 1e6).toFixed(1), total: ((value.total ?? 0) / 1e6).toFixed(1) });
-          meter.hidden = false; meter.max = value.total ?? 1; meter.value = value.done ?? 0;
-        } else {
-          meter.hidden = true; progress.textContent = t(value.phase === "loading" ? "Loading Yosys" : "Synthesising Verilog");
-        }
-      }, { signal });
-      const result = await synthesize(checked, top, backend);
+      let result: { netlist: string; log: string };
+      if (vhdl) {
+        storage.set("ghdl-bridge", bridgeUrl);
+        progress.textContent = t("Synthesising VHDL with GHDL");
+        result = await synthesizeVhdl(checked, top, vhdl, ghdlBridge(bridgeUrl, { signal }));
+      } else {
+        const backend = await loadYosys(value => {
+          if (value.phase === "download") {
+            progress.textContent = t("Downloading Yosys: {done} / {total} MB", { done: ((value.done ?? 0) / 1e6).toFixed(1), total: ((value.total ?? 0) / 1e6).toFixed(1) });
+            meter.hidden = false; meter.max = value.total ?? 1; meter.value = value.done ?? 0;
+          } else {
+            meter.hidden = true; progress.textContent = t(value.phase === "loading" ? "Loading Yosys" : "Synthesising Verilog");
+          }
+        }, { signal });
+        result = await synthesize(checked, top, backend);
+      }
       signal.throwIfAborted();
       field("[data-log]").textContent = result.log; field("[data-log-panel]").hidden = false;
       const project = normalizeProject({ ...original, format: PROJECT_FORMAT, formatVersion: PROJECT_FORMAT_VERSION,
         name: original?.name ?? top, board: field<HTMLSelectElement>("[data-board]").value,
-        clockHz, top, netlist: result.netlist, sources: checked, constraints });
+        clockHz, top, netlist: result.netlist, sources: checked, constraints, vhdl });
       progress.textContent = t("Starting simulation");
       if (await options.open(project)) dialog.close();
       else report(new Error("Could not load the compiled project; check the project error"));

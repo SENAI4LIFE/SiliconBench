@@ -3,7 +3,7 @@ import { assertCircuitLimits } from "../circuit/model.ts";
 import { readCustomParts } from "../circuit/parts/custom.ts";
 import { validateDocs, type DocPage } from "./docs.ts";
 import { validateTests, type TestSuite } from "./tests.ts";
-import { validateSources, type SourceFile } from "./synth.ts";
+import { validateSources, validateVhdlOptions, type SourceFile, type VhdlOptions } from "./synth.ts";
 
 export const PROJECT_FORMAT = "siliconbench-project";
 export const PROJECT_FORMAT_VERSION = 1;
@@ -17,6 +17,8 @@ export interface ProjectPackage {
   clockHz: number;
   netlist?: string;
   sources?: SourceFile[];
+  /** GHDL settings used when the sources are VHDL. */
+  vhdl?: VhdlOptions;
   constraints?: { name: string; text: string };
   details?: [string, string][];
   roles?: Record<string, string>;
@@ -76,7 +78,7 @@ export function normalizeProject(raw: unknown): ProjectPackage {
     if (p.roleLabel !== undefined && typeof p.roleLabel !== "string") throw new Error("Project roleLabel must be a string");
     assertCircuitLimits(p.circuit);
     const circuit = p.circuit as { customParts?: unknown } | undefined;
-    return { ...p, ...(circuit?.customParts !== undefined ? { circuit: { ...circuit, customParts: readCustomParts(circuit.customParts) } } : {}), clockHz: rate(p.clockHz), ...(p.sources !== undefined ? { sources: validateSources(p.sources) } : {}), ...(p.docs !== undefined ? { docs: validateDocs(p.docs) } : {}), ...(p.tests !== undefined ? { tests: validateTests(p.tests) } : {}), ...(p.bitstream !== undefined ? { bitstream: validateBitstream(p.bitstream) } : {}) };
+    return { ...p, ...(circuit?.customParts !== undefined ? { circuit: { ...circuit, customParts: readCustomParts(circuit.customParts) } } : {}), clockHz: rate(p.clockHz), ...(p.sources !== undefined ? { sources: validateSources(p.sources) } : {}), ...(p.vhdl !== undefined ? { vhdl: typeof __VIEWER_BUILD__ !== "undefined" && __VIEWER_BUILD__ ? undefined : validateVhdlOptions(p.vhdl) } : {}), ...(p.docs !== undefined ? { docs: validateDocs(p.docs) } : {}), ...(p.tests !== undefined ? { tests: validateTests(p.tests) } : {}), ...(p.bitstream !== undefined ? { bitstream: validateBitstream(p.bitstream) } : {}) };
   }
   if (r.format !== undefined) throw new Error(`Unknown project format ${String(r.format)}`);
   if (typeof r.netlist === "string") {

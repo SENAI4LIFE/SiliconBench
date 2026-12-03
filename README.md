@@ -302,6 +302,18 @@ Later compiles may reuse the browser's HTTP cache, subject to settings and evict
 
 **Português:** a primeira compilação pede autorização para baixar cerca de 80 MB do YoWASP Yosys 0.70.1258 (licença ISC) do jsDelivr. O HDL é processado localmente no dispositivo e não é enviado. O jsDelivr recebe seu endereço IP e metadados das requisições, como navegador e arquivos solicitados; os downloads omitem credenciais e informações de referência. O tamanho e o SHA-256 de todos os arquivos são verificados antes da execução em um Web Worker dedicado. O cache depende das configurações e pode ser removido; a compilação offline exige todos os arquivos em cache e não é garantida, inclusive no aplicativo desktop e nos visualizadores HTML. Se os arquivos estiverem indisponíveis, conecte-se à internet e escolha **Compilar e simular** para tentar novamente. **Cancelar** ou Escape interrompe o download e a síntese e restaura o editor; há um tempo limite de dois minutos.
 
+### Compile VHDL in the app
+
+VHDL is synthesised by GHDL (GPL-2.0, installed separately) on your computer, the same `ghdl -a` and `ghdl --synth --out=verilog` flow as `tools/package_project.py`. Start the local bridge and paste the address it prints into the HDL editor:
+
+```bash
+node tools/ghdl-bridge.mjs            # or: --ghdl path/to/ghdl, --port 8767
+```
+
+Upload or add `.vhd` / `.vhdl` sources in compilation order (packages first), then set the top entity, the VHDL standard (2008, 1993 or 1987) and any top-level generics as `NAME=VALUE`, comma separated. Sources must be all Verilog or all VHDL. The bridge listens on 127.0.0.1 only, requires the printed token, runs GHDL without a shell in a temporary folder that it deletes afterwards and stops each step after two minutes. The project keeps the sources and the GHDL settings; exported HTML viewers contain only the netlist, so they still open without GHDL.
+
+**Português:** o VHDL é sintetizado pelo GHDL no próprio computador. Inicie `node tools/ghdl-bridge.mjs`, cole no editor HDL o endereço exibido (com o token), adicione os arquivos `.vhd`/`.vhdl` na ordem de compilação e informe a entidade de topo, o padrão VHDL e os generics. O visualizador HTML continua usando apenas a netlist.
+
 ## HTML viewer and single file
 
 **Export → HTML viewer of the project (single file)** writes one self-contained HTML file with the open project, its board, docs (images and PDFs embedded), tests and circuit, including the edits made in the app. Simulation opens offline in a modern browser; in-app HDL compilation needs the separately downloaded compiler assets described above. The viewer can itself export again, so a project page is updated by opening it, editing and exporting, with no rebuild. The web build and the desktop app ship the viewer template (`viewer.html`); a single-file page carries it within itself.
@@ -427,7 +439,7 @@ src/ui/         workbench, board views, 3D, circuit view, analyser, instruments,
 
 SiliconBench states what it does not model rather than show a wrong result:
 
-In-app synthesis accepts Verilog and SystemVerilog supported by Yosys; VHDL still needs GHDL through `tools/package_project.py`. The first compile downloads Yosys from jsDelivr after confirmation. Synthesis does not remove the simulator's model limits; any remaining Yosys `$` cell instance is rejected with its cell name.
+In-app synthesis accepts Verilog and SystemVerilog supported by Yosys; VHDL needs GHDL, through `tools/ghdl-bridge.mjs` in the editor or `tools/package_project.py`. The first compile downloads Yosys from jsDelivr after confirmation. Synthesis does not remove the simulator's model limits; any remaining Yosys `$` cell instance is rejected with its cell name.
 
 | Area | Not modelled |
 |---|---|
@@ -505,7 +517,7 @@ SiliconBench/
 │   ├── mcu/                ATmega328P (avr8js) and the ESP32 bridge client
 │   ├── ui/                 workbench, views, analyser/, instruments/, library, export
 │   └── main.ts             app shell
-├── tools/                  packaging, single-file build, CI test command, PCB converter, ESP32 bridge
+├── tools/                  packaging, single-file build, CI test command, PCB converter, ESP32 and GHDL bridges
 │   └── mcp/                MCP server and its tools
 ├── src-tauri/              desktop app (Tauri config, icons, Rust entry point)
 ├── tests/                  node --test suites and JUnit fixtures

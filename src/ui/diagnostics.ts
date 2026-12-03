@@ -3,7 +3,7 @@ import { addTranslations, t } from "./i18n.ts";
 // Workers and MCU snapshots carry English diagnostics. Match only complete known
 // templates at the display boundary, preserving identifiers and user-supplied values.
 const TEMPLATES: Record<string, string> = {
-  "Sources must contain between 1 and 32 Verilog files": "As fontes devem conter entre 1 e 32 arquivos Verilog",
+  "Sources must contain between 1 and 32 HDL files": "As fontes devem conter entre 1 e 32 arquivos HDL",
   "Each source needs a name and text": "Cada fonte precisa de um nome e de um texto",
   "Invalid source filename: {name}": "Nome de arquivo-fonte inválido: {name}",
   "The source filename out.v is reserved for synthesis output": "O nome de arquivo-fonte out.v é reservado para a saída da síntese",
@@ -162,6 +162,23 @@ const TEMPLATES: Record<string, string> = {
   "{where}: {output} has {count} LEDs": "{where}: {output} tem {count} LEDs",
   "{where}: expectation needs port, pin, display or leds": "{where}: a expectativa precisa de port, pin, display ou leds"
 };
+// GHDL editor diagnostics: the HTML viewer has no editor, so they stay out of its bundle.
+if (typeof __VIEWER_BUILD__ === "undefined" || !__VIEWER_BUILD__) Object.assign(TEMPLATES, {
+  "Sources must be all Verilog or all VHDL": "As fontes devem ser todas Verilog ou todas VHDL",
+  "VHDL sources are synthesised by GHDL, not Yosys": "Fontes VHDL são sintetizadas pelo GHDL, não pelo Yosys",
+  "GHDL synthesis needs .vhd or .vhdl sources": "A síntese com GHDL exige fontes .vhd ou .vhdl",
+  "Top entity must be a VHDL identifier of at most 128 characters": "A entidade de topo deve ser um identificador VHDL com no máximo 128 caracteres",
+  "VHDL standard must be 08, 93c or 87": "O padrão VHDL deve ser 08, 93c ou 87",
+  "Generics must be NAME=VALUE pairs": "Os generics devem ser pares NOME=VALOR",
+  "GHDL synthesis failed: {reason}": "Falha na síntese com GHDL: {reason}",
+  "GHDL did not produce a Verilog netlist: {log}": "O GHDL não produziu uma netlist Verilog: {log}",
+  "Start the GHDL bridge with: node tools/ghdl-bridge.mjs": "Inicie a ponte GHDL com: node tools/ghdl-bridge.mjs",
+  "Use the ws://127.0.0.1 address with the token that the GHDL bridge prints": "Use o endereço ws://127.0.0.1 com o token exibido pela ponte GHDL",
+  "Sources exceed the 4 MiB bridge message limit": "As fontes excedem o limite de 4 MiB por mensagem da ponte",
+  "GHDL synthesis cancelled": "Síntese com GHDL cancelada",
+  "GHDL synthesis timed out": "O tempo limite da síntese com GHDL foi excedido",
+  "The GHDL bridge closed the connection": "A ponte GHDL encerrou a conexão"
+});
 addTranslations("pt", TEMPLATES);
 const patterns = Object.keys(TEMPLATES).sort((a, b) => b.replace(/\{\w+\}/g, "").length - a.replace(/\{\w+\}/g, "").length).map(template => {
   const keys: string[] = [];

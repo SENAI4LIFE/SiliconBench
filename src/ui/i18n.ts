@@ -35,7 +35,7 @@ const PT: Record<string, string> = {
   "Circuit and schematic": "Circuito e esquema elétrico",
   "FPGA simulation": "Simulação de FPGA",
   "Use More for jumper options and breadboard assembly. Open Properties and connections to inspect the selected part or trace a net. Wheel or pinch to zoom, and use Fit to frame the drawing.": "Use Mais para acessar as opções dos jumpers e a montagem na protoboard. Abra Propriedades e conexões para inspecionar o componente selecionado ou seguir uma rede. Use a roda do mouse ou o gesto de pinça para ajustar o zoom e use Enquadrar para ver o desenho inteiro.",
-  "Jumper options": "Op??es dos jumpers",
+  "Jumper options": "Opções dos jumpers",
   "Place parts to draw a schematic.": "Adicione componentes para gerar o esquema elétrico.",
   "Not applicable": "Não se aplica",
   "Not applicable without an FPGA board.": "Não se aplica a projetos sem placa FPGA.",
@@ -121,7 +121,7 @@ const PT: Record<string, string> = {
   "Remove bend": "Remover dobra",
   "Drag a selected jumper to add a bend. Double-click a bend to remove it. Shift-click selects multiple jumpers.": "Arraste um jumper selecionado para adicionar uma dobra. Clique duas vezes na dobra para removê-la. Shift+clique seleciona vários jumpers.",
   "Bend handles: arrow keys move one hole; Delete removes. Coordinates use the 0.1 inch grid.": "Pontos de dobra: as setas movem um furo; Delete remove. As coordenadas usam a grade de 0,1 polegada.",
-  "ESP32-DevKitC V4 header spacing corrected to 1.0 in. J2 stays in place; J3 moves one row. Existing connections are retained until the board or its host is moved.": "Espa?amento dos conectores da ESP32-DevKitC V4 corrigido para 1,0 pol. J2 mant?m a posi??o; J3 muda uma linha. As conex?es existentes s?o mantidas at? que a placa ou seu suporte seja movido.",
+  "ESP32-DevKitC V4 header spacing corrected to 1.0 in. J2 stays in place; J3 moves one row. Existing connections are retained until the board or its host is moved.": "Espaçamento dos conectores da ESP32-DevKitC V4 corrigido para 1,0 pol. J2 mantém a posição; J3 muda uma linha. As conexões existentes são mantidas até que a placa ou seu suporte seja movido.",
   "position approximate; from {source} component layout": "posição aproximada; do leiaute de componentes de {source}",
   "Buck-boost input decoupling.": "Desacoplamento da entrada do conversor buck-boost.",
   "Buck-boost output decoupling.": "Desacoplamento da saída do conversor buck-boost.",
@@ -287,7 +287,6 @@ const PT: Record<string, string> = {
   "Constraints file": "Arquivo de restrições",
   "File name": "Nome do arquivo",
   "Constraints (.qsf, .xdc, .pcf)": "Restrições (.qsf, .xdc, .pcf)",
-  "Verilog / SystemVerilog": "Verilog / SystemVerilog",
   "Upload constraints": "Carregar restrições",
   "Synthesis log": "Log de síntese",
   "Compile and simulate": "Compilar e simular",
@@ -302,7 +301,6 @@ const PT: Record<string, string> = {
   "Unnamed source": "Fonte sem nome",
   "Source file: {name}": "Arquivo-fonte: {name}",
   "File name: {name}": "Nome do arquivo: {name}",
-  "Verilog / SystemVerilog: {name}": "Verilog / SystemVerilog de {name}",
   "Remove source: {name}": "Remover fonte: {name}",
   "Downloading Yosys: {done} / {total} MB": "Baixando Yosys: {done} / {total} MB",
   "Loading Yosys": "Carregando Yosys",
@@ -1020,4 +1018,17 @@ addTranslations("pt", {
   "Reading": "Leitura",
   "What the left digit means": "O que o dígito da esquerda significa",
   "What the right digit means": "O que o dígito da direita significa"
+});
+
+// HDL editor strings: the HTML viewer has no editor, so they stay out of its bundle.
+if (typeof __VIEWER_BUILD__ === "undefined" || !__VIEWER_BUILD__) addTranslations("pt", {
+  "Up to 32 .v/.sv or .vhd/.vhdl files, 1 MiB per file and 4 MiB total. File order is compilation order.": "Até 32 arquivos .v/.sv ou .vhd/.vhdl, com 1 MiB por arquivo e 4 MiB no total. A ordem dos arquivos é a ordem de compilação.",
+  "VHDL with GHDL": "VHDL com GHDL",
+  "VHDL is synthesised by GHDL on this computer through a local bridge. Start it with: node tools/ghdl-bridge.mjs, then paste the address it prints.": "O VHDL é sintetizado pelo GHDL neste computador por meio de uma ponte local. Inicie-a com: node tools/ghdl-bridge.mjs e cole o endereço exibido.",
+  "GHDL bridge address": "Endereço da ponte GHDL",
+  "VHDL standard": "Padrão VHDL",
+  "Generics (NAME=VALUE, comma separated)": "Generics (NOME=VALOR, separados por vírgula)",
+  "Synthesising VHDL with GHDL": "Sintetizando VHDL com GHDL",
+  "HDL source": "Fonte HDL",
+  "HDL source: {name}": "Fonte HDL de {name}"
 });
