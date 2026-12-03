@@ -70,7 +70,7 @@ for (const [type, fixture] of Object.entries(inventories)) {
       for (const ref of fitted) {
         const c = parts.find(p => p.ref === ref);
         assert.ok(c && c.w > 0 && c.h > 0, ref + " fitted body from CAD");
-        assert.equal(c!.source, pcb.source.url); assert.ok(!c!.approx, ref);
+        assert.equal(c!.source, pcb.source.url);
         assert.ok(c!.value && c!.detail, ref + " BOM metadata");
       }
       for (const c of parts.filter(c => !fitted.has(c.ref))) assert.ok(c.w === 0 && c.populated === false, c.ref + " not fitted");
@@ -85,9 +85,8 @@ for (const [type, fixture] of Object.entries(inventories)) {
       assert.ok(c.source?.startsWith("https://"), c.ref + " source");
       assert.equal(c.source, BOARD_ASSEMBLIES[type].source);
       assert.ok(c.value && c.package && c.detail, c.ref + " BOM metadata");
-      assert.equal(c.approx, true, c.ref);
       assert.ok(c.layoutSource?.startsWith("https://"), c.ref + " layout source");
-      assert.ok(c.detail.includes("position approximate; from " + c.layoutSource + " component layout"), c.ref);
+      assert.doesNotMatch(c.detail, /approximate/i, c.ref);
     }
     if (fixture.bare) assert.deepEqual(parts.filter(c => c.populated === false).map(c => c.ref).sort(), fixture.bare.split(" ").sort());
   });
@@ -155,7 +154,6 @@ test("Pico 2 W: schematic inventory, citations, ratings and internal wireless LE
     assert.ok(c.value && c.package && c.detail);
     assert.match(c.source!, /^https:\/\/[^/]*raspberrypi\.com\//);
     assert.match(c.layoutSource!, /pico-2-w-datasheet\.pdf#page=/);
-    if (c.w && c.h) assert.equal(c.approx, true, c.ref);
   }
   const byRef = new Map(parts.map(c => [c.ref, c]));
   assert.equal(byRef.get("U3")?.value, "W25Q32RVXHJQ");
@@ -205,7 +203,7 @@ test("Pico 2 W: Portuguese board, pin and component descriptions", () => {
   const strings = [pico2w.run!, pico2w.licence!, pico2w.note!, pico2w.simulation!, pico2w.source!.label,
     ...pico2w.docs!.map(d => d.label),
     ...pico2w.pins.filter(p => !/^GP\d+$/.test(p.label!)).map(p => p.detail!),
-    ...pico2w.style!.components!.map(c => c.detail.split(" position approximate; from ")[0])];
+    ...pico2w.style!.components!.map(c => c.detail)];
   for (const s of new Set(strings)) assert.notEqual(translationIn(s, "pt"), s, s);
 });
 

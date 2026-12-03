@@ -74,7 +74,7 @@ addTranslations("pt", {
   "Click a part, wire or joint to delete it.": "Clique num componente, fio ou solda para apagar.",
   "Drag parts to move them. R rotates, Delete removes. Click buttons and switches to use them.": "Arraste para mover. R gira, Delete apaga. Clique em botões e chaves para usá-los.",
   "Good joint": "Solda boa", "Cold joint: no contact": "Solda fria: sem contato", "Solder bridge to the next pad": "Ponte de solda com o furo vizinho",
-  "Your HDL design drives this header.": "O seu projeto HDL controla este conector.", "pin order from the official guide, positions approximate": "ordem dos pinos do guia oficial, posições aproximadas",
+  "Your HDL design drives this header.": "O seu projeto HDL controla este conector.",
   "Load sketch (.hex)": "Carregar sketch (.hex)", "Remove sketch": "Remover sketch", "Reset": "Reiniciar", "Serial monitor": "Monitor serial",
   "In the Arduino IDE use Sketch > Export Compiled Binary, or run arduino-cli compile -e, then load the .hex file.": "No Arduino IDE use Sketch > Exportar binário compilado, ou rode arduino-cli compile -e, e carregue o arquivo .hex.",
   "Bridge address": "Endereço da ponte", "Run firmware (merged flash .bin)": "Executar firmware (.bin da flash completa)", "Stop": "Parar", "Send to serial (Enter)": "Enviar pela serial (Enter)", "Send file to serial": "Enviar arquivo pela serial",
@@ -148,9 +148,7 @@ const label = (x: number, y: number, s: string, size = 0.55, cls = "") => `<text
 
 /** Component bodies only; shared board layout places all markings afterwards. */
 function componentTooltip(c: BoardComponent): string {
-  const detail = c.detail.split(" position approximate; from ")[0];
-  return `${c.ref} · ${t(c.name)}: ${t(detail)}`
-    + (c.approx ? ` ${t("position approximate; from {source} component layout", { source: c.layoutSource! })}` : "")
+  return `${c.ref} · ${t(c.name)}: ${t(c.detail)}`
     + (c.package ? ` · ${t(c.package)}` : "")
     + (c.name === "Addressable RGB LED" ? ` ${t("RGB colour decoding is not modelled; the indicator follows the data pin.")}` : "")
     + (c.source ? ` ${t("Source")}: ${c.source}` : "");

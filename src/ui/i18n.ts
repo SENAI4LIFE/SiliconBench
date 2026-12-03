@@ -122,7 +122,6 @@ const PT: Record<string, string> = {
   "Drag a selected jumper to add a bend. Double-click a bend to remove it. Shift-click selects multiple jumpers.": "Arraste um jumper selecionado para adicionar uma dobra. Clique duas vezes na dobra para removê-la. Shift+clique seleciona vários jumpers.",
   "Bend handles: arrow keys move one hole; Delete removes. Coordinates use the 0.1 inch grid.": "Pontos de dobra: as setas movem um furo; Delete remove. As coordenadas usam a grade de 0,1 polegada.",
   "ESP32-DevKitC V4 header spacing corrected to 1.0 in. J2 stays in place; J3 moves one row. Existing connections are retained until the board or its host is moved.": "Espaçamento dos conectores da ESP32-DevKitC V4 corrigido para 1,0 pol. J2 mantém a posição; J3 muda uma linha. As conexões existentes são mantidas até que a placa ou seu suporte seja movido.",
-  "position approximate; from {source} component layout": "posição aproximada; do leiaute de componentes de {source}",
   "Buck-boost input decoupling.": "Desacoplamento da entrada do conversor buck-boost.",
   "Buck-boost output decoupling.": "Desacoplamento da saída do conversor buck-boost.",
   "VSYS sense filtering.": "Filtragem da medição de VSYS.",
@@ -240,7 +239,6 @@ const PT: Record<string, string> = {
   "Modelled rail load only; unmodelled internal consumption and thermal limits are excluded.": "Somente a carga modelada da linha; o consumo interno n\u00e3o modelado e os limites t\u00e9rmicos s\u00e3o exclu\u00eddos.",
   "modelled load": "carga modelada",
   "RGB colour decoding is not modelled; the indicator follows the data pin.": "A decodifica\u00e7\u00e3o da cor RGB n\u00e3o \u00e9 modelada; o indicador acompanha o pino de dados.",
-  "Approximate position": "Posi\u00e7\u00e3o aproximada",
   "Component layout": "Leiaute de componentes",
   "Source": "Fonte",
   "LED, SMT, Green, M1608": "LED, SMT, verde, M1608",
@@ -581,9 +579,9 @@ const PT: Record<string, string> = {
   "Pinout and wiring only. This chip is not emulated.": "Apenas pinagem e ligações. Este chip não é emulado.",
   "Serial output through Espressif QEMU and the local bridge; GPIO is not emulated.": "Saída serial pelo QEMU da Espressif e pela ponte local; GPIO não é emulado.",
   "ATmega328P at 16 MHz. The L LED is on D13. Running a sketch needs a compiled .hex file.": "ATmega328P a 16 MHz. O LED L está no D13. Para executar um sketch, é necessário um arquivo .hex compilado.",
-  "Pin numbers follow the Arduino documentation. The D13 LED is on the board. PCB geometry and header locations follow the official CAD layout.": "A numeração dos pinos segue a documentação Arduino. O LED D13 fica na placa. A geometria e os conectores seguem o desenho CAD oficial.",
-  "Header order from the Arduino documentation; SDA/SCL beside AREF are the same signals as D20/D21. PCB geometry and header locations follow the official CAD layout.": "A ordem dos conectores segue a documentação Arduino; SDA/SCL ao lado de AREF são os mesmos sinais de D20/D21. A geometria e os conectores seguem o desenho CAD oficial.",
-  "Pin numbers follow the Raspberry Pi Pico datasheet. The on-board LED is on GP25 (not on a header). Drawing positions are approximate.": "A numeração segue o datasheet do Raspberry Pi Pico. O LED da placa está em GP25 (fora do conector). As posições do desenho são aproximadas.",
+  "Pin numbers follow the Arduino documentation. The D13 LED is on the board.": "A numeração dos pinos segue a documentação Arduino. O LED D13 fica na placa.",
+  "Header order from the Arduino documentation; SDA/SCL beside AREF are the same signals as D20/D21.": "A ordem dos conectores segue a documentação Arduino; SDA/SCL ao lado de AREF são os mesmos sinais de D20/D21.",
+  "Pin numbers follow the Raspberry Pi Pico datasheet. The on-board LED is on GP25 (not on a header).": "A numeração segue o datasheet do Raspberry Pi Pico. O LED da placa está em GP25 (fora do conector).",
   "pinout only": "apenas pinagem",
   "Pinout only. The RP2350 is not emulated.": "Apenas pinagem. O RP2350 não é emulado.",
   "Open hardware design. The Abracon Niche antenna requires a separate licence.": "Projeto de hardware aberto. A antena Abracon Niche exige uma licença separada.",
@@ -593,7 +591,7 @@ const PT: Record<string, string> = {
   "RP2350 datasheet (PDF)": "Datasheet do RP2350 (PDF)",
   "RP2350 GPIO ratings (PDF)": "Limites elétricos dos GPIOs do RP2350 (PDF)",
   "Pico SDK examples": "Exemplos do SDK do Pico",
-  "Component positions and drawn sizes are approximate. GPIO logic is 3.3 V with 2, 4, 8 or 12 mA drive settings and a 100 mA combined limit in each direction. GP0–GP22 tolerate up to 5.5 V when powered at 3.3 V. GP26–GP28 inputs are limited to IOVDD + 0.3 V, with an ADC range from ground to ADC_VREF.": "As posições e dimensões desenhadas dos componentes são aproximadas. Os GPIOs usam lógica de 3,3 V, com drive configurável de 2, 4, 8 ou 12 mA e limite total de 100 mA em cada sentido. GP0–GP22 toleram até 5,5 V quando alimentados a 3,3 V. As entradas GP26–GP28 têm limite de IOVDD + 0,3 V, com faixa de conversão do ADC entre o terra e ADC_VREF.",
+  "GPIO logic is 3.3 V with 2, 4, 8 or 12 mA drive settings and a 100 mA combined limit in each direction. GP0–GP22 tolerate up to 5.5 V when powered at 3.3 V. GP26–GP28 inputs are limited to IOVDD + 0.3 V, with an ADC range from ground to ADC_VREF.": "Os GPIOs usam lógica de 3,3 V, com drive configurável de 2, 4, 8 ou 12 mA e limite total de 100 mA em cada sentido. GP0–GP22 toleram até 5,5 V quando alimentados a 3,3 V. As entradas GP26–GP28 têm limite de IOVDD + 0,3 V, com faixa de conversão do ADC entre o terra e ADC_VREF.",
   "Digital ground.": "Terra digital.",
   "Analog ground reference for the ADC.": "Referência de terra analógico para o ADC.",
   "Active-low RP2350 reset with an internal pull-up of about 50 kΩ to 3.3 V.": "Reset do RP2350 ativo em nível baixo, com pull-up interno de cerca de 50 kΩ para 3,3 V.",
@@ -669,14 +667,14 @@ const PT: Record<string, string> = {
   "Grounded RF shield shown with its lid removed.": "Blindagem de RF aterrada, mostrada com a tampa removida.",
   "WL_GPIO1 power-save test pad.": "Ilha de teste de economia de energia em WL_GPIO1.",
   "WL_GPIO0 LED test pad.": "Ilha de teste do LED em WL_GPIO0.",
-  "Header pins are numbered from the same end, as on STM32-base. The LED is on PC13. Clones differ; check your board.": "Os pinos são numerados a partir da mesma extremidade, como no STM32-base. O LED está em PC13. Os clones variam; confira sua placa.",
-  "Drawn from the published v1.0e PCB (internal title block V1.0d), with Micro-B USB and the detachable PMOD section. Pin IDs and FPGA mappings are retained.": "Desenhado a partir da placa v1.0e publicada (legenda interna V1.0d), com USB Micro-B e seção PMOD destacável. Os identificadores dos pinos e mapeamentos do FPGA são preservados.",
-  "J1/J3 start at the antenna end; 0.9 in row spacing. v1.1 RGB LED is on GPIO38. GPIO35/36/37 are reserved on octal-memory variants. Component positions are approximate.": "J1/J3 começam na extremidade da antena; distância entre fileiras de 0,9 pol. O LED RGB da v1.1 está em GPIO38. GPIO35/36/37 são reservados nas variantes com memória octal. As posições são aproximadas.",
-  "J3 is above J1 with antenna left; numbered from the antenna end, 0.9 in row spacing. Numeric markings denote GPIOs (guide IO0-IO10, IO18/IO19); TX=GPIO21, RX=GPIO20. RGB LED on GPIO8; GPIO2/8/9 are strapping pins. Component positions are approximate.": "J3 fica acima de J1 com a antena à esquerda; numeração a partir da antena, fileiras separadas por 0,9 pol. As marcações numéricas indicam GPIOs (guia IO0-IO10, IO18/IO19); TX=GPIO21, RX=GPIO20. LED RGB em GPIO8; GPIO2/8/9 configuram a inicialização. As posições são aproximadas.",
-  "J1/J3 numbered from the antenna end; 0.9 in row spacing. Both pin 16 contacts are NC and are not connected. RGB LED on GPIO8. J5 is drawn with its factory shunt fitted. Component positions are approximate.": "J1/J3 são numerados a partir da antena; fileiras separadas por 0,9 pol. Ambos os contatos 16 são NC, sem ligação. LED RGB em GPIO8. J5 é desenhado com o jumper de fábrica. As posições são aproximadas.",
-  "P1-P34 follow the guide's perimeter numbering; P34 faces P1 in the upper row with antenna left. 0.9 in row spacing. Numeric markings denote GPIOs (guide IO<n>, or I34-I39 for input-only pins). PCB UART markings differ from guide signals: P32 prints TX, guide RXD0=GPIO3; P33 prints RX, guide TXD0=GPIO1. Early boards have a single-core module. Component positions are approximate.": "P1-P34 seguem a numeração perimetral do guia; P34 fica diante de P1 na fileira superior, com a antena à esquerda. Fileiras separadas por 0,9 pol. As marcações indicam GPIOs (guia IO<n>, ou I34-I39 para pinos somente de entrada). A UART impressa difere do guia: P32 indica TX, guia RXD0=GPIO3; P33 indica RX, guia TXD0=GPIO1. Placas antigas têm módulo de núcleo único. As posições são aproximadas.",
-  "J3 is above J2 with antenna left; numbered from the antenna end, 1.0 in row spacing. Numeric markings denote GPIOs (guide IO<n>); RX=GPIO44 (IO44), TX=GPIO43 (IO43), 5V=guide 5V0. J3 contacts follow table signal order, correcting the numbering typo against the linked schematic: IO34=15, IO33=16, IO26=17. RGB LED on GPIO18. Component positions are approximate.": "J3 fica acima de J2 com a antena à esquerda; numeração a partir da antena, fileiras separadas por 1 pol. As marcações indicam GPIOs (guia IO<n>); RX=GPIO44 (IO44), TX=GPIO43 (IO43), 5V=5V0 do guia. J3 segue a ordem de sinais da tabela, corrigindo o erro de numeração conforme o esquema: IO34=15, IO33=16, IO26=17. LED RGB em GPIO18. As posições são aproximadas.",
-  "D0–D3, CMD and CLK are used by the SPI flash. GPIO0 is the Boot button. Running firmware needs the local ESP32 bridge.": "D0–D3, CMD e CLK são usados pela flash SPI. GPIO0 é o botão Boot. A execução de firmware requer a ponte ESP32 local.",
+  "Header pins are numbered from the same end, as on STM32-base. The LED is on PC13.": "Os pinos são numerados a partir da mesma extremidade, como no STM32-base. O LED está em PC13.",
+  "v1.0e layout with Micro-B USB and the detachable PMOD section.": "Leiaute v1.0e com USB Micro-B e seção PMOD destacável.",
+  "J1/J3 start at the antenna end; 0.9 in row spacing. v1.1 RGB LED is on GPIO38. GPIO35/36/37 are reserved on octal-memory variants.": "J1/J3 começam na extremidade da antena; distância entre fileiras de 0,9 pol. O LED RGB da v1.1 está em GPIO38. GPIO35/36/37 são reservados nas variantes com memória octal.",
+  "J3 is above J1 with antenna left; numbered from the antenna end, 0.9 in row spacing. Numeric markings denote GPIOs (guide IO0-IO10, IO18/IO19); TX=GPIO21, RX=GPIO20. RGB LED on GPIO8; GPIO2/8/9 are strapping pins.": "J3 fica acima de J1 com a antena à esquerda; numeração a partir da antena, fileiras separadas por 0,9 pol. As marcações numéricas indicam GPIOs (guia IO0-IO10, IO18/IO19); TX=GPIO21, RX=GPIO20. LED RGB em GPIO8; GPIO2/8/9 configuram a inicialização.",
+  "J1/J3 numbered from the antenna end; 0.9 in row spacing. Both pin 16 contacts are NC and are not connected. RGB LED on GPIO8. J5 is drawn with its factory shunt fitted.": "J1/J3 são numerados a partir da antena; fileiras separadas por 0,9 pol. Ambos os contatos 16 são NC, sem ligação. LED RGB em GPIO8. J5 é desenhado com o jumper de fábrica.",
+  "P1-P34 follow the guide's perimeter numbering; P34 faces P1 in the upper row with antenna left. 0.9 in row spacing. Numeric markings denote GPIOs (guide IO<n>, or I34-I39 for input-only pins). PCB UART markings differ from guide signals: P32 prints TX, guide RXD0=GPIO3; P33 prints RX, guide TXD0=GPIO1. Early boards have a single-core module.": "P1-P34 seguem a numeração perimetral do guia; P34 fica diante de P1 na fileira superior, com a antena à esquerda. Fileiras separadas por 0,9 pol. As marcações indicam GPIOs (guia IO<n>, ou I34-I39 para pinos somente de entrada). A UART impressa difere do guia: P32 indica TX, guia RXD0=GPIO3; P33 indica RX, guia TXD0=GPIO1. Placas antigas têm módulo de núcleo único.",
+  "J3 is above J2 with antenna left; numbered from the antenna end, 1.0 in row spacing. Numeric markings denote GPIOs (guide IO<n>); RX=GPIO44 (IO44), TX=GPIO43 (IO43), 5V=guide 5V0. J3 contacts follow table signal order, correcting the numbering typo against the linked schematic: IO34=15, IO33=16, IO26=17. RGB LED on GPIO18.": "J3 fica acima de J2 com a antena à esquerda; numeração a partir da antena, fileiras separadas por 1 pol. As marcações indicam GPIOs (guia IO<n>); RX=GPIO44 (IO44), TX=GPIO43 (IO43), 5V=5V0 do guia. J3 segue a ordem de sinais da tabela, corrigindo o erro de numeração conforme o esquema: IO34=15, IO33=16, IO26=17. LED RGB em GPIO18.",
+  "D0–D3, CMD and CLK are used by the SPI flash. GPIO0 is the Boot button. Running firmware needs the local ESP32 bridge. J2 and J3 are 1.0 in apart.": "D0–D3, CMD e CLK são usados pela flash SPI. GPIO0 é o botão Boot. A execução de firmware requer a ponte ESP32 local. J2 e J3 ficam a 1,0 pol. de distância.",
   "Rows a–e and f–j of each column are connected; the + and − rails run along each edge.": "Os furos a–e e f–j de cada coluna são ligados; as trilhas + e − percorrem as bordas.",
   "Holes are isolated pads. Parts connect only once soldered; join pads with wires or solder bridges.": "Os furos são ilhas isoladas. Os componentes só se conectam após a soldagem; una ilhas com fios ou pontes de solda.",
   "Each row is one copper strip. Parts connect to a hole only once it is soldered.": "Cada fileira é uma trilha de cobre. Os componentes só se conectam a um furo após a soldagem.",
@@ -747,12 +745,6 @@ export const translationIn = (s: string, target: Lang) => dictionaries[target]?.
 
 export const t = (s: string, vars?: Record<string, string | number>) => {
   let r = dictionaries[lang]?.[s] ?? s;
-  // Board provenance retains a literal source URL while its description is translated.
-  const marker = " position approximate; from ";
-  if (r === s && lang === "pt" && s.includes(marker) && s.endsWith(" component layout")) {
-    const at = s.indexOf(marker), description = s.slice(0, at), source = s.slice(at + marker.length, -" component layout".length);
-    r = `${dictionaries.pt[description] ?? description} ${(dictionaries.pt["position approximate; from {source} component layout"] ?? "").replace("{source}", source)}`;
-  }
   for (const k in vars ?? {}) r = r.replaceAll(`{${k}}`, () => String(vars![k]));
   if (vars && !renderedTranslations.has(r)) {
     const size = r.length + s.length + JSON.stringify(vars).length;
@@ -810,7 +802,6 @@ export function translateDocument(root: Element) {
 
 // Importer names and notes, needed before the PCB view module loads.
 addTranslations("pt", {
-  "position approximate; from {source} component layout": "posição aproximada; conforme o leiaute de componentes de {source}",
   "SMD; size not specified in source": "SMD; tamanho não especificado na fonte",
   "Package not specified in source": "Encapsulamento não especificado na fonte",
   "Shielded module": "Módulo blindado", "Tactile switch": "Botão tátil",

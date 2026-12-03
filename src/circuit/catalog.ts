@@ -123,7 +123,7 @@ const esp32: PartDef = {
   source: { label: "ESP32-DevKitC V4 user guide (Espressif)", url: "https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc/user_guide.html" },
   mcu: "ESP32-WROOM-32, dual Xtensa LX6, 240 MHz", run: "Serial output through Espressif QEMU and the local bridge; GPIO is not emulated.", licence: espCadLicence,
   docs: [{ label: "Official reference design (PADS, Gerber, BOM)", url: devkitcPcb.source.url }, { label: "Schematic (PDF)", url: "https://dl.espressif.com/dl/schematics/esp32_devkitc_v4-sch.pdf" }, { label: "User guide", url: "https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc/user_guide.html" }],
-  note: "D0–D3, CMD and CLK are used by the SPI flash. GPIO0 is the Boot button. Running firmware needs the local ESP32 bridge. PCB geometry and every component come from Espressif's PADS layout (reference design r2.1); J2 and J3 are 1.0 in apart."
+  note: "D0–D3, CMD and CLK are used by the SPI flash. GPIO0 is the Boot button. Running firmware needs the local ESP32 bridge. J2 and J3 are 1.0 in apart."
 };
 
 

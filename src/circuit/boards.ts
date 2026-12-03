@@ -18,7 +18,6 @@ export interface BoardComponent {
   package?: string;
   source?: string;
   layoutSource?: string;
-  approx?: boolean;
   activeLow?: boolean;
   /** PCB body rotation about its centre, and populated face. */
   rot?: number; side?: "top" | "bottom";
@@ -62,7 +61,7 @@ export function pcbSize(pcb: BoardPcb): { w: number; h: number } {
   return { w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
 }
 
-type ComponentInfo = Pick<BoardComponent, "kind" | "name" | "detail"> & Partial<Omit<BoardComponent, "x" | "y" | "w" | "h" | "rot" | "side" | "pads" | "approx" | "layoutSource" | "source" | "headerIndex">>;
+type ComponentInfo = Pick<BoardComponent, "kind" | "name" | "detail"> & Partial<Omit<BoardComponent, "x" | "y" | "w" | "h" | "rot" | "side" | "pads" | "layoutSource" | "source" | "headerIndex">>;
 /** `fitted` lists the populated designators from the official BOM; other CAD footprints stay as bare copper (not fitted). */
 export function pcbStyle(pcb: BoardPcb, color: string, info: Record<string, ComponentInfo> = {}, fitted?: ReadonlySet<string>): BoardStyle {
   const components = pcb.parts.map(p => {
@@ -248,7 +247,6 @@ export function boardLabels(def: PartDef): BoardLabel[] {
   return placed;
 }
 
-// A polygonal approximation of rounded PCB corners, using the renderer's -0.5 origin.
 const roundedOutline = (w: number, h: number, r = 0.35): [number, number][] => [
   [-0.5 + r, -0.5], [w - 0.5 - r, -0.5], [w - 0.5 - r * 0.3, -0.5 + r * 0.3],
   [w - 0.5, -0.5 + r], [w - 0.5, h - 0.5 - r], [w - 0.5 - r * 0.3, h - 0.5 - r * 0.3],
@@ -280,7 +278,7 @@ export const arduinoNano: PartDef & { style: BoardStyle } = {
   mcu: "ATmega328P, 16 MHz", run: "Runs compiled sketches (.hex) in avr8js.", licence: "CC BY-SA 4.0 (License.txt in Arduino's CAD files)",
   source: { label: "Arduino Nano documentation", url: "https://docs.arduino.cc/hardware/nano/" },
   docs: [{ label: "Official PCB design files", url: nanoPcb.source.url }, { label: "Schematic (PDF)", url: "https://docs.arduino.cc/resources/schematics/A000005-schematics.pdf" }, { label: "Documentation", url: "https://docs.arduino.cc/hardware/nano/" }],
-  note: "Pin numbers follow the Arduino documentation. The D13 LED is on the board. PCB geometry and header locations follow the official CAD layout."
+  note: "Pin numbers follow the Arduino documentation. The D13 LED is on the board."
 };
 
 const MEGA_TOP = ["SCL", "SDA", "AREF", "GND", "D13", "D12", "D11", "D10", "D9", "D8"];
@@ -324,7 +322,7 @@ export const arduinoMega: PartDef & { style: BoardStyle } = {
   mcu: "ATmega2560, 16 MHz", run: "Pinout and wiring only. The ATmega2560 is not emulated yet.", licence: "CC BY-SA 4.0 (License.txt in Arduino's CAD files)",
   source: { label: "Arduino Mega 2560 Rev3 documentation", url: "https://docs.arduino.cc/hardware/mega-2560/" },
   docs: [{ label: "Official PCB design files", url: megaPcb.source.url }, { label: "Schematic (PDF)", url: "https://docs.arduino.cc/resources/schematics/A000067-schematics.pdf" }, { label: "Documentation", url: "https://docs.arduino.cc/hardware/mega-2560/" }],
-  note: "Header order from the Arduino documentation; SDA/SCL beside AREF are the same signals as D20/D21. PCB geometry and header locations follow the official CAD layout."
+  note: "Header order from the Arduino documentation; SDA/SCL beside AREF are the same signals as D20/D21."
 };
 
 const pico2wDatasheet = "https://pip-assets.raspberrypi.com/categories/1088-raspberry-pi-pico-2-w/documents/RP-008304-DS-4-pico-2-w-datasheet.pdf";
@@ -345,14 +343,12 @@ function pico2wComponent(
 
 function pico2wTestPad(ref: string, x: number, y: number, detail: string): BoardComponent {
   return pico2wComponent(ref, "Test point", "Bare test pad", detail, [x, y, 0, 0],
-    { kind: "connector", name: "Bare test pad", populated: false, side: "bottom", approx: false,
+    { kind: "connector", name: "Bare test pad", populated: false, side: "bottom",
       layoutSource: pico2wDatasheet + "#page=10",
       pads: [[picoAt(x - 0.75), picoAt(y - 0.75), picoUnits(1.5), picoUnits(1.5)]] });
 }
 
-/** Fitted references transcribed from the cited revision. NC alternatives are excluded.
- * Rectangles are approximate drawing envelopes, not manufacturing footprints.
- * Unpopulated header/test copper is retained explicitly with populated: false. */
+/** Fitted references from the cited revision; unpopulated copper has populated: false. */
 export const BOARD_ASSEMBLIES: Record<string, { source: string; layout: string; bom?: string; parts: BoardComponent[] }> = {
   "esp32-s3-devkitc-1": {
     source: "https://dl.espressif.com/dl/schematics/SCH_ESP32-S3-DevKitC-1_V1.1_20220413.pdf",
@@ -825,14 +821,14 @@ export const BOARD_ASSEMBLIES: Record<string, { source: string; layout: string; 
       pico2wComponent("ANT", "2.4 GHz PCB antenna", "PCB antenna", "Abracon Niche antenna at the wireless end. The carrier-board keep-out is 14 × 9 mm.", [46.5, 10.5, 0, 0],
         { name: "Abracon Niche antenna", layoutSource: pico2wDatasheet + "#page=12" }),
       pico2wComponent("J0", "CON_PICO_40W", "Bare plated header pads", "Unpopulated header pads.", [1.37, 19.39, 0, 0],
-        { kind: "connector", populated: false, approx: false }),
+        { kind: "connector", populated: false }),
       pico2wComponent("J2", "NF", "Bare plated header pads", "Unpopulated SWD debug pads.", [31.2, 7.3759, 0, 0],
         { kind: "connector", name: "SWD debug header", populated: false, layoutSource: pico2wDatasheet + "#page=10",
-          approx: false, pads: pico2wSwd.map(([x, y]) => [picoAt(x - 0.7874), picoAt(y - 0.7874), picoUnits(1.5748), picoUnits(1.5748)]) }),
+          pads: pico2wSwd.map(([x, y]) => [picoAt(x - 0.7874), picoAt(y - 0.7874), picoUnits(1.5748), picoUnits(1.5748)]) }),
       pico2wComponent("MH1", "Mounting hole", "PCB drill", "Grounded mounting hole at the antenna end.", [49, 16.2, 0, 0],
-        { kind: "connector", populated: false, approx: false, layoutSource: pico2wDatasheet + "#page=7" }),
+        { kind: "connector", populated: false, layoutSource: pico2wDatasheet + "#page=7" }),
       pico2wComponent("MH2", "Mounting hole", "PCB drill", "Grounded mounting hole at the antenna end.", [49, 4.8, 0, 0],
-        { kind: "connector", populated: false, approx: false, layoutSource: pico2wDatasheet + "#page=7" }),
+        { kind: "connector", populated: false, layoutSource: pico2wDatasheet + "#page=7" }),
       pico2wComponent("SH1", "SHJJ-031306", "Shield can", "Grounded RF shield shown with its lid removed.", [37.813, 10.500, 0, 0],
         { kind: "module", name: "RF shield", pads: [[32.598, 4.392, 10.431, 0.39], [32.598, 16.218, 10.431, 0.39], [32.598, 4.782, 0.39, 11.436], [42.639, 4.782, 0.39, 11.436]]
           .map(([x, y, w, h]) => [picoAt(x), picoAt(y), picoUnits(w), picoUnits(h)]) }),
@@ -847,9 +843,8 @@ export const BOARD_ASSEMBLIES: Record<string, { source: string; layout: string; 
 };
 
 export function assemblyInfo(type: string): Record<string, ComponentInfo> {
-  // Electrical metadata (value, rails, controls, ratings) comes from the sourced assembly; geometry comes from the CAD file.
   return Object.fromEntries(BOARD_ASSEMBLIES[type].parts.filter(c => c.populated !== false).map(c => {
-    const { x: _x, y: _y, w: _w, h: _h, rot: _r, side: _s, pads: _p, approx: _a, layoutSource: _l, source: _src, headerIndex: _hi, ...info } = c;
+    const { x: _x, y: _y, w: _w, h: _h, rot: _r, side: _s, pads: _p, layoutSource: _l, source: _src, headerIndex: _hi, ...info } = c;
     return [c.ref, info];
   }));
 }
@@ -859,9 +854,7 @@ export function fittedParts(type: string): Set<string> {
 export function sourcedComponents(type: string): BoardComponent[] {
   const a = BOARD_ASSEMBLIES[type];
   return a.parts.map(c => {
-    const layoutSource = c.layoutSource ?? a.layout, approx = c.approx ?? true;
-    return { ...c, source: c.source ?? a.source, layoutSource, approx,
-      detail: approx ? `${c.detail} position approximate; from ${layoutSource} component layout` : c.detail };
+    return { ...c, source: c.source ?? a.source, layoutSource: c.layoutSource ?? a.layout };
   });
 }
 
@@ -987,7 +980,7 @@ export const raspberryPico: PartDef & { style: BoardStyle } = {
   mcu: "RP2040, dual Cortex-M0+, 133 MHz", run: "Pinout and wiring only. The RP2040 is not emulated yet.", licence: "Unrestricted use, copying, modification and distribution for any purpose, with or without fee (LICENSE.txt in the official design archive)",
   source: { label: "Raspberry Pi Pico datasheet", url: "https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf" },
   docs: [{ label: "Datasheet with schematic (PDF)", url: "https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf" }, { label: "Pinout (PDF)", url: "https://datasheets.raspberrypi.com/pico/Pico-R3-A4-Pinout.pdf" }, { label: "Design files (ZIP)", url: "https://datasheets.raspberrypi.com/pico/RPi-Pico-R3-PUBLIC-20200119.zip" }],
-  note: "Pin numbers follow the Raspberry Pi Pico datasheet. The on-board LED is on GP25 (not on a header). Drawing positions are approximate."
+  note: "Pin numbers follow the Raspberry Pi Pico datasheet. The on-board LED is on GP25 (not on a header)."
 };
 
 
@@ -1081,7 +1074,7 @@ export const raspberryPico2W: PartDef & { style: BoardStyle } = {
     { label: "RP2350 GPIO ratings (PDF)", url: rp2350Datasheet + "#page=1337" },
     { label: "Pico SDK examples", url: "https://github.com/raspberrypi/pico-examples" },
   ],
-  note: "Component positions and drawn sizes are approximate. GPIO logic is 3.3 V with 2, 4, 8 or 12 mA drive settings and a 100 mA combined limit in each direction. GP0–GP22 tolerate up to 5.5 V when powered at 3.3 V. GP26–GP28 inputs are limited to IOVDD + 0.3 V, with an ADC range from ground to ADC_VREF.",
+  note: "GPIO logic is 3.3 V with 2, 4, 8 or 12 mA drive settings and a 100 mA combined limit in each direction. GP0–GP22 tolerate up to 5.5 V when powered at 3.3 V. GP26–GP28 inputs are limited to IOVDD + 0.3 V, with an ADC range from ground to ADC_VREF.",
 };
 
 // STM32F103C8T6 "Blue Pill": two 20-pin headers numbered from the same end (stm32-base.org).
@@ -1099,7 +1092,7 @@ export const bluePill: PartDef & { style: BoardStyle } = {
   mcu: "STM32F103C8, Cortex-M3, 72 MHz", run: "Pinout and wiring only. The STM32 is not emulated yet.", licence: "Community clone design with no published licence; pinout reference from STM32-base",
   source: { label: "STM32-base: Blue Pill", url: "https://stm32-base.org/boards/STM32F103C8T6-Blue-Pill" },
   docs: [{ label: "Board reference", url: "https://stm32-base.org/boards/STM32F103C8T6-Blue-Pill" }],
-  note: "Header pins are numbered from the same end, as on STM32-base. The LED is on PC13. Clones differ; check your board."
+  note: "Header pins are numbered from the same end, as on STM32-base. The LED is on PC13."
 };
 
 // iCEBreaker v1.0e layout: PMOD connectors with FPGA package pins from icebreaker.pcf.
@@ -1141,10 +1134,9 @@ export const iceBreaker: PartDef & { style: BoardStyle } = {
   mcu: "Lattice iCE40UP5K FPGA, 12 MHz clock", run: "Pinout and wiring only. The iCE40 FPGA pins are not simulated in the circuit.", licence: "CC BY-SA 4.0 (KiCad title block)",
   source: { label: "iCEBreaker repository", url: "https://github.com/icebreaker-fpga/icebreaker" },
   docs: [{ label: "Official PCB design files", url: icePcb.source.url }, { label: "Schematic v1.0e (PDF)", url: "https://github.com/icebreaker-fpga/icebreaker/blob/master/hardware/v1.0e/icebreaker-sch.pdf" }, { label: "Pin constraints (icebreaker.pcf)", url: "https://github.com/icebreaker-fpga/icebreaker-verilog-examples/blob/main/icebreaker/icebreaker.pcf" }],
-  note: "Drawn from the published v1.0e PCB (internal title block V1.0d), with Micro-B USB and the detachable PMOD section. Pin IDs and FPGA mappings are retained."
+  note: "v1.0e layout with Micro-B USB and the detachable PMOD section."
 };
 
-// Header names and order are transcribed from each linked esp-dev-kits guide.
 // Viewed with the antenna at the left: pin 1 is at the left of both rows,
 // except DevKitM's single perimeter-numbered table (P18 faces P17).
 const S3_J1 = ["3V3", "3V3", "RST", "4", "5", "6", "7", "15", "16", "17", "18", "8", "3", "46", "9", "10", "11", "12", "13", "14", "5V", "G"];
@@ -1188,7 +1180,7 @@ export const esp32S3DevKitC1: PartDef & { style: BoardStyle } = {
   mcu: "ESP32-S3, dual Xtensa LX7, up to 240 MHz", run: pinoutOnly, licence: espCadLicence,
   source: { label: "Espressif user guide v1.1", url: guideRoot + s3Guide },
   docs: espDocs(s3Guide, "SCH_ESP32-S3-DevKitC-1_V1.1_20220413.pdf", "esp_idf/DXF_ESP32-S3-DevKitC-1_V1.1_20220429.pdf"),
-  note: "J1/J3 start at the antenna end; 0.9 in row spacing. v1.1 RGB LED is on GPIO38. GPIO35/36/37 are reserved on octal-memory variants. PCB geometry, every component and its designator position come from Espressif's PADS layout (reference design, PCB V1.1)."
+  note: "J1/J3 start at the antenna end; 0.9 in row spacing. v1.1 RGB LED is on GPIO38. GPIO35/36/37 are reserved on octal-memory variants."
 };
 const c3Guide = "esp32c3/esp32-c3-devkitm-1/user_guide.html";
 const c3Pins = printedPins(espPins(C3_J1, C3_J3, 9));
@@ -1198,7 +1190,7 @@ export const esp32C3DevKitM1: PartDef & { style: BoardStyle } = {
   mcu: "ESP32-C3, RISC-V, up to 160 MHz", run: pinoutOnly, licence: espLicence,
   source: { label: "Espressif user guide", url: guideRoot + c3Guide },
   docs: espDocs(c3Guide, "SCH_ESP32-C3-DEVKITM-1_V1_20200915A.pdf", "DIMENSION_ESP32-C3-DEVKITM-1_V1_20200915AA.pdf"),
-  note: "J3 is above J1 with antenna left; numbered from the antenna end, 0.9 in row spacing. Numeric markings denote GPIOs (guide IO0-IO10, IO18/IO19); TX=GPIO21, RX=GPIO20. RGB LED on GPIO8; GPIO2/8/9 are strapping pins. Component positions are approximate."
+  note: "J3 is above J1 with antenna left; numbered from the antenna end, 0.9 in row spacing. Numeric markings denote GPIOs (guide IO0-IO10, IO18/IO19); TX=GPIO21, RX=GPIO20. RGB LED on GPIO8; GPIO2/8/9 are strapping pins."
 };
 const c6Guide = "esp32c6/esp32-c6-devkitc-1/user_guide.html";
 const c6Pins = espPins(C6_J1, C6_J3, 9);
@@ -1208,7 +1200,7 @@ export const esp32C6DevKitC1: PartDef & { style: BoardStyle } = {
   mcu: "ESP32-C6, RISC-V, up to 160 MHz", run: pinoutOnly, licence: espLicence,
   source: { label: "Espressif user guide v1.2", url: guideRoot + c6Guide },
   docs: espDocs(c6Guide, "esp32-c6-devkitc-1-schematics_v1.2.pdf", "esp32-c6-devkitc-1-dimensions_v1.2.pdf"),
-  note: "J1/J3 numbered from the antenna end; 0.9 in row spacing. Both pin 16 contacts are NC and are not connected. RGB LED on GPIO8. J5 is drawn with its factory shunt fitted. Component positions are approximate."
+  note: "J1/J3 numbered from the antenna end; 0.9 in row spacing. Both pin 16 contacts are NC and are not connected. RGB LED on GPIO8. J5 is drawn with its factory shunt fitted."
 };
 const mGuide = "esp32/esp32-devkitm-1/user_guide.html";
 const mPins = printedPins([...row(M_PINS.slice(0, 17), 0, 9, (_, i) => `P${i + 1}`), ...row(M_PINS.slice(17).reverse(), 0, 0, (_, i) => `P${34 - i}`)])
@@ -1219,7 +1211,7 @@ export const esp32DevKitM1: PartDef & { style: BoardStyle } = {
   mcu: "ESP32, Xtensa LX6, up to 240 MHz", run: pinoutOnly, licence: espLicence,
   source: { label: "Espressif user guide", url: guideRoot + mGuide },
   docs: espDocs(mGuide, "SCH_ESP32-DEVKITM-1_V1_20200910A.pdf", "PCB_ESP32-DevKitM-1_V1_20200910AE.pdf"),
-  note: "P1-P34 follow the guide's perimeter numbering; P34 faces P1 in the upper row with antenna left. 0.9 in row spacing. Numeric markings denote GPIOs (guide IO<n>, or I34-I39 for input-only pins). PCB UART markings differ from guide signals: P32 prints TX, guide RXD0=GPIO3; P33 prints RX, guide TXD0=GPIO1. Early boards have a single-core module. Component positions are approximate."
+  note: "P1-P34 follow the guide's perimeter numbering; P34 faces P1 in the upper row with antenna left. 0.9 in row spacing. Numeric markings denote GPIOs (guide IO<n>, or I34-I39 for input-only pins). PCB UART markings differ from guide signals: P32 prints TX, guide RXD0=GPIO3; P33 prints RX, guide TXD0=GPIO1. Early boards have a single-core module."
 };
 const s2Guide = "esp32s2/esp32-s2-saola-1/user_guide_v1.2.html";
 const s2Pins = printedPins(espPins(S2_J2, S2_J3, 10, "J2").map((p) => p.label === "5V0" ? { ...p, power: 1 as const } : p))
@@ -1230,7 +1222,7 @@ export const esp32S2Saola1: PartDef & { style: BoardStyle } = {
   mcu: "ESP32-S2, Xtensa LX7, up to 240 MHz", run: pinoutOnly, licence: espLicence,
   source: { label: "Espressif user guide v1.2", url: guideRoot + s2Guide },
   docs: espDocs(s2Guide, "ESP32-S2-SAOLA-1_V1.1_schematics.pdf", "ESP32-S2-Saola-1_V1.2_Dimensions.pdf"),
-  note: "J3 is above J2 with antenna left; numbered from the antenna end, 1.0 in row spacing. Numeric markings denote GPIOs (guide IO<n>); RX=GPIO44 (IO44), TX=GPIO43 (IO43), 5V=guide 5V0. J3 contacts follow table signal order, correcting the numbering typo against the linked schematic: IO34=15, IO33=16, IO26=17. RGB LED on GPIO18. Component positions are approximate."
+  note: "J3 is above J2 with antenna left; numbered from the antenna end, 1.0 in row spacing. Numeric markings denote GPIOs (guide IO<n>); RX=GPIO44 (IO44), TX=GPIO43 (IO43), 5V=guide 5V0. J3 contacts follow table signal order, correcting the numbering typo against the linked schematic: IO34=15, IO33=16, IO26=17. RGB LED on GPIO18."
 };
 
 for (const def of [raspberryPico, bluePill, esp32S3DevKitC1, esp32C3DevKitM1, esp32C6DevKitC1, esp32DevKitM1, esp32S2Saola1]) addBoardPinDetails(def);
