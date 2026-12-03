@@ -2,13 +2,100 @@ import { CIRCUIT_LIMITS, type CircuitDoc, type WireInst } from "./model.ts";
 import type { Nets } from "./nets.ts";
 
 export type Point = [number, number];
-export interface WireGeometry { wire: WireInst; points: Point[]; insertAt: number[] }
+export interface WireGeometry { wire: WireInst; points: Point[]; insertAt: number[]; auto?: boolean }
+export interface Body { x: number; y: number; w: number; h: number }
 export interface Crossing { point: Point; over: string; under: string; segment: number; t: number }
 const EPS = 1e-7;
 export const LANE_SPACING = 0.4;
+export const BODY_CLEARANCE = 0.6, LANE_STEP = 0.35;
+const DIRECTIONS: Point[] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
-/** All geometry uses board units: one unit is a 0.1 inch hole pitch. */
-export function wireGeometry(wire: WireInst, a: Point, b: Point): WireGeometry {
+const within = (p: Point, r: Body) => p[0] > r.x + EPS && p[0] < r.x + r.w - EPS && p[1] > r.y + EPS && p[1] < r.y + r.h - EPS;
+
+export function crossesBody(p: Point, q: Point, r: Body): boolean {
+  const dx = q[0] - p[0], dy = q[1] - p[1];
+  let t0 = 0, t1 = 1;
+  for (const [k, room] of [[-dx, p[0] - r.x - EPS], [dx, r.x + r.w - EPS - p[0]], [-dy, p[1] - r.y - EPS], [dy, r.y + r.h - EPS - p[1]]]) {
+    if (Math.abs(k) < 1e-12) { if (room <= 0) return false; continue; }
+    const t = room / k;
+    if (k < 0) { if (t > t1) return false; t0 = Math.max(t0, t); } else { if (t < t0) return false; t1 = Math.min(t1, t); }
+  }
+  return t1 - t0 > 1e-9;
+}
+
+/** Waypoints that lead a flexible jumper out from under part bodies and around them. */
+export function avoidBodies(a: Point, b: Point, bodies: readonly Body[], clearance = BODY_CLEARANCE, limit = 48): Point[] {
+  if (Math.hypot(b[0] - a[0], b[1] - a[1]) < EPS) return [];
+  const grown = bodies.map(o => ({ x: o.x - clearance, y: o.y - clearance, w: o.w + 2 * clearance, h: o.h + 2 * clearance }));
+  const escape = (p: Point, toward: Point): Point => {
+    const holder = grown.filter(r => within(p, r)).sort((r, s) => r.w * r.h - s.w * s.h)[0];
+    if (!holder) return p;
+    const gaps = [holder.x + holder.w - p[0], p[0] - holder.x, holder.y + holder.h - p[1], p[1] - holder.y];
+    const lean = (i: number) => DIRECTIONS[i][0] * (toward[0] - p[0]) + DIRECTIONS[i][1] * (toward[1] - p[1]);
+    const [dx, dy] = DIRECTIONS[[0, 1, 2, 3].sort((i, j) => gaps[i] - gaps[j] || lean(j) - lean(i) || i - j)[0]];
+    let q = p;
+    for (let n = 0; n <= grown.length; n++) {
+      const r = grown.find(r => within(q, r)); if (!r) break;
+      const run = dx > 0 ? r.x + r.w - q[0] : dx < 0 ? q[0] - r.x : dy > 0 ? r.y + r.h - q[1] : q[1] - r.y;
+      q = [q[0] + dx * (run + 1e-3), q[1] + dy * (run + 1e-3)];
+    }
+    return [Number(q[0].toFixed(6)), Number(q[1].toFixed(6))];
+  };
+  const ea = escape(a, b), eb = escape(b, a), ends = [ea, eb].filter((p, i) => p !== (i ? b : a));
+  if (!grown.some(r => crossesBody(ea, eb, r))) return ends;
+  const margin = Math.max(10, Math.hypot(eb[0] - ea[0], eb[1] - ea[1]) / 2);
+  const x0 = Math.min(ea[0], eb[0]) - margin, x1 = Math.max(ea[0], eb[0]) + margin, y0 = Math.min(ea[1], eb[1]) - margin, y1 = Math.max(ea[1], eb[1]) + margin;
+  const near = grown.length <= limit ? grown : grown.filter(r => r.x < x1 && r.x + r.w > x0 && r.y < y1 && r.y + r.h > y0);
+  if (near.length > limit) return ends;
+  const nodes: Point[] = [ea, eb];
+  for (const r of near) for (const corner of [[r.x - 1e-3, r.y - 1e-3], [r.x + r.w + 1e-3, r.y - 1e-3], [r.x - 1e-3, r.y + r.h + 1e-3], [r.x + r.w + 1e-3, r.y + r.h + 1e-3]] as Point[]) {
+    if (!near.some(o => within(corner, o))) nodes.push(corner);
+  }
+  const cost = nodes.map(() => Infinity), from = nodes.map(() => -1), done = nodes.map(() => false);
+  cost[0] = 0;
+  for (;;) {
+    let i = -1;
+    for (let k = 0; k < nodes.length; k++) if (!done[k] && cost[k] < Infinity && (i < 0 || cost[k] < cost[i])) i = k;
+    if (i < 0 || i === 1) break;
+    done[i] = true;
+    for (let k = 0; k < nodes.length; k++) {
+      if (done[k]) continue;
+      const length = cost[i] + Math.hypot(nodes[k][0] - nodes[i][0], nodes[k][1] - nodes[i][1]);
+      if (length >= cost[k] || near.some(r => crossesBody(nodes[i], nodes[k], r))) continue;
+      cost[k] = length; from[k] = i;
+    }
+  }
+  if (cost[1] === Infinity) return ends;
+  const path: Point[] = [];
+  for (let k = 1; k >= 0; k = from[k]) path.unshift(nodes[k]);
+  return path.filter(p => p !== a && p !== b).map(p => [Number(p[0].toFixed(6)), Number(p[1].toFixed(6))] as Point);
+}
+
+function rounded(points: Point[]): Point[] {
+  const out: Point[] = [points[0]];
+  for (let i = 1; i < points.length - 1; i++) {
+    const u = points[i - 1], v = points[i], w = points[i + 1];
+    const l1 = Math.hypot(v[0] - u[0], v[1] - u[1]), l2 = Math.hypot(w[0] - v[0], w[1] - v[1]), r = Math.min(1, l1 / 2, l2 / 2);
+    if (r < 0.05) { out.push(v); continue; }
+    const p: Point = [v[0] - (v[0] - u[0]) / l1 * r, v[1] - (v[1] - u[1]) / l1 * r], q: Point = [v[0] + (w[0] - v[0]) / l2 * r, v[1] + (w[1] - v[1]) / l2 * r];
+    for (let j = 0; j <= 6; j++) { const t = j / 6; out.push([(1 - t) ** 2 * p[0] + 2 * (1 - t) * t * v[0] + t * t * q[0], (1 - t) ** 2 * p[1] + 2 * (1 - t) * t * v[1] + t * t * q[1]]); }
+  }
+  out.push(points.at(-1)!);
+  return out.filter((p, i) => !i || Math.hypot(p[0] - out[i - 1][0], p[1] - out[i - 1][1]) > EPS);
+}
+
+/** All geometry uses board units: one unit is a 0.1 inch hole pitch. Unrouted flexible jumpers go around the given part bodies, each lane a little farther out. */
+export function wireGeometry(wire: WireInst, a: Point, b: Point, bodies?: readonly Body[], lane = 0): WireGeometry {
+  if (bodies?.length && (wire.style ?? "flexible") === "flexible" && !wire.route?.length) {
+    const plain = wireGeometry(wire, a, b), xs = plain.points.map(p => p[0]), ys = plain.points.map(p => p[1]);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    const touching = bodies.filter(o => o.x < x1 && o.x + o.w > x0 && o.y < y1 && o.y + o.h > y0);
+    if (touching.some(o => within(a, o) || within(b, o) || plain.points.some((p, i) => i > 0 && crossesBody(plain.points[i - 1], p, o)))) {
+      const points = rounded([a, ...avoidBodies(a, b, bodies, BODY_CLEARANCE + LANE_STEP * (lane % 4)), b]);
+      return { wire, points, insertAt: points.slice(1).map(() => 0), auto: true };
+    }
+    return plain;
+  }
   if (wire.style === "breadboard") {
     const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
     if (!length) return { wire, points: [a], insertAt: [] };
@@ -151,7 +238,7 @@ export function wirePath(g: WireGeometry, hops: Crossing[] = [], scale = 10): st
   if (!hops.length) {
     const a = g.points[0], start = `M${a[0] * scale} ${a[1] * scale}`;
     if (g.points.length === 1) return start;
-    if (g.wire.style === "straight" || g.wire.style === "orthogonal" || g.wire.style === "breadboard") return start + g.points.slice(1).map(p => `L${p[0] * scale} ${p[1] * scale}`).join(" ");
+    if (g.auto || g.wire.style === "straight" || g.wire.style === "orthogonal" || g.wire.style === "breadboard") return start + g.points.slice(1).map(p => `L${p[0] * scale} ${p[1] * scale}`).join(" ");
     const anchors = [a, ...(g.wire.route ?? []), g.points.at(-1)!];
     return start + anchors.slice(1).map((b, i) => { const p = anchors[i], sag = Math.min(4, Math.hypot(b[0] - p[0], b[1] - p[1]) * 0.15); return `Q${(p[0] + b[0]) / 2 * scale} ${((p[1] + b[1]) / 2 + sag) * scale} ${b[0] * scale} ${b[1] * scale}`; }).join(" ");
   }

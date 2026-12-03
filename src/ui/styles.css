@@ -621,6 +621,7 @@ body.sb-capturing .sb-pane { border-radius: 0; }
 .cv-seg.cv-on { opacity: 1; filter: drop-shadow(0 0 .15px currentColor); }
 .cv-wire-line { fill: none; stroke-width: 2.2; stroke-linecap: round; filter: drop-shadow(0 1px 0 rgba(0, 0, 0, .35)); }
 .cv-wire-hit { fill: none; stroke: transparent; stroke-width: 9; }
+.cv-wire-caps { pointer-events: none; }
 .cv-wire.cv-sel .cv-wire-line { stroke-width: 3.2; }
 .cv-wire:hover .cv-wire-line { stroke-width: 3.6; filter: drop-shadow(0 0 2px var(--sb-accent)) drop-shadow(0 0 4px var(--sb-accent)); }
 .cv-wire:hover { opacity: 1; }

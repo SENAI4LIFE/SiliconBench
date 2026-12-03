@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { emptyCircuit, readCircuit, CIRCUIT_LIMITS, WIRE_ROUTE_LIMIT, type WireInst } from "../src/circuit/model.ts";
+import { emptyCircuit, readCircuit, pinWorld, CIRCUIT_LIMITS, WIRE_ROUTE_LIMIT, type WireInst } from "../src/circuit/model.ts";
 import { buildNets } from "../src/circuit/nets.ts";
-import { coloursByNet, findCrossings, LANE_SPACING, NET_PALETTE, tidyWires, wireGeometry, wirePath, type Point, type WireGeometry } from "../src/circuit/wire-routing.ts";
+import { avoidBodies, BODY_CLEARANCE, coloursByNet, crossesBody, findCrossings, LANE_SPACING, NET_PALETTE, tidyWires, wireGeometry, wirePath, type Body, type Point, type WireGeometry } from "../src/circuit/wire-routing.ts";
 import { CircuitView } from "../src/ui/circuit-view.ts";
 import { normalizeProject } from "../src/core/project.ts";
 import { buildViewer } from "../src/ui/viewer-export.ts";
@@ -203,4 +203,44 @@ test("project normalization, viewer payload and undo/redo preserve routing metad
   assert.deepEqual(readCircuit(payload.project.circuit).wires, doc.wires);
   const view = Object.assign(Object.create(CircuitView.prototype), { doc, extra: [], undo: [JSON.stringify(circuit())], redo: [], overlay: { innerHTML: "" }, cancelGesture() {}, changed() {}, mounted: false });
   view.undoLast(); assert.equal(view.doc.wires[0].route, undefined); view.redoLast(); assert.deepEqual(view.doc.wires, doc.wires);
+});
+
+test("flexible jumpers leave a body by its nearest edge and go around raised parts", () => {
+  const board: Body = { x: 0, y: 0, w: 20, h: 10 }, module: Body = { x: 30, y: -6, w: 6, h: 20 };
+  const a: Point = [12, 0.6], b: Point = [45, 4];
+  const via = avoidBodies(a, b, [board, module]);
+  assert.ok(via.length >= 2);
+  assert.equal(via[0][0], 12); assert.ok(via[0][1] < -BODY_CLEARANCE + 1e-6);
+  const path = [a, ...via, b];
+  for (let i = 1; i < path.length; i++) for (const body of [board, module]) if (i > 1 || body !== board) assert.ok(!crossesBody(path[i - 1], path[i], body), `segment ${i} crosses a body`);
+  const wire: WireInst = { id: "w", a: "u:1", b: "m:1" }, g = wireGeometry(wire, a, b, [board, module]);
+  assert.equal(g.auto, true); assert.deepEqual(g.points[0], a); assert.deepEqual(g.points.at(-1), b);
+  for (let i = 2; i < g.points.length; i++) assert.ok(!crossesBody(g.points[i - 1], g.points[i], module));
+  assert.ok(!wirePath(g).includes("Q"));
+  assert.deepEqual(wireGeometry(wire, [40, 20], [50, 20], [board, module]), wireGeometry(wire, [40, 20], [50, 20]));
+  const routed = { ...wire, route: [[25, 3]] as Point[] };
+  assert.deepEqual(wireGeometry(routed, a, b, [board, module]), wireGeometry(routed, a, b));
+  for (const style of ["straight", "orthogonal"] as const) assert.deepEqual(wireGeometry({ ...wire, style }, a, b, [board, module]), wireGeometry({ ...wire, style }, a, b));
+});
+
+test("jumpers render above boards and breadboards but below raised parts, with visible ends on their pins", context => {
+  const document = Object.getOwnPropertyDescriptor(globalThis, "document"), fragment = { innerHTML: "", children: [] as unknown[] };
+  Object.defineProperty(globalThis, "document", { configurable: true, value: { createElementNS: () => fragment } });
+  context.after(() => { if (document) Object.defineProperty(globalThis, "document", document); else Reflect.deleteProperty(globalThis, "document"); });
+  const doc = { ...emptyCircuit(), parts: [{ id: "oled", type: "oled-ssd1306", x: 60, y: 4 }, { id: "D1", type: "led", x: 44, y: 9 }, { id: "U1", type: "arduino-uno-r3", x: 2, y: 2 }, { id: "bb", type: "breadboard-half", x: 34, y: 3 }],
+    wires: [{ id: "w1", a: "U1:D13", b: "bb:b5" }, { id: "w2", a: "bb:c10", b: "oled:3" }] as WireInst[] };
+  const view = Object.assign(Object.create(CircuitView.prototype), { doc, extra: [], selectedWires: new Set<string>(), selected: null, wireCacheKey: "", wireGeometryCache: [], wireCrossings: [], showCrossings: false, mounted: true, partMarkup: new Map(),
+    world: { classList: { add() {}, remove() {} }, children: [], replaceChildren() {} }, root: { querySelector: () => ({ textContent: "" }) }, applyView() {}, renderProps() {}, renderText() {} });
+  view.pins = doc.parts.flatMap(p => { const d = view.def(p); return d.pins.map((q: never) => { const [x, y] = pinWorld(d, p, q); return { key: `${p.id}:${(q as { id: string }).id}`, x, y }; }); });
+  view.nets = buildNets(doc, view.definitions);
+  view.render();
+  const html = fragment.innerHTML, at = (s: string) => { const i = html.indexOf(s); assert.ok(i >= 0, s); return i; };
+  for (const carrier of ['data-part="U1"', 'data-part="bb"']) assert.ok(at(carrier) < at('data-wire="w1"'));
+  for (const raised of ['data-part="D1"', 'data-part="oled"']) assert.ok(at('data-wire="w2"') < at(raised) && at(raised) < at('data-cap="w2"'));
+  assert.ok(!html.includes('data-cap="w1"'));
+  const g = view.wireGeometryCache.find((g: WireGeometry) => g.wire.id === "w1"), uno = view.wireBodies()[2];
+  assert.equal(g.auto, true);
+  const out = g.points.findIndex((p: Point) => p[1] < uno.y);
+  assert.ok(out > 0 && g.points.slice(0, out).every((p: Point) => p[0] === g.points[0][0]), "the jumper leaves the UNO straight up from its header");
+  for (let i = out + 1; i < g.points.length; i++) assert.ok(!crossesBody(g.points[i - 1], g.points[i], uno), "jumper crosses the UNO");
 });
