@@ -131,9 +131,8 @@ test("accuracy 2/3: erased flash is FF; external reset retains SRAM and EXTRF", 
 test("accuracy 4/5/6: unsupported operations stop with explicit diagnostics", () => {
   const disabled = new AvrUno(firmware([0x9588,0xcfff])); disabled.run(0.01,1000);assert.equal(disabled.diagnostic,null);
   const sleep = new AvrUno(firmware([0x9588,0xcfff])); sleep.cpu.data[0x53] = 1; sleep.run(1,1000); assert.equal(sleep.cpu.pc,0); assert.equal(sleep.diagnostic,"AVR SLEEP");
-  for (const [address,feature] of [[0x4c,"SPI"],[0x4e,"SPI"],[0xb8,"TWI"],[0xbc,"TWI"]] as const) {
-    for (const action of ["read","write"]) { const uno = new AvrUno(firmware()); if (action === "read") uno.cpu.readData(address); else uno.cpu.writeData(address,1); uno.run(1,1000); assert.equal(uno.cpu.cycles,0); assert.equal(uno.diagnostic,feature); }
-  }
+  for (const address of [0x4c,0x4e]) for (const action of ["read","write"]) { const uno = new AvrUno(firmware()); if (action === "read") uno.cpu.readData(address); else uno.cpu.writeData(address,1); uno.run(1,1000); assert.equal(uno.diagnostic,null,"SPI is emulated"); assert.ok(uno.cpu.cycles > 0); }
+  for (const address of [0xb8,0xbc]) { const twi = new AvrUno(firmware()); twi.cpu.readData(address); twi.cpu.writeData(address,0); twi.run(1,1000); assert.equal(twi.diagnostic,null,"TWI is emulated for modelled I2C devices"); }
   const uno = new AvrUno(firmware()); uno.setReferences(5,null); uno.cpu.writeData(0x7c,0); uno.cpu.writeData(0x7a,0xc7); assert.equal(uno.diagnostic,"external AREF"); assert.equal(uno.cpu.data[0x7a] & 0x40,0);
 });
 

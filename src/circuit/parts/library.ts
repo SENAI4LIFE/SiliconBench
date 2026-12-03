@@ -147,4 +147,28 @@ const modules: PartDef[] = [
     }))
   ], 9, 6, "https://www.mouser.com/datasheet/2/737/adafruit_ds3231_precision_rtc_breakout-1396544.pdf"), note: MODULE_NOTE }
 ];
+{
+  // SSD1306 128x64 I2C module: controller simulated (circuit/parts/ssd1306.ts); typical modules carry 4.7 kOhm pull-ups on SCL/SDA.
+  const oled = modules.find(p => p.type === "oled-ssd1306")!, pullup = { ohms: 4700, to: 1 as const, ref: "module SCL/SDA pull-up", source: "https://cdn-shop.adafruit.com/datasheets/SSD1306.pdf" };
+  const view = { label: "Side", kind: "select" as const, options: ["Front", "Back"], default: "Front" };
+  const colour = { label: "Panel colour", kind: "select" as const, options: ["White", "Blue", "Yellow/Blue"], default: "White" };
+  // Generic 0.96 in modules: 27.3 x 27.8 mm board, four 2 mm holes, header centred on the top edge, 26.70 x 19.26 mm glass,
+  // 21.74 x 10.86 mm active area, 0.17 mm pixel pitch (0.15 mm pixels). Yellow/Blue panels light rows 0-15 yellow.
+  oled.w = 10; oled.h = 11; oled.simulation = "simulated"; oled.props = { colour, view };
+  oled.pins = oled.pins.map((pin, i) => ({ ...pin, x: 3 + i, y: 0, ...(pin.label === "SCL" || pin.label === "SDA" ? { pull: pullup } : pin.label === "GND" ? { kind: "ground" as const } : pin.label === "VCC" ? { kind: "power" as const } : {}) }));
+  oled.note = "Board, holes, glass and active area from the 0.96 in module and panel drawings; hole positions, glass offset and back-side parts (662K 3.3 V LDO, 4.7 kOhm pull-ups, address-select pads) are approximate (typical, not from a vendor drawing); module variants may differ. Simulated SSD1306 at I2C 0x3C (TWI or bit-banged); lights with VCC > 3 V and the charge pump on. No scrolling, contrast or reads.";
+  // 7-pin SPI variant (GND VCC D0=SCLK D1=SDIN RES DC CS, as on the common 0.96 in modules); RES has the module's RC pull-up.
+  modules.push({ ...oled, type: "oled-ssd1306-spi", name: "SSD1306 7-pin SPI OLED", w: 11, h: 11, source: { ...oled.source!, url: "https://cdn-shop.adafruit.com/datasheets/SSD1306.pdf" },
+    pins: ["GND", "VCC", "D0", "D1", "RES", "DC", "CS"].map((label, i) => ({ id: String(i + 1), number: String(i + 1), label, x: 2 + i, y: 0,
+      ...(label === "GND" ? { kind: "ground" as const } : label === "VCC" ? { kind: "power" as const } : label === "RES" ? { pull: { ...pullup, ohms: 10000, ref: "module RES pull-up" } } : {}) })),
+    note: "Board as the 4-pin module: hole positions, glass offset and back-side parts approximate; module variants may differ. Simulated SSD1306 in 4-wire SPI (mode 0 or 3, MSB first, up to 10 MHz): hardware SPI on D13/D11 or bit-banged pins, D/C# and CS# on any pin, RES# low resets. Lights with VCC > 3 V and the charge pump on." });
+  // Colour OLED modules, 7-pin header VCC GND DIN CLK CS DC RST (Waveshare RGB OLED order); onboard boost converter for the 13 V panel supply.
+  const rgb = (type: string, name: string, w: number, h: number, url: string, note: string): PartDef => ({ ...oled, type, name, w, h, props: { view }, source: { ...oled.source!, url, label: "Controller datasheet" },
+    pins: ["VCC", "GND", "DIN", "CLK", "CS", "DC", "RST"].map((label, i) => ({ id: String(i + 1), number: String(i + 1), label, x: (w - 7) / 2 + i, y: 0,
+      ...(label === "GND" ? { kind: "ground" as const } : label === "VCC" ? { kind: "power" as const } : label === "RST" ? { pull: { ...pullup, ohms: 10000, ref: "module RST pull-up" } } : {}) })), note });
+  modules.push(rgb("oled-ssd1331", "SSD1331 0.95 in 96×64 RGB OLED", 11, 11, "https://people.ece.ubc.ca/edc/7660.jan2018/SSD1331.pdf",
+    "SSD1331, 96 x 64 pixels, 65k colours (also 256), 20.14 x 13.42 mm active area. Simulated in 4-wire SPI (all command arguments with D/C# low), including the line, rectangle, copy, dim and clear acceleration commands. Board outline, holes and back-side parts approximate; module variants may differ."));
+  modules.push(rgb("oled-ssd1351", "SSD1351 1.5 in 128×128 RGB OLED", 15, 17, "https://southampton.ac.uk/~bim/notes/chip/reference/pdf/SSD1351.pdf",
+    "SSD1351, 128 x 128 pixels, 65k or 262k colours, 26.88 mm square active area (1.5 in diagonal). Simulated in 4-wire SPI: 15h/75h window, 5Ch RAM write, A0h remap and colour depth, start line, offset, display modes and the FDh lock. Board outline, holes and back-side parts approximate; module variants may differ."));
+}
 export const PROFESSIONAL_PARTS: PartDef[] = [...logic, ...indicators, ...contacts, ...connectors, ...networks, ...passives, ...modules];

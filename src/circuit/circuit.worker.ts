@@ -10,12 +10,13 @@ function publish() {
   lastPacket = key;
   self.postMessage({ revision, packet });
 }
-self.onmessage = (event: MessageEvent<{ type: string; doc: CircuitDoc; extra: PartDef[]; input: CircuitInputs; id: string; revision: number }>) => {
+self.onmessage = (event: MessageEvent<{ type: string; doc: CircuitDoc; extra: PartDef[]; input: CircuitInputs; id: string; revision: number; data: Uint8Array }>) => {
   const message = event.data;
   try {
     if (message.type === "configure") { revision = message.revision; lastPacket = ""; configured = false; runtime.configure(message.doc, message.extra); configured = true; }
     else if (message.type === "input") runtime.update(message.input);
     else if (message.type === "reset") runtime.reset(message.id);
+    else if (message.type === "serial") runtime.serial(message.id, message.data);
     if (configured) publish();
   } catch (error) { self.postMessage({ revision, error: String(error) }); }
 };

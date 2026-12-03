@@ -19,6 +19,7 @@ import { assemblyIndex, assemblyChecks, autoArrange, connectRails, makeBreadboar
 // Part and designer strings are registered eagerly: part names appear in the viewer too, in both languages.
 import "./part-translations.ts";
 import { ribbonWires, type RouteObstacle } from "../circuit/ribbon-routing.ts";
+import { OLED_MODULES, drawOledModule, oledImage } from "./oled-drawing.ts";
 import { coloursByNet, findCrossings, tidyWires, wireGeometry, wirePath, type Crossing, type Point, type WireGeometry } from "../circuit/wire-routing.ts";
 import { WIRE_ROUTE_LIMIT, type WireStyle } from "../circuit/model.ts";
 import { SEGMENTS, type CircuitState, type SimInput } from "../circuit/sim.ts";
@@ -76,7 +77,7 @@ addTranslations("pt", {
   "Your HDL design drives this header.": "O seu projeto HDL controla este conector.", "pin order from the official guide, positions approximate": "ordem dos pinos do guia oficial, posições aproximadas",
   "Load sketch (.hex)": "Carregar sketch (.hex)", "Remove sketch": "Remover sketch", "Reset": "Reiniciar", "Serial monitor": "Monitor serial",
   "In the Arduino IDE use Sketch > Export Compiled Binary, or run arduino-cli compile -e, then load the .hex file.": "No Arduino IDE use Sketch > Exportar binário compilado, ou rode arduino-cli compile -e, e carregue o arquivo .hex.",
-  "Bridge address": "Endereço da ponte", "Run firmware (merged flash .bin)": "Executar firmware (.bin da flash completa)", "Stop": "Parar", "Send to serial (Enter)": "Enviar pela serial (Enter)",
+  "Bridge address": "Endereço da ponte", "Run firmware (merged flash .bin)": "Executar firmware (.bin da flash completa)", "Stop": "Parar", "Send to serial (Enter)": "Enviar pela serial (Enter)", "Send file to serial": "Enviar arquivo pela serial",
   "idle": "parado", "connecting": "conectando", "running": "executando", "stopped": "parado", "error": "erro",
   "ESP32 firmware runs in Espressif QEMU on this computer through the local bridge: node tools/esp32-bridge.mjs. QEMU emulates the UART but not GPIO, so the serial output shows here and the pins stay idle.": "O firmware do ESP32 roda no QEMU da Espressif neste computador pela ponte local: node tools/esp32-bridge.mjs. O QEMU emula a UART mas não os GPIOs, então a saída serial aparece aqui e os pinos ficam parados.",
   "Processor": "Processador", "Simulation": "Simulação", "Licence": "Licença",
@@ -298,6 +299,7 @@ export function drawPart(def: PartDef, inst: PartInst): string {
     const pin = assemblyPin(def, inst, def.pins[index]);
     return `<line x1="${x}" y1="${y}" x2="${pin.x}" y2="${pin.y}" class="cv-lead"/>`;
   };
+  if (OLED_MODULES.includes(def.type)) return drawOledModule(def, inst);
   if (["logic", "component", "contacts", "indicator", "network", "custom"].includes(def.role)) {
     let drawing = body("cv-ic") + label((def.w - 1) / 2, .65, def.physical?.label || def.name, Math.min(.55, def.w / Math.max(1, def.name.length * .6)), "cv-silk");
     if (def.physical) {
@@ -460,6 +462,7 @@ export class CircuitView {
   private remote: ReturnType<typeof createCircuitHost> | null = null;
   private remotePending = false;
   private remoteMcus = new Map<string, McuSnapshot>();
+  private displays = new Map<string, string | null>();
   private lastRemoteInput = "";
   private localEvaluator: ReturnType<typeof createEvaluator> | null = null;
   private evaluatedNets: Nets | null = null;
@@ -1094,6 +1097,7 @@ export class CircuitView {
     const levels = new Map(packet.levels), voltages = new Map(packet.voltages);
     this.state = { dc: packet.dc, level: key => levels.get(this.nets!.net(key)) ?? null, voltage: key => voltages.get(this.nets!.net(key)) ?? null, leds: new Map(packet.leds), segments: new Map(packet.segments), warnings: packet.warnings };
     this.remoteMcus = new Map(packet.mcus);
+    this.displays = new Map(packet.displays ?? []);
     this.sendExternal();
     if (this.root.offsetParent) this.paintState(this.state);
     const selected = this.selected && this.remoteMcus.get(this.selected);
@@ -1179,6 +1183,11 @@ export class CircuitView {
       if (this.assembly) { const html = drawRailVoltages(this.assembly, key => st.voltage(key)); if (layer.innerHTML !== html) layer.innerHTML = html; }
     });
       this.world.querySelectorAll<SVGGElement>(".cv-r-led").forEach((g) => g.classList.toggle("cv-lit", !!st.leds.get(g.dataset.part!)));
+      this.world.querySelectorAll<SVGImageElement>("[data-oled-screen],[data-oled-glow]").forEach((image) => {
+        const id = image.closest<SVGGElement>("[data-part]")?.dataset.part ?? "", part = this.doc.parts.find(q => q.id === id);
+        const url = oledImage(this.displays.get(id) ?? null, part?.props?.colour);
+        if (image.getAttribute("href") !== url) image.setAttribute("href", url);
+      });
       this.world.querySelectorAll<SVGGElement>(".cv-r-seg7,.cv-r-indicator").forEach((g) => { const seg = st.segments.get(g.dataset.part!); g.querySelectorAll<SVGElement>("[data-seg]").forEach((e) => e.classList.toggle("cv-on", !!seg?.[e.dataset.seg!])); });
       for (const p of this.doc.parts) {
         const def = this.def(p);
@@ -1384,7 +1393,9 @@ export class CircuitView {
         ${this.doc.firmware?.[p.id] ? `<button class="sb-btn" data-mcu="reset">${icon("restart")}<span>${t("Reset")}</span></button><button class="sb-btn sb-ghost" data-mcu="remove">${icon("trash")}<span>${t("Remove sketch")}</span></button>` : ""}
         ${this.mcuDisplay().get(p.id)?.error ? `<p class="sb-error">${esc(diagnostic(this.mcuDisplay().get(p.id)!.error!))}</p>` : ""}
         <p class="sb-note">${t("In the Arduino IDE use Sketch > Export Compiled Binary, or run arduino-cli compile -e, then load the .hex file.")}</p>
-        <h4>${t("Serial monitor")}</h4><pre class="cv-serial" data-serial>${esc(this.mcuDisplay().get(p.id)?.serial ?? "")}</pre></div>` : ""}
+        <h4>${t("Serial monitor")}</h4><pre class="cv-serial" data-serial>${esc(this.mcuDisplay().get(p.id)?.serial ?? "")}</pre>
+        ${this.doc.firmware?.[p.id] ? `<input class="sb-input" data-mcu-in placeholder="${t("Send to serial (Enter)")}" aria-label="${t("Send to serial (Enter)")}">
+        <label class="sb-btn sb-ghost">${icon("upload")}<span>${t("Send file to serial")}</span><input type="file" class="sb-visually-hidden" data-mcu-file></label>` : ""}</div>` : ""}
       ${d.role === "esp32-devkitc" ? this.espPanel(p.id) : ""}</details>` : ""}`;
     if (d.role === "esp32-devkitc") this.wireEsp(el, p.id);
     el.querySelector<HTMLButtonElement>("[data-replace]")!.onclick = () => {
@@ -1397,6 +1408,12 @@ export class CircuitView {
       if (!file || file.size >= 400_000) return;
       const text = await file.text();
       this.snapshot(); (this.doc.firmware ??= {})[p.id] = text; this.changed();
+    });
+    const serialIn = el.querySelector<HTMLInputElement>("[data-mcu-in]");
+    if (serialIn) serialIn.onkeydown = (e) => { if (e.key === "Enter") { this.remote?.serial(p.id, new TextEncoder().encode(serialIn.value + "\n")); serialIn.value = ""; } };
+    el.querySelector<HTMLInputElement>("[data-mcu-file]")?.addEventListener("change", async (e) => {
+      const file = (e.target as HTMLInputElement).files?.[0];
+      if (file && file.size <= 16 << 20) this.remote?.serial(p.id, new Uint8Array(await file.arrayBuffer()));
     });
     el.querySelectorAll<HTMLElement>("[data-mcu]").forEach((b) => { b.onclick = () => {
       if (b.dataset.mcu === "remove") { this.snapshot(); delete this.doc.firmware?.[p.id]; this.changed(); return; }

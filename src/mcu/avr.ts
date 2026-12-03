@@ -1,4 +1,4 @@
-import { adcConfig, AVREEPROM, EEPROMMemoryBackend, AVRADC, avrInstruction, AVRIOPort, AVRTimer, AVRUSART, CPU, PinState, portBConfig, portCConfig, portDConfig, timer0Config, timer1Config, timer2Config, usart0Config } from "avr8js";
+import { adcConfig, AVREEPROM, EEPROMMemoryBackend, AVRADC, avrInstruction, AVRIOPort, AVRSPI, AVRTimer, AVRTWI, AVRUSART, CPU, PinState, portBConfig, portCConfig, portDConfig, timer0Config, timer1Config, spiConfig, timer2Config, twiConfig, usart0Config } from "avr8js";
 
 export const UNO_HZ = 16_000_000;
 const FLASH = 0x8000;
@@ -31,6 +31,11 @@ export function parseHex(text: string, size = FLASH): Uint8Array {
   return out;
 }
 
+const reverseBits = (v: number) => { let r = 0; for (let i = 0; i < 8; i++) r |= ((v >> i) & 1) << (7 - i); return r; };
+
+/** An I2C target reachable from the TWI master; it answers each phase with ACK (true) or NACK. */
+export interface I2cTarget { start(): void; stop(): void; connect(address: number, write: boolean): boolean; write(byte: number): boolean }
+
 export type UnoPinState = "high" | "low" | "input" | "pullup";
 
 /** Arduino UNO pin name to [port, bit]. */
@@ -43,6 +48,8 @@ export const UNO_PINS: Record<string, ["B" | "C" | "D", number]> = (() => {
 })();
 
 /** An ATmega328P at 16 MHz running an Arduino UNO sketch. */
+/** Bytes the simulated host serial port may hold for an AVR: 16 MiB, enough for a few seconds of RGB565 video. */
+export const SERIAL_QUEUE_LIMIT = 16 << 20;
 export class AvrUno {
   cpu!: CPU;
   private ports!: Record<"B" | "C" | "D", AVRIOPort>;
@@ -54,6 +61,12 @@ export class AvrUno {
 
   readonly eeprom = new EEPROMMemoryBackend(1024);
   onGPIOChange: (() => void) | null = null;
+  /** Devices on the SDA (A4) / SCL (A5) bus, resolved by the circuit; empty means every address NACKs. */
+  i2c: I2cTarget[] = [];
+  /** SPI master transfer (D13 SCK, D11 MOSI, D12 MISO): receives the byte as the slaves latch it and returns MISO (0xFF when nothing answers). */
+  spi: ((latched: number) => number) | null = null;
+  private usart!: AVRUSART;
+  private rxQueue: Uint8Array[] = []; private rxHead = 0; private rxPending = 0;
   private readonly flash: Uint8Array;
   private targetCycles = 0;
   resetHeld = false;
@@ -77,10 +90,29 @@ export class AvrUno {
     new AVRTimer(this.cpu, timer1Config);
     new AVRTimer(this.cpu, timer2Config);
     this.adc = new AVRADC(this.cpu, adcConfig);
-    for (const [address, feature] of [[0x4c, "SPI"], [0x4d, "SPI"], [0x4e, "SPI"], [0xb8, "TWI"], [0xb9, "TWI"], [0xba, "TWI"], [0xbb, "TWI"], [0xbc, "TWI"], [0xbd, "TWI"]] as const) {
-      this.cpu.readHooks[address] = () => { this.unsupported(feature); return 0; };
-      this.cpu.writeHooks[address] = () => { this.unsupported(feature); return true; };
-    }
+    // SPI master (ATmega328P datasheet section 19). Slaves sample MOSI on the rising SCK edge (SSD1306 section 8.1.3):
+    // in modes 0 and 3 they latch the byte as sent; in modes 1 and 2 they latch one bit late, as on hardware.
+    const spi = new AVRSPI(this.cpu, spiConfig, UNO_HZ);
+    let previous = 0;
+    spi.onByte = (value) => {
+      const ordered = spi.dataOrder === "lsbFirst" ? reverseBits(value) : value;
+      const latched = spi.spiMode === 0 || spi.spiMode === 3 ? ordered : ((previous & 1) << 7) | (ordered >> 1);
+      previous = ordered;
+      const back = this.spi?.(latched) ?? 0xff;
+      this.cpu.addClockEvent(() => spi.completeTransfer(back), spi.transferCycles);
+    };
+    // TWI master (Wire library). Bytes reach the targets the circuit connects to A4/A5; reads return 0xFF with NACK.
+    const twi = new AVRTWI(this.cpu, twiConfig, UNO_HZ);
+    let current: I2cTarget[] = [];
+    // Bus time follows SCL = F_CPU / (16 + 2 * TWBR * prescaler) (datasheet section 21.5.2): one SCL period for START, nine (eight bits and the acknowledge) for the address and each data byte.
+    const after = (periods: number, done: () => void) => this.cpu.addClockEvent(done, Math.max(1, Math.round(periods * UNO_HZ / twi.sclFrequency)));
+    twi.eventHandler = {
+      start: () => { current = []; this.i2c.forEach(d => d.start()); after(1, () => twi.completeStart()); },
+      stop: () => { this.i2c.forEach(d => d.stop()); current = []; twi.completeStop(); }, // the hardware accepts a new START while STOP is on the bus
+      connectToSlave: (address, write) => { current = this.i2c.filter(d => d.connect(address, write)); const ack = current.length > 0; after(9, () => twi.completeConnect(ack)); },
+      writeByte: (value) => { const ack = current.map(d => d.write(value)).some(Boolean); after(9, () => twi.completeWrite(ack)); },
+      readByte: () => after(9, () => twi.completeRead(0xff))
+    };
     const adcWrite = this.cpu.writeHooks[0x7a];
     this.cpu.writeHooks[0x7a] = (value, old, address, mask) => {
       if ((value & 0xc0) === 0xc0 && !(this.cpu.data[0x7c] & 0xc0)) { this.unsupported("external AREF"); return true; }
@@ -90,12 +122,36 @@ export class AvrUno {
     this.adc.onADCRead = input => { if (!(this.cpu.data[0x7c] & 0xc0)) this.unsupported("external AREF"); else adcRead(input); };
     this.ports = { B: new AVRIOPort(this.cpu, portBConfig), C: new AVRIOPort(this.cpu, portCConfig), D: new AVRIOPort(this.cpu, portDConfig) };
     for (const port of Object.values(this.ports)) port.addListener(() => this.onGPIOChange?.());
-    const usart = new AVRUSART(this.cpu, usart0Config, UNO_HZ);
+    const usart = this.usart = new AVRUSART(this.cpu, usart0Config, UNO_HZ);
+    this.rxQueue = []; this.rxHead = 0; this.rxPending = 0;
+    usart.onRxComplete = () => this.pumpRx();
     usart.onByteTransmit = (b) => {
       const c = String.fromCharCode(b), buffer = this.serial + c, dropped = Math.max(0, buffer.length - 8000);
       if (dropped) { this.serialStartsLine = /[\r\n]/.test(buffer[dropped - 1]); this.serialOffset += dropped; }
       this.serial = buffer.slice(dropped); this.onSerial?.(c);
     };
+  }
+
+  /**
+   * Queues bytes for the USART receiver. Each byte arrives after one character time at the configured baud rate and
+   * frame format, back to back like a host serial port; bytes sent while the receiver is disabled are lost, as on hardware.
+   */
+  serialWrite(bytes: ArrayLike<number>) {
+    const room = Math.max(0, SERIAL_QUEUE_LIMIT - this.rxPending), chunk = Uint8Array.from({ length: Math.min(room, bytes.length) }, (_, i) => bytes[i] & 0xff);
+    if (chunk.length) { this.rxQueue.push(chunk); this.rxPending += chunk.length; }
+    this.pumpRx();
+  }
+  get serialPending() { return this.rxPending; }
+  /** DDR and PORT registers of ports B, C and D with the given pins masked out, plus RESET: equal values mean equal pin drive. */
+  driveSignature(mask: readonly [number, number, number]): string {
+    const d = this.cpu.data;
+    return `${this.resetHeld ? 1 : 0}.${(d[0x24] | d[0x25] << 8) & ~(mask[0] | mask[0] << 8)}.${(d[0x27] | d[0x28] << 8) & ~(mask[1] | mask[1] << 8)}.${(d[0x2a] | d[0x2b] << 8) & ~(mask[2] | mask[2] << 8)}`;
+  }
+  private pumpRx() {
+    if (!this.rxPending || this.usart.rxBusy) return;
+    const chunk = this.rxQueue[0], byte = chunk[this.rxHead++]; this.rxPending--;
+    if (this.rxHead >= chunk.length) { this.rxQueue.shift(); this.rxHead = 0; }
+    if (!this.usart.writeByte(byte)) { this.rxQueue = []; this.rxHead = 0; this.rxPending = 0; }
   }
 
   setReset(held: boolean) {
