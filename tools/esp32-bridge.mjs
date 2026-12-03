@@ -61,7 +61,7 @@ function session(conn) {
         qemu = child;
         child.on("error", (e) => { if (qemu === child) { send({ type: "error", message: `Could not start ${QEMU}: ${e.message}` }); qemu = null; const d = dir; dir = null; if (d) removeDir(d); } });
         child.stderr.on("data", (d) => { if (qemu === child) send({ type: "log", data: String(d).slice(0, 2000) }); });
-        child.on("exit", (code) => { if (qemu === child) { send({ type: "stopped", code }); qemu = null; sink?.dispose(); sink = null; serial?.destroy(); serial = null; parse(); } });
+        child.on("exit", (code) => { if (qemu === child) { send({ type: "stopped", code }); qemu = null; const d = dir; dir = null; if (d) removeDir(d); sink?.dispose(); sink = null; serial?.destroy(); serial = null; parse(); } });
         const attach = (tries) => {
           if (my !== gen) return;
           const s = connect(port, "127.0.0.1");
