@@ -22,7 +22,7 @@ Simulator of synthesised FPGA designs on virtual development boards, run cycle b
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/readme-assets/screenshots/circuit-dark.png">
-    <img src="docs/readme-assets/screenshots/circuit.png" width="800" alt="Circuit view: an Arduino UNO drawn from its official PCB files wired to a resistor and a lit green LED on a half breadboard, a push button, and a perfboard with one good and one cold solder joint; the board library on the left.">
+    <img src="docs/readme-assets/screenshots/circuit.png" width="800" alt="Circuit view: an Arduino UNO wired to a resistor and a lit green LED on a half breadboard, a push button, and a perfboard with one good and one cold solder joint; the board library on the left.">
   </picture>
 </p>
 <p align="center">
@@ -104,7 +104,7 @@ npm run build:single
 | share a project as one HTML file | [HTML viewer and single file](#html-viewer-and-single-file) and [Single-file build](#single-file-build) |
 | add a new board | [Board format](#board-format) |
 | inspect and trace any PCB, save a board package, or import a 3D model | [Importers](#importers) |
-| drive SiliconBench from an AI client | [MCP server](#mcp-server) |
+| drive SiliconBench from an MCP client | [MCP server](#mcp-server) |
 | know what the simulation does not model | [Model limits](#model-limits) |
 | fix a problem | [Troubleshooting](#troubleshooting) |
 
@@ -152,15 +152,15 @@ npm run build:single
 
 ## Boards and parts
 
-| Board | Pin data | What is simulated |
-|---|---|---|
-| Cyclone V GX Starter Kit (C5G) | Terasic manual pin tables | The FPGA design, with every switch, button, LED and display, and its GPIO 2×20 header in the circuit |
-| Arduino UNO R3, Nano, Mega 2560 Rev3 | Arduino CAD files (copper, pads and every part) | UNO and Nano run compiled `.hex` sketches in avr8js; the Mega is pinout and wiring only |
-| Raspberry Pi Pico | Official pinout PDF and design archive | Pinout and wiring |
-| STM32F103C8T6 Blue Pill | STM32-base reference (community clone) | Pinout and wiring |
-| iCEBreaker (v1.0e layout) | Official KiCad PCB and `icebreaker.pcf` | Pinout and wiring; the iCE40 is not simulated in the circuit |
-| ESP32-DevKitC V4 | Espressif user guide | Serial output through the local Espressif QEMU bridge; GPIO is not emulated |
-| ESP32-S3-DevKitC-1, ESP32-C3-DevKitM-1, ESP32-C6-DevKitC-1, ESP32-DevKitM-1, ESP32-S2-Saola-1 | Espressif user guides and schematics | Pinout and wiring |
+| Board | What is simulated |
+|---|---|
+| Cyclone V GX Starter Kit (C5G) | The FPGA design, with every switch, button, LED and display, and its GPIO 2×20 header in the circuit |
+| Arduino UNO R3, Nano, Mega 2560 Rev3 | UNO and Nano run compiled `.hex` sketches in avr8js; the Mega is pinout and wiring only |
+| Raspberry Pi Pico, Pico 2 W | Pinout and wiring |
+| STM32F103C8T6 Blue Pill | Pinout and wiring |
+| iCEBreaker v1.0e | Pinout and wiring; the iCE40 is not simulated in the circuit |
+| ESP32-DevKitC V4 | Serial output through the local Espressif QEMU bridge; GPIO is not emulated |
+| ESP32-S3-DevKitC-1, ESP32-C3-DevKitM-1, ESP32-C6-DevKitC-1, ESP32-DevKitM-1, ESP32-S2-Saola-1 | Pinout and wiring |
 
 | Prototyping and parts | Behaviour |
 |---|---|
@@ -172,13 +172,13 @@ npm run build:single
 | 74HC00/02/04/08/32/86, 74HC74/138/161/165/595, CD4511 | Datasheet logic tables and input-net clock edges; VCC/GND required, unpowered outputs float |
 | Potentiometer, LDR, capacitors, inductor, HC-49 crystal, 1N4148/1N4007/Zener, BC547/2N2222/BC557/IRLZ44N, NE555/LM358, LM7805/AMS1117 | Placement and wiring; behaviour **not modelled**, DC open circuits (electrolytic reverse-voltage failure retained) |
 | Relays, buzzer, SG90, DC motor/L298N, 28BYJ-48/ULN2003, HD44780 LCD, DHT22, HC-SR04/501, VS1838B, DS3231, microSD | Placement and wiring; behaviour **not modelled** |
-| JST-XH 2–6, 5 mm screw terminals 2/3, USB-B/C breakouts, barrel jack, IDC 2×5 | Placement and wiring; approximate module geometry is labelled in properties |
+| JST-XH 2–6, 5 mm screw terminals 2/3, USB-B/C breakouts, barrel jack, IDC 2×5 | Placement and wiring |
 
 ## Circuit builder
 
 The **Circuit** view is a bench around the simulated design. Pick a part in its library and click the canvas, or drag it in.
 
-The library has collapsible categories, accent-insensitive English/Portuguese search and cached raster thumbnails. Each part shows **simulated** or **placement only** in the library and properties. Properties link the part family's datasheet and identify approximate geometry. Click DIP segments, keypad keys or shunts to change contacts; click encoder arrows or drag its dial for quadrature, and click its centre for the push button.
+The library has collapsible categories, accent-insensitive English/Portuguese search and cached raster thumbnails. Each part shows **simulated** or **placement only** in the library and properties. Properties link the part family's datasheet. Click DIP segments, keypad keys or shunts to change contacts; click encoder arrows or drag its dial for quadrature, and click its centre for the push button.
 
 **Design part** opens a dimensioned live preview with mm, mil or inch units (1 inch = 25.4 mm; 1 mil = 0.0254 mm). Generate DIP (300/600 mil), SOIC, QFP/QFN, single/dual-row headers/connectors, leaded passives or 0402–1206 SMD passives. Edit body/pad dimensions, pitch, pin numbers, names and electrical types; paste CSV/TSV pin tables. Optional truth tables implement combinational logic and must cover every binary input combination. Custom parts retain millimetre geometry, including off-grid pads, and place and wire normally. **Import/Export part library** exchanges JSON. Validated `circuit.customParts` travels in `.sbproj` and HTML viewers: at most 64 parts, 128 pins/part, 8 truth-table inputs, 32 outputs, 256 rows, 64 KiB/part and 512 KiB total.
 
@@ -202,7 +202,7 @@ The library has collapsible categories, accent-insensitive English/Portuguese se
   - *7-pin SPI (GND, VCC, D0, D1, RES, DC, CS).* 4-wire SPI, MSB first, sampled on the rising D0 (SCLK) edge, D/C# taken with the eighth bit, CS# low selects, RES# low resets the registers (GDDRAM kept). Use D13 (SCK) → D0 and D11 (MOSI) → D1 for the SPI peripheral; CS, DC and RES go on any pin. Modes 0 and 3 latch correctly; modes 1 and 2 shift the byte by one bit, as the panel samples on the other edge. Software SPI (shiftOut) works on any pins. The SSD1306 limit is 10 MHz (tcycle ≥ 100 ns); the Uno's fastest SPI clock, F_CPU/2 = 8 MHz, is within it.
   - *Software buses in real time.* When a bus's nets touch only Arduino GPIO pins, display pins and breadboard or perfboard contacts, each GPIO change is resolved directly instead of through a full circuit evaluation. Bit-banged I2C then runs faster than real time; with resistors, other parts or FPGA nets on the bus the full evaluation is used and edges faster than the circuit update rate are not resolved.
   - *Libraries.* U8g2 and Adafruit_SSD1306 use the same initialisation (charge pump `8Dh 14h`, `AFh`), Wire at 100 or 400 kHz, and SPI mode 0, MSB first, up to 8 MHz on the Uno; the I2C and SPI paths above are what they drive. As on the real modules, their A1h/C8h setting (segment remap, COM scan decrement) shows an upright image; A0h/C0h show it rotated by 180°.
-  - *Drawing.* Each module is drawn from its board and panel drawings: outline, four mounting holes, header, glass, FPC tail and the active area at the panel's pixel pitch with the dark gap between pixels (0.96 in: 21.74 × 10.86 mm, 0.17 mm pitch, 0.15 mm pixels). *Side: Back* shows the parts on the back (regulator, pull-ups, boost converter, FPC pads). Hole positions, glass offset and back-side layout are typical of the common modules, not from a vendor drawing. *Panel colour* selects white, blue or yellow/blue (rows 0–15 yellow) for the SSD1306.
+  - *Drawing.* Each module shows its outline, four mounting holes, header, glass, FPC tail and the active area at the panel's pixel pitch with the dark gap between pixels (0.96 in: 21.74 × 10.86 mm, 0.17 mm pitch, 0.15 mm pixels). *Side: Back* shows the parts on the back (regulator, pull-ups, boost converter, FPC pads). *Panel colour* selects white, blue or yellow/blue (rows 0–15 yellow) for the SSD1306.
 - **Colour OLEDs.** Two RGB modules, 7-pin header VCC, GND, DIN, CLK, CS, DC, RST, both 4-wire SPI:
   - *SSD1351, 1.5 in, 128 × 128, 65k or 262k colours* (recommended for colour and image quality). Column/row window (15h, 75h), RAM write (5Ch), A0h remap and colour depth, start line, offset, display modes and the FDh command lock are modelled; argument bytes are accepted as data (as the Adafruit and ESPHome drivers send them) or as commands. Hardware SPI on the Uno runs at 8 MHz.
   - *SSD1331, 0.95 in, 96 × 64, 65k or 256 colours.* All command arguments go with D/C# low. The drawing commands line (21h), rectangle with fill (22h, 26h), copy (23h), dim (24h) and clear (25h) are modelled.
@@ -212,7 +212,7 @@ The library has collapsible categories, accent-insensitive English/Portuguese se
 - **Soldering.** Choose the alloy (Sn63/Pb37, Sn60/Pb40, SAC305) and the iron temperature. A first-order thermal model heats the pad toward the tip; the board shows a thermal-camera heat map, the solder melting and wetting, and a live readout. Releasing before wetting leaves a cold joint that does not conduct; staying molten too long bridges to a neighbouring joint. The **Model** note states that these thresholds are a teaching heuristic.
 - **ESP32 bridge.** Espressif QEMU (GPL-2.0) runs on your computer as a separate program. Install it with ESP-IDF (`python $IDF_PATH/tools/idf_tools.py install qemu-xtensa`), start `node tools/esp32-bridge.mjs`, paste the printed `ws://127.0.0.1:8765/?token=…` address into the ESP32 part and choose a merged flash image (`esptool.py --chip esp32 merge_bin --fill-flash-size 4MB -o flash_image.bin @flash_args`). The serial output appears in the part's monitor.
 
-Circuits are saved with the project and in the browser. Circuits saved before the boards got their PCB footprints migrate and keep their breadboard and perfboard contacts.
+Circuits are saved with the project and in the browser. Older circuit documents migrate and keep their breadboard and perfboard contacts.
 
 The optional, validated `damage` map is saved with the circuit document. Older documents without it load undamaged. LED and overheated resistor failures become open circuits; damaged MCU pins stop driving; a vented capacitor remains a DC open circuit. A tripped UNO USB polyfuse removes the board's 5 V rail and MCU output drives. It resets only after the prospective load current is safe continuously for the reset delay; a short left in place prevents reset. The separate idealised 3.3 V rail is not fed through this fuse model.
 
@@ -311,7 +311,7 @@ python tools/package_project.py path/to/pins.xdc --top top --source pkg.vhd --so
 
 A browser runs a few million cycles per second, well below a 50 MHz board clock. Synthesise with reduced timing generics and pass the same rate to `--clock-hz`, so that times on screen match the real board.
 
-A package (`format: "siliconbench-project"`) carries `name`, `board`, `top`, `clockHz`, the netlist, the constraints file (`name` and `text`), and optional `details`, `roles`, `roleLabel`, `docs`, `tests` and `circuit`. **Save project** in the toolbar writes all of it, with your edits, to a `.sbproj` file that opens again from the start page. Packages from the earlier Simulador C5G tools are converted when they load.
+A package (`format: "siliconbench-project"`) carries `name`, `board`, `top`, `clockHz`, the netlist, the constraints file (`name` and `text`), and optional `details`, `roles`, `roleLabel`, `docs`, `tests` and `circuit`. **Save project** in the toolbar writes all of it, with your edits, to a `.sbproj` file that opens again from the start page. Older package formats are converted when they load.
 
 ### Compile Verilog in the app
 
@@ -430,7 +430,7 @@ A board package is a folder in `public/boards/<id>/` with `board.json` and its S
 | `model3d` | `blocks` (`rect`, `heightMm`, `finish`), `standoffs`, `cover` (`rect: [x, y, w, h]` required, `outline` optional, `heightMm`, `thicknessMm`, `standoffs`, `holeRadius`), `cables` (`kind`, `at`, `dir`, `heightMm`, `color`) |
 | `wiring` | Pin `tables` per group (`[signal, pin, standard, shared]`), component `groups`, diagram `blocks` and `notes` |
 | `pads` | Pin to pad position, used for nets with live logic levels |
-| `licence` | Where the data and the art come from |
+| `licence` | Data and art licence |
 
 The workbench drives the static SVG art through attributes:
 
@@ -536,7 +536,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs the type check, the tests and b
 
 ## Licences and attribution
 
-The PCB geometry in `src/circuit/pcb/` was converted from upstream CAD layouts to simulator grid coordinates and SVG paths. These adapted datasets are distributed under [Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)](https://creativecommons.org/licenses/by-sa/4.0/). Each module's `source` and its Library card keep the creator, copyright notices, source URL, revision, licence link and conversion notice.
+The board geometry in `src/circuit/pcb/` adapts the CAD layouts below and is distributed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Each module's `source` and its Library card carry the attribution.
 
 | Dataset | Creator and notice | Source |
 |---|---|---|
@@ -545,14 +545,12 @@ The PCB geometry in `src/circuit/pcb/` was converted from upstream CAD layouts t
 | Arduino Mega 2560 Rev3e | Arduino LLC. Copyright (c) 2016-2017 Arduino LLC. All right reserved. | `MEGA2560_Rev3e.brd` in the [official Mega CAD archive](https://docs.arduino.cc/static/00ab83283ad8f7aae17832d0fe1b1d51/A000067-cad-files.zip) |
 | iCEBreaker v1.0e (PCB title block V1.0d) | Piotr Esden-Tempski; 1BitSquared. (C) 2019 Piotr Esden-Tempski; (C) 2019 1BitSquared. | [upstream iCEBreaker PCB](https://github.com/icebreaker-fpga/icebreaker/blob/master/hardware/v1.0e/icebreaker.kicad_pcb) |
 
-The two Espressif boards below were converted from the PADS ASCII layouts in Espressif's published reference-design packages. Neither package contains a licence file, so these datasets are not covered by the CC BY-SA notice above; confirm Espressif's terms before redistributing SiliconBench publicly.
+The Espressif layouts below carry no licence file and are outside the CC BY-SA notice; check Espressif's terms before public redistribution.
 
 | Dataset | Creator and notice | Source |
 |---|---|---|
 | ESP32-S3-DevKitC-1 PCB V1.1 (2022-04-29) | Espressif Systems | `PCB_ESP32-S3-DevKitC-1_V1.1_20220429.asc` in the [ESP32-S3-DevKitC-1 reference design](https://documentation.espressif.com/ESP32-S3-DevKitC-1_Reference_Design.zip) |
 | ESP32-DevKitC V4 (layout 2017-12-06A, package r2.1) | Espressif Systems | `ESP32_DevKitc_V4-ForPADS9.5_20171206A.asc` in the [ESP32-DevKitC V4 reference design](https://documentation.espressif.com/esp32-devkitc-v4_reference_design.zip) |
-
-Not-fitted footprints (designators absent from each official BOM) are shown as bare copper. Raspberry Pi publishes the Pico design files "openly, with no limitations"; their Allegro layout is not parsed, so Pico component positions remain approximate and are marked as such.
 
 | Dependency | Licence |
 |---|---|
