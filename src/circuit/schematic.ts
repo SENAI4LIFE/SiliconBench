@@ -11,6 +11,7 @@ interface SchematicPin {
   point: Point;
   port: Point;
   stem?: Point[];
+  outward?: boolean;
 }
 interface Symbol {
   terminals: Terminal[];
@@ -39,6 +40,7 @@ const axisOf = (side: Side) => side === "left" || side === "right" ? 0 : 1;
 const signOf = (side: Side) => side === "left" || side === "top" ? -1 : 1;
 const physical = (def: PartDef) => !!def.style || def.category === "boards" || def.family === "Modules" || def.role === "custom";
 const roundGrid = (n: number) => Math.ceil(n / grid) * grid;
+const flipped: Record<Side, Side> = { left: "right", right: "left", top: "bottom", bottom: "top" };
 
 function physicalGeometry(terminals: Terminal[]) {
   const { def, part } = terminals[0];
@@ -62,15 +64,20 @@ function physicalGeometry(terminals: Terminal[]) {
     const across = neighbours(0), along = neighbours(1);
     const horizontal = x < width / 2 ? "left" : "right";
     const vertical = y < height / 2 ? "top" : "bottom";
-    const side = across === along ? Math.min(x, width-x) < Math.min(y, height-y) ? horizontal : vertical
+    let side: Side = across === along ? Math.min(x, width-x) < Math.min(y, height-y) ? horizontal : vertical
       : across > along ? horizontal : vertical;
-    const axis = axisOf(side), sign = signOf(side);
-    const tangent = 1 - axis;
+    const axis = axisOf(side), tangent = 1 - axis;
+    const edgeOf = (sign: number) => sign < 0 ? 0 : axis === 0 ? width : height;
+    const obstructed = (sign: number) => contacts.some(peer => Math.abs(peer[tangent] - point[tangent]) < .35 * grid
+      && (peer[axis] - point[axis]) * sign > 0 && (edgeOf(sign) + grid * sign - peer[axis]) * sign > 0);
+    // A contact behind another one in a dual-row header leaves through the opposite edge when that edge is near and clear.
+    if (obstructed(signOf(side)) && !obstructed(-signOf(side)) && Math.abs(edgeOf(-signOf(side)) - point[axis]) <= 8 * grid)
+      side = flipped[side];
+    const sign = signOf(side);
     const port: Point = [...point];
-    const edge = sign < 0 ? 0 : axis === 0 ? width : height;
+    const edge = edgeOf(sign);
     port[axis] = (sign < 0 ? Math.min(edge, point[axis]) : Math.max(edge, point[axis])) + grid * sign;
-    const blocked = contacts.some(peer => Math.abs(peer[tangent] - point[tangent]) < .35 * grid
-      && (peer[axis] - point[axis]) * sign > 0 && (port[axis] - peer[axis]) * sign > 0);
+    const blocked = obstructed(sign);
     const stem = [point];
     if (blocked) {
       const elbow: Point = [...point];
@@ -82,12 +89,19 @@ function physicalGeometry(terminals: Terminal[]) {
     }
     return { terminal, side, point, port, stem: [...stem, port] };
   });
+  // A name that would print over the opposite row of a header goes beside its own stem instead.
+  for (const pin of pins) {
+    const axis = axisOf(pin.side);
+    pin.outward = pins.some(peer => peer.side === flipped[pin.side] && Math.abs(peer.point[1-axis] - pin.point[1-axis]) < 3.5
+      && Math.abs(peer.point[axis] - pin.point[axis]) <= 4 * grid);
+  }
   return { outline: polygon, height, width, pins };
 }
 
-function labelEnd(pin: SchematicPin): Point {
+/** Where a pin's net label starts; `text` extends it over the label's name so routing keeps clear of it. */
+function labelEnd(pin: SchematicPin, text = 0): Point {
   const end: Point = [...pin.port];
-  end[axisOf(pin.side)] += signOf(pin.side) * (physical(pin.terminal.def) ? grid : 2 * grid);
+  end[axisOf(pin.side)] += signOf(pin.side) * ((physical(pin.terminal.def) ? grid : 2 * grid) + text);
   return end;
 }
 
@@ -233,11 +247,14 @@ function routeRow(nets: RoutedNet[], owners: Map<string, Symbol>, row: number, t
     && net.pins.every(pin => owners.get(pin.terminal.part.id)!.row === row)
     && new Set(net.pins.map(pin => pin.terminal.part.id)).size > 1);
   const starts = new Map(nets.map(net => [net, segments(net.pins.filter(pin => owners.get(pin.terminal.part.id)!.row === row)
-    .map(pin => [...(pin.stem ?? [pin.point]), net.labelled ? labelEnd(pin) : pin.port]))]));
+    .map(pin => [...(pin.stem ?? [pin.point]), net.labelled ? labelEnd(pin, 6 + 5.5 * net.name.length) : pin.port]))]));
+  // Channels run below the net labels that stay on the row, and no route may cross the text of another net's label.
+  const low = roundGrid(Math.max(bottom, ...nets.filter(net => !local.includes(net)).flatMap(net => starts.get(net)!.flat().map(point => point[1]))));
+  const names = new Map(nets.map(net => [net, net.labelled ? net.pins.map(pin => [labelEnd(pin), labelEnd(pin, 6 + 5.5 * net.name.length)] as Segment) : []]));
   let tracks = 0;
   for (const net of local) {
     if (tracks >= 6) break;
-    const channel = roundGrid(bottom) + (tracks + 3) * grid, above = top - (tracks + 3) * grid;
+    const channel = low + (tracks + 3) * grid, above = top - (tracks + 3) * grid;
     const wires = net.pins.map(pin => {
       const symbol = owners.get(pin.terminal.part.id)!;
       const [px, py] = pin.stem ? pin.port : pin.point, offset = (tracks + 2) * grid;
@@ -250,14 +267,15 @@ function routeRow(nets: RoutedNet[], owners: Map<string, Symbol>, row: number, t
     const xs = [...new Set(wires.map(wire => wire.at(-1)![0]))].sort((a, b) => a - b);
     const crossbar: Point[] = [[xs[0], channel], [xs.at(-1)!, channel]];
     const proposed = segments([crossbar, ...wires]);
-    if ([...starts].some(([other, reserved]) => other !== net && proposed.some(s => reserved.some(t => meets(s, t))))) continue;
+    if ([...starts].some(([other, reserved]) => other !== net && proposed.some(s => reserved.some(t => meets(s, t))
+      || names.get(other)!.some(([a, b]) => s.every((_, i) => Math.min(s[0][i], s[1][i]) <= Math.max(a[i], b[i]) && Math.min(a[i], b[i]) <= Math.max(s[0][i], s[1][i])))))) continue;
     net.wires = [crossbar, ...wires];
     net.junctions = xs.slice(1, -1).map(x => [x, channel]);
     net.labelled = false;
     starts.set(net, proposed);
     tracks++;
   }
-  return tracks * grid;
+  return tracks && low - roundGrid(bottom) + tracks * grid;
 }
 
 const escapeXml = (text: string) => text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[ch]!);
@@ -265,11 +283,11 @@ const line = (points: Point[]) => `<polyline points="${points.map(point => point
 const dot = ([x, y]: Point, r = 2.5, fill = "#234a42") => `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}"/>`;
 const text = (x: number, y: number, value: string, anchor = "start", size = 11) => `<text x="${x}" y="${y}" font-size="${size}" text-anchor="${anchor}" fill="#182b33" stroke="none">${escapeXml(value)}</text>`;
 
-function drawSymbol(symbol: Symbol): string {
+function drawSymbol(symbol: Symbol, labelled: Map<string, string>): string {
   const { kind, width, height, title, terminals } = symbol;
   const { part } = terminals[0];
   const c = width / 2, y = spacing;
-  if (symbol.outline) return drawPhysical(symbol);
+  if (symbol.outline) return drawPhysical(symbol, labelled);
   const at = (x: number, dy = 0): Point => [c + x, y + dy];
   const path = (...points: Point[]) => line(points);
   const pins = symbol.pins.map(({ point, side, terminal }) => {
@@ -316,18 +334,19 @@ function drawSymbol(symbol: Symbol): string {
   return `<g data-part="${escapeXml(part.id)}" transform="translate(${symbol.x} ${symbol.y})" stroke="#234a42" stroke-width="1.25">${drawing}${pins}${symbolTitle(c, -10, title, width + 110)}</g>`;
 }
 
-function drawPhysical({ x, y, width, height, outline, pins, terminals, title }: Symbol): string {
-  const leads = pins.map(({ terminal, point, stem, side }) => {
+function drawPhysical({ x, y, width, outline, pins, terminals, title }: Symbol, labelled: Map<string, string>): string {
+  // The title clears the net labels printed on top-side pins.
+  const raised = pins.flatMap(pin => pin.side === "top" ? labelled.get(pin.terminal.key)?.length ?? [] : []);
+  const leads = pins.map(({ terminal, point, stem, side, outward }) => {
     const p: Point = [point[0]-x, point[1]-y];
-    const sign = signOf(side), vertical = axisOf(side) === 1;
+    const sign = signOf(side) * (outward ? -1 : 1), shift = outward ? grid / 2 : 0;
     const name = terminal.pin.label ?? terminal.pin.number ?? terminal.pin.id;
-    const label = vertical
-      ? `<g transform="translate(${p[0]+2.5} ${p[1]-sign*4}) rotate(-90)">${text(0, 0, name, sign < 0 ? "end" : "start", 7)}</g>`
-      : text(p[0]-sign*4, p[1]+2.5, name, sign < 0 ? "start" : "end", 7);
+    const label = axisOf(side)
+      ? `<g transform="translate(${p[0]+2.5+shift} ${p[1]-sign*4}) rotate(-90)">${text(0, 0, name, sign < 0 ? "end" : "start", 7)}</g>`
+      : text(p[0]-sign*4, p[1]+2.5-shift, name, sign < 0 ? "start" : "end", 7);
     return `<g data-pin="${escapeXml(terminal.pin.id)}"><title>${escapeXml(pinName(terminal.pin))}</title>${line(stem!.map(([px, py]) => [px-x, py-y]))}${dot(p, 2, "#fff")}${label}</g>`;
   }).join("");
-  const titleY = -15;
-  return `<g data-part="${escapeXml(terminals[0].part.id)}" transform="translate(${x} ${y})" stroke="#234a42" stroke-width="1.1"><polygon points="${outline!.map(point => point.join(",")).join(" ")}" fill="#eef4f7"/>${leads}${symbolTitle(width / 2, titleY, title, width + 110)}</g>`;
+  return `<g data-part="${escapeXml(terminals[0].part.id)}" transform="translate(${x} ${y})" stroke="#234a42" stroke-width="1.1"><polygon points="${outline!.map(point => point.join(",")).join(" ")}" fill="#eef4f7"/>${leads}${symbolTitle(width / 2, raised.length ? -roundGrid(38 + 5.5 * Math.max(...raised)) : -15, title, width + 110)}</g>`;
 }
 
 function symbolTitle(x: number, y: number, title: string, available: number): string {
@@ -338,6 +357,7 @@ function symbolTitle(x: number, y: number, title: string, available: number): st
 
 export function schematicSvg(diagram: Schematic, title: string, empty: string): string {
   const { width, height, symbols, nets } = diagram;
+  const labelled = new Map(nets.filter(net => net.labelled).flatMap(net => net.pins.map(pin => [pin.terminal.key, net.name] as const)));
   const wiring = nets.map(net => {
     const labels = net.labelled ? net.pins.map(pin => {
       const [x, y] = labelEnd(pin), sign = signOf(pin.side), vertical = axisOf(pin.side) === 1;
@@ -351,5 +371,5 @@ export function schematicSvg(diagram: Schematic, title: string, empty: string): 
     }).join("") : net.wires.length ? "" : net.pins.filter(pin => !physical(pin.terminal.def)).map(({ point }) => dot(point, 2, "#fff")).join("");
     return `<g data-net="${escapeXml(net.name)}">${net.wires.map(line).join("")}${net.junctions.map(p => dot(p)).join("")}${labels}</g>`;
   }).join("");
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeXml(title)}" font-family="Arial, sans-serif"><title>${escapeXml(title)}</title><rect class="sb-schematic-paper" width="${width}" height="${height}" fill="#fff"/><g stroke="#234a42" stroke-width="1.15" stroke-linejoin="round">${wiring}</g>${symbols.map(drawSymbol).join("")}${symbols.length ? "" : text(width/2,height/2,empty,"middle",14)}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeXml(title)}" font-family="Arial, sans-serif"><title>${escapeXml(title)}</title><rect class="sb-schematic-paper" width="${width}" height="${height}" fill="#fff"/><g stroke="#234a42" stroke-width="1.15" stroke-linejoin="round">${wiring}</g>${symbols.map(symbol => drawSymbol(symbol, labelled)).join("")}${symbols.length ? "" : text(width/2,height/2,empty,"middle",14)}</svg>`;
 }

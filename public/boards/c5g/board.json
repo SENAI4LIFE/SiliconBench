@@ -4378,10 +4378,10 @@
    "name": "GPIO 2x20 pins",
    "category": "connector",
    "rect": [
-    18,
-    243,
-    92,
-    384
+    31,
+    257,
+    33,
+    346
    ],
    "description": "Soldered pins of the GPIO header, seen from the back.",
    "shape": "header-2x20"
@@ -4397,32 +4397,6 @@
     42.0
    ],
    "description": "Bottom-side 32-pin TQFP traced from the board photo in the Terasic C5G user manual (figure 1-3). Position approximate; the manual does not name the part."
-  },
-  {
-   "id": "dip",
-   "name": "DIP switches S1 and S2 (7-SEG ENABLE)",
-   "category": "switch",
-   "rect": [
-    136,
-    436,
-    196,
-    86
-   ],
-   "description": "Two 8-way DIP switches on the back. S1 enables HEX2 and S2 enables HEX3, which share the bus with the GPIO header. With the switch OFF the matching display stays dark.",
-   "shape": "dip-switches"
-  },
-  {
-   "id": "gpio_verso",
-   "name": "GPIO 2x20 pins",
-   "category": "connector",
-   "rect": [
-    18,
-    243,
-    92,
-    384
-   ],
-   "description": "Soldered pins of the GPIO header, seen from the back.",
-   "shape": "header-2x20"
   },
   {
    "id": "passive",
@@ -5150,7 +5124,7 @@
    "name": "SMD resistor R115",
    "category": "chip",
    "rect": [
-    103.5,
+    110.0,
     85.8,
     7.5,
     4
@@ -5513,7 +5487,7 @@
    "category": "chip",
    "rect": [
     68.1,
-    107.4,
+    103.9,
     17,
     28
    ],
@@ -6299,7 +6273,7 @@
    "category": "chip",
    "rect": [
     685.7,
-    412.9,
+    411.2,
     5,
     10
    ],
@@ -6312,7 +6286,7 @@
    "category": "chip",
    "rect": [
     685.5,
-    419.4,
+    421.8,
     5,
     10
    ],
@@ -6532,7 +6506,7 @@
    "name": "SMD ceramic capacitor",
    "category": "chip",
    "rect": [
-    654.5,
+    651.5,
     417.9,
     10,
     5
@@ -6740,7 +6714,7 @@
    "name": "SMD ceramic capacitor",
    "category": "chip",
    "rect": [
-    640.8,
+    642.3,
     464.0,
     5,
     10
@@ -7350,7 +7324,7 @@
    "category": "chip",
    "rect": [
     140.6,
-    499.2,
+    526.0,
     4,
     7.5
    ],
@@ -7815,7 +7789,7 @@
    "name": "SOT-23 transistor or diode D28",
    "category": "chip",
    "rect": [
-    124.9,
+    120.9,
     266.1,
     9,
     8
@@ -7827,7 +7801,7 @@
    "name": "SOT-23 transistor or diode D29",
    "category": "chip",
    "rect": [
-    97.4,
+    93.0,
     266.4,
     9,
     8
@@ -7839,7 +7813,7 @@
    "name": "SOT-23 transistor or diode D30",
    "category": "chip",
    "rect": [
-    124.2,
+    120.9,
     290.8,
     9,
     8
@@ -7851,7 +7825,7 @@
    "name": "SOT-23 transistor or diode D31",
    "category": "chip",
    "rect": [
-    96.6,
+    93.0,
     291.1,
     9,
     8
@@ -7863,7 +7837,7 @@
    "name": "SOT-23 transistor or diode D32",
    "category": "chip",
    "rect": [
-    123.5,
+    120.9,
     314.4,
     9,
     8
@@ -7875,7 +7849,7 @@
    "name": "SOT-23 transistor or diode D33",
    "category": "chip",
    "rect": [
-    95.9,
+    93.0,
     314.7,
     9,
     8
@@ -7887,7 +7861,7 @@
    "name": "SOT-23 transistor or diode D34",
    "category": "chip",
    "rect": [
-    122.7,
+    120.9,
     339.1,
     9,
     8
@@ -7899,7 +7873,7 @@
    "name": "SOT-23 transistor or diode D35",
    "category": "chip",
    "rect": [
-    95.2,
+    93.0,
     339.5,
     9,
     8
@@ -7911,7 +7885,7 @@
    "name": "SOT-23 transistor or diode D36",
    "category": "chip",
    "rect": [
-    122.0,
+    120.9,
     363.8,
     9,
     8
@@ -7923,7 +7897,7 @@
    "name": "SOT-23 transistor or diode D37",
    "category": "chip",
    "rect": [
-    94.5,
+    93.0,
     364.2,
     9,
     8
@@ -7935,7 +7909,7 @@
    "name": "SOT-23 transistor or diode D38",
    "category": "chip",
    "rect": [
-    121.3,
+    120.9,
     388.5,
     9,
     8
@@ -7947,7 +7921,7 @@
    "name": "SOT-23 transistor or diode D39",
    "category": "chip",
    "rect": [
-    93.7,
+    93.0,
     388.9,
     9,
     8
@@ -7959,7 +7933,7 @@
    "name": "SOT-23 transistor or diode D40",
    "category": "chip",
    "rect": [
-    120.6,
+    120.9,
     412.2,
     9,
     8
@@ -7983,7 +7957,7 @@
    "name": "SOT-23 transistor or diode D42",
    "category": "chip",
    "rect": [
-    119.8,
+    120.9,
     436.9,
     9,
     8
@@ -7995,7 +7969,7 @@
    "name": "SOT-23 transistor or diode D43",
    "category": "chip",
    "rect": [
-    92.3,
+    93.0,
     437.2,
     9,
     8
@@ -8007,7 +7981,7 @@
    "name": "SOT-23 transistor or diode D44",
    "category": "chip",
    "rect": [
-    119.1,
+    120.9,
     461.6,
     9,
     8
@@ -8019,7 +7993,7 @@
    "name": "SOT-23 transistor or diode D45",
    "category": "chip",
    "rect": [
-    91.6,
+    93.0,
     461.9,
     9,
     8
@@ -8031,7 +8005,7 @@
    "name": "SOT-23 transistor or diode D46",
    "category": "chip",
    "rect": [
-    118.4,
+    120.9,
     486.3,
     9,
     8
@@ -8043,7 +8017,7 @@
    "name": "SOT-23 transistor or diode D47",
    "category": "chip",
    "rect": [
-    90.9,
+    93.0,
     486.6,
     9,
     8
@@ -8055,7 +8029,7 @@
    "name": "SOT-23 transistor or diode D48",
    "category": "chip",
    "rect": [
-    117.7,
+    120.9,
     511.0,
     9,
     8
@@ -8067,7 +8041,7 @@
    "name": "SOT-23 transistor or diode D49",
    "category": "chip",
    "rect": [
-    90.1,
+    93.0,
     511.3,
     9,
     8
@@ -8079,7 +8053,7 @@
    "name": "SOT-23 transistor or diode D50",
    "category": "chip",
    "rect": [
-    116.9,
+    120.9,
     535.7,
     9,
     8
@@ -8091,7 +8065,7 @@
    "name": "SOT-23 transistor or diode D51",
    "category": "chip",
    "rect": [
-    89.4,
+    93.0,
     536.1,
     9,
     8
@@ -8103,7 +8077,7 @@
    "name": "SOT-23 transistor or diode D53",
    "category": "chip",
    "rect": [
-    88.7,
+    93.0,
     559.7,
     9,
     8

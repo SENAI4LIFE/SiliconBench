@@ -284,15 +284,27 @@ export class View3D {
       holder.rotation.y = yaw;
       cables.add(holder);
       const out = (d: number, h: number) => new THREE.Vector3(x0 + ux * d, h, z0 + uz * d);
-      const start = plugLen + mm(10), floor = -thickness / 2 - mm(10) + mm(2);
+      // The cable rests on the ground plane: its axis sits one radius above it, so the tube neither sinks into nor floats over its shadow.
+      const radius = mm(c.kind === "dc" ? 2.4 : 2), start = plugLen + mm(10), floor = ground.position.y + radius;
       const curve = new THREE.CatmullRomCurve3([out(start, y0), out(start + mm(25), y0 - mm(1)), out(start + mm(60), (y0 + floor) / 2), out(start + mm(95), floor), out(start + mm(220), floor)]);
-      const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, mm(c.kind === "dc" ? 2.4 : 2), 10), sleeve);
+      const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, radius, 10), sleeve);
       tube.castShadow = true;
       plug.castShadow = true;
+      boot.castShadow = true;
       cables.add(tube);
     }
     scene.add(cables);
     this.cables = cables;
+    // The sun's shadow frustum covers the board and every cable, so cable shadows are not cut at a fixed ±8 square.
+    const lit = new THREE.Box3().setFromObject(cables).union(new THREE.Box3().setFromObject(pcb)), forward = sun.target.position.clone().sub(sun.position).normalize();
+    const right = forward.clone().cross(new THREE.Vector3(0, 1, 0)).normalize(), up = right.clone().cross(forward);
+    let reach = 8;
+    for (const x of [lit.min.x, lit.max.x]) for (const y of [lit.min.y, lit.max.y]) for (const z of [lit.min.z, lit.max.z]) {
+      const p = new THREE.Vector3(x, y, z).sub(sun.target.position);
+      reach = Math.max(reach, Math.abs(p.dot(right)) + 0.5, Math.abs(p.dot(up)) + 0.5);
+    }
+    Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach });
+    sun.shadow.camera.updateProjectionMatrix();
     const C = def.model3d?.cover;
     const matSteel = new THREE.MeshStandardMaterial({ color: 0xd9dde2, metalness: 0.9, roughness: 0.22, emissive: 0x2a2d31 });
     const matSlot = new THREE.MeshStandardMaterial({ color: 0x2b2e33, metalness: 0.6, roughness: 0.5 });

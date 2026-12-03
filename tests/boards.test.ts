@@ -100,3 +100,17 @@ test("validator rejects unsafe links, art paths and malformed shapes", () => {
   assert.match(errors({ model3d: { blocks: [], cables: [{ kind: "dc", at: [0, 0], dir: [1, 0], heightMm: 1, color: "url(#x)" }] } }), /hex colour or a colour name/);
   assert.deepEqual(validateBoard(null as unknown as BoardDef), ["board definition must be an object"]);
 });
+
+test("c5g: back-side parts are unique, on the board and clear of each other and of plated holes", () => {
+  const def = JSON.parse(readFileSync(join(root, "c5g", "board.json"), "utf8")) as BoardDef;
+  const back = readFileSync(join(root, "c5g", def.art.back!), "utf8");
+  const parts = def.componentsBack!;
+  const [px, py, pw, ph] = def.pcb!;
+  assert.equal(new Set(parts.map((c) => JSON.stringify(c))).size, parts.length, "duplicate back-side entries");
+  const holes = [...back.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)" r="([\d.]+)" fill="#c3c8ce"/g)].map((m) => m.slice(1).map(Number));
+  for (const [i, { id, rect: [x, y, w, h] }] of parts.entries()) {
+    assert.ok(x >= px && y >= py && x + w <= px + pw && y + h <= py + ph, `${id} [${x}, ${y}] lies outside the PCB`);
+    for (const { id: other, rect: [u, v, a, b] } of parts.slice(i + 1)) assert.ok(x >= u + a || u >= x + w || y >= v + b || v >= y + h, `${id} [${x}, ${y}] overlaps ${other} [${u}, ${v}]`);
+    if (id !== "gpio_verso") for (const [cx, cy, r] of holes) assert.ok(cx <= x - r || cx >= x + w + r || cy <= y - r || cy >= y + h + r, `${id} [${x}, ${y}] covers the hole at ${cx}, ${cy}`);
+  }
+});

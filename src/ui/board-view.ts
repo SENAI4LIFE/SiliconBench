@@ -1,5 +1,6 @@
 import { cameraState, navigationKey } from "./camera.ts";
 import { svg } from "./dom.ts";
+import { t } from "./i18n.ts";
 import type { CableDef, CableLink } from "../core/board.ts";
 
 let cableIds = 0;
@@ -140,9 +141,12 @@ export class BoardView {
       const plugLen = u(c.kind === "dc" ? 12 : 14), plugW = u(c.kind === "dc" ? 9 : c.kind === "usb-b" ? 12 : 8), boot = u(6), wire = u(c.kind === "dc" ? 4.8 : 4);
       const color = c.color ?? "#1b1b1d", px = -dy, py = dx, side = i % 2 ? -1 : 1;
       const at = (along: number, across: number) => [ax + dx * along + px * across * side, ay + dy * along + py * across * side] as const;
-      const corner = (along: number, across: number) => { const [x, y] = at(along, across / side); return `${f(x)} ${f(y)}`; };
+      const corner = (along: number, across: number) => { const [x, y] = at(along, across * side); return `${f(x)} ${f(y)}`; };
       const cable = svg("g", { class: "sb-cable", "data-state": "configured", ...(c.link ? { "data-link": c.link } : {}), style: `--pull-x:${f(dx * u(9))}px;--pull-y:${f(dy * u(9))}px` }, g);
-      if (c.name) svg("title", {}, cable).textContent = c.name;
+      const title = svg("title", {}, cable);
+      const name = t(c.name ?? c.kind);
+      cable.dataset.name = name;
+      title.textContent = t("{cable}: connection not checked", { cable: name });
       const plug = svg("g", { class: "sb-cable-plug" }, cable);
       const s0 = plugLen + boot, [sx, sy] = at(s0, 0), [c1x, c1y] = at(s0 + u(8), 0), [c2x, c2y] = at(s0 + u(13), u(7)), [ex, ey] = at(s0 + u(21), u(9)), [fx, fy] = at(s0 + u(31), u(8));
       const d = `M${f(sx)} ${f(sy)} C ${f(c1x)} ${f(c1y)}, ${f(c2x)} ${f(c2y)}, ${f(ex)} ${f(ey)} S ${f(fx + dx * u(4))} ${f(fy + dy * u(4))}, ${f(fx)} ${f(fy)}`;
@@ -156,7 +160,7 @@ export class BoardView {
       svg("path", { d: `M${corner(plugLen, -plugW * 0.32)} L${corner(plugLen + boot, -plugW * 0.2)} L${corner(plugLen + boot, plugW * 0.2)} L${corner(plugLen, plugW * 0.32)} Z`, fill: color }, plug);
       const [lx, ly] = at(plugLen * 0.55, 0);
       svg("circle", { class: "sb-cable-led", cx: f(lx), cy: f(ly), r: f(u(1.6)) }, plug);
-      for (const [qx, qy] of [at(0, plugW), at(0, -plugW), [ex, ey], [fx, fy]]) { x0 = Math.min(x0, qx - u(3)); y0 = Math.min(y0, qy - u(3)); x1 = Math.max(x1, qx + u(3)); y1 = Math.max(y1, qy + u(3)); }
+      for (const [qx, qy] of [at(0, plugW), at(0, -plugW), [ex, ey], [fx, fy], [fx + dx * u(9), fy + dy * u(9)]]) { x0 = Math.min(x0, qx - u(3)); y0 = Math.min(y0, qy - u(3)); x1 = Math.max(x1, qx + u(3)); y1 = Math.max(y1, qy + u(3)); }
     });
     this.root.appendChild(g);
     this.cables = g;
@@ -165,9 +169,15 @@ export class BoardView {
 
   setCables(on: boolean) { if (this.cables) { if (on) this.cables.removeAttribute("display"); else this.cables.setAttribute("display", "none"); } }
 
-  /** Shows what a connection to the real board found: plugged in, pulled out, or not checked. */
   setCableState(link: CableLink, state: CableState) {
-    this.cables?.querySelectorAll<SVGGElement>(`.sb-cable[data-link="${link}"]`).forEach((c) => { c.dataset.state = state; });
+    for (const cable of this.cables?.querySelectorAll<SVGGElement>(".sb-cable") ?? []) {
+      if (cable.dataset.link !== link) continue;
+      cable.dataset.state = state;
+      const label = state === "detected" ? "{cable}: detected" : state === "absent" ? "{cable}: not seen in scan" :
+        state === "inferred" ? "{cable}: inferred" : "{cable}: connection not checked";
+      const title = cable.querySelector("title");
+      if (title) title.textContent = t(label, { cable: cable.dataset.name ?? link });
+    }
   }
 
   viewBox(): [number, number, number, number] {

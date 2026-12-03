@@ -34,16 +34,19 @@ export function viewCube(host: HTMLElement, choose: (o: Orbit) => void, current:
   return {
     update([theta, phi]: Orbit) {
       inner.style.transform = `rotateX(${phi - Math.PI / 2}rad) rotateY(${-theta}rad)`;
+      // The cube's own CSS transform (rotateX then rotateY, 28 px half edge, 280 px perspective), so the axes sit on its edges.
+      const ax = phi - Math.PI / 2, ay = -theta;
       const project = (x: number, y: number, z: number) => {
-        const ct = Math.cos(theta), st = Math.sin(theta), cp = Math.cos(phi), sp = Math.sin(phi);
-        const xr = x * ct - z * st, zr = x * st + z * ct;
-        return [xr * 30, -(y * sp - zr * cp) * 30] as const;
+        const x1 = x * Math.cos(ay) + z * Math.sin(ay), z1 = -x * Math.sin(ay) + z * Math.cos(ay), y1 = -y;
+        const y2 = y1 * Math.cos(ax) - z1 * Math.sin(ax), z2 = y1 * Math.sin(ax) + z1 * Math.cos(ax), k = 28 * 280 / (280 - 28 * z2);
+        return [x1 * k, y2 * k] as const;
       };
-      const ends = { x: project(1, 0, 0), y: project(0, 1, 0), z: project(0, 0, 1) };
+      // The axes start at the front-bottom-left corner: X and Y run along its front edges, Z points out of the front face.
+      const [ox, oy] = project(-1, -1, 1), ends = { x: project(1.5, -1, 1), y: project(-1, 1.5, 1), z: project(-1, -1, 2) };
       for (const a of axes) {
         const [x, y] = ends[a.dataset.axis as "x" | "y" | "z"];
-        if (a.tagName === "line") { a.setAttribute("x1", "0"); a.setAttribute("y1", "0"); a.setAttribute("x2", String(x * 0.9)); a.setAttribute("y2", String(y * 0.9)); }
-        else { a.setAttribute("x", String(x * 1.15 - 3)); a.setAttribute("y", String(y * 1.15 + 3)); }
+        if (a.tagName === "line") { a.setAttribute("x1", String(ox)); a.setAttribute("y1", String(oy)); a.setAttribute("x2", String(x)); a.setAttribute("y2", String(y)); }
+        else { a.setAttribute("x", String(x + (x - ox) * 0.12 - 3)); a.setAttribute("y", String(y + (y - oy) * 0.12 + 3)); }
       }
     },
     current
