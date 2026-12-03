@@ -1,19 +1,15 @@
 #!/usr/bin/env node
-// Local bridge from SiliconBench to programmer tools that a browser cannot drive: the Intel Quartus
-// Programmer (jtagconfig, quartus_pgm) for USB-Blaster cables, and iceprog or openFPGALoader for iCE40 boards.
-// The tools are installed separately; the bridge runs only those executables, with fixed argument patterns.
-//
-//   node tools/hw-bridge.mjs [--port 8766] [--quartus <quartus/bin64 folder>] [--iceprog <path>] [--openfpgaloader <path>]
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { accessSync, constants, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
+import { basename, delimiter, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serveLocal, stopOnSignals } from "./local-ws.mjs";
 
 const arg = (name) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : undefined; };
 const PORT = Number(arg("--port") ?? "8766");
-const MAX_UPLOAD = 32 * 1024 * 1024;
+const MAX_UPLOAD = 24 * 1024 * 1024;
+const MAX_CHUNK = 192 * 1024;
 const RUN_LIMIT_MS = 5 * 60_000;
 const exe = (n) => process.platform === "win32" ? `${n}.exe` : n;
 const children = new Set();
@@ -30,23 +26,31 @@ export function quartusFolders(env = process.env, home = homedir()) {
   return out;
 }
 
+function executable(path) {
+  try {
+    accessSync(path, constants.X_OK);
+    return statSync(path).isFile() ? path : null;
+  } catch { return null; }
+}
+
 export function findTool(name, extra = [], env = process.env) {
-  for (const dir of [...extra, ...(env.PATH ?? env.Path ?? "").split(delimiter)].filter(Boolean)) {
-    const file = join(dir, exe(name));
-    if (existsSync(file)) return file;
+  for (const dir of [...extra, ...(env.PATH ?? env.Path ?? "").split(delimiter)].filter(isAbsolute)) {
+    const file = executable(join(dir, exe(name)));
+    if (file) return file;
   }
   return null;
 }
 
 function tools() {
-  const q = arg("--quartus"), qdirs = q ? [q] : quartusFolders();
+  const q = arg("--quartus"), qdirs = q ? [resolve(q)] : quartusFolders();
+  const iceprog = arg("--iceprog"), ofl = arg("--openfpgaloader");
   return {
     jtagconfig: findTool("jtagconfig", qdirs), quartus_pgm: findTool("quartus_pgm", qdirs),
-    iceprog: arg("--iceprog") ?? findTool("iceprog"), openFPGALoader: arg("--openfpgaloader") ?? findTool("openFPGALoader")
+    iceprog: iceprog ? executable(resolve(iceprog)) : findTool("iceprog"),
+    openFPGALoader: ofl ? executable(resolve(ofl)) : findTool("openFPGALoader")
   };
 }
 
-/** Parses jtagconfig output: "1) USB-Blaster [USB-1]" followed by indented "IDCODE  device" lines. */
 export function parseJtagconfig(text) {
   const cables = [];
   for (const line of text.split(/\r?\n/)) {
@@ -58,81 +62,168 @@ export function parseJtagconfig(text) {
   return cables;
 }
 
-export const CABLE = /^[\w .\-[\]#:()]{1,80}$/;
+export const CABLE = /^[A-Za-z0-9][\w .\-[\]#:()]{0,79}$/;
 
-/** Argument lists for each allowed action; nothing here passes through a shell. */
 export function commandFor(t, m, file) {
   if (m.action === "jtag-scan") return t.jtagconfig && [t.jtagconfig, []];
   if (m.action === "quartus-program") {
-    if (!t.quartus_pgm || !CABLE.test(String(m.cable)) || !Number.isInteger(m.device) || m.device < 1 || m.device > 16) return null;
-    return [t.quartus_pgm, ["-c", m.cable, "-m", "JTAG", "-o", `p;${file}@${m.device}`]];
+    if (!t.quartus_pgm || file !== "design.sof" || typeof m.cable !== "string" || !CABLE.test(m.cable) ||
+        !Number.isInteger(m.device) || m.device < 1 || m.device > 16) return null;
+    return [t.quartus_pgm, ["-c", m.cable, "-m", "JTAG", "-o", "p;" + file + "@" + m.device]];
   }
-  if (m.action === "iceprog-program") return t.iceprog && [t.iceprog, m.target === "sram" ? ["-S", file] : [file]];
   if (m.action === "iceprog-test") return t.iceprog && [t.iceprog, ["-t"]];
-  if (m.action === "ofl-detect") return t.openFPGALoader && [t.openFPGALoader, ["--detect"]];
-  if (m.action === "ofl-program") return t.openFPGALoader && [t.openFPGALoader, ["-b", "icebreaker", ...(m.target === "sram" ? [] : ["-f"]), file]];
+  if (m.action === "ofl-detect") return t.openFPGALoader && [t.openFPGALoader, ["-b", "icebreaker", "-f", "--detect"]];
+  if (file !== "design.bin" || !["sram", "flash"].includes(m.target)) return null;
+  if (m.action === "iceprog-program") return t.iceprog && [t.iceprog, m.target === "sram" ? ["-S", file] : [file]];
+  if (m.action === "ofl-program") return t.openFPGALoader && [t.openFPGALoader, ["-b", "icebreaker", m.target === "sram" ? "-m" : "-f", file]];
   return null;
 }
 
-const TOOL = { "jtag-scan": "jtagconfig", "quartus-program": "quartus_pgm", "iceprog-program": "iceprog", "iceprog-test": "iceprog", "ofl-detect": "openFPGALoader", "ofl-program": "openFPGALoader" };
-const EXT = { "quartus-program": ".sof", "iceprog-program": ".bin", "ofl-program": ".bin" };
+const TOOL = new Map(Object.entries({ "jtag-scan": "jtagconfig", "quartus-program": "quartus_pgm", "iceprog-program": "iceprog", "iceprog-test": "iceprog", "ofl-detect": "openFPGALoader", "ofl-program": "openFPGALoader" }));
+const FILE = new Map(Object.entries({ "quartus-program": "design.sof", "iceprog-program": "design.bin", "ofl-program": "design.bin" }));
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 
-function session(conn) {
-  let parts = [], size = 0, running = null, dir = null;
-  const removeDir = () => { const d = dir; dir = null; if (d) { let n = 0; const go = () => { try { rmSync(d, { recursive: true, force: true }); } catch { if (++n < 20) setTimeout(go, 250); } }; go(); } };
-  const run = (m, data) => {
-    const t = tools(), needsFile = m.action in EXT;
-    let file = "";
-    if (needsFile) {
-      if (!data?.length) { conn.send({ type: "error", id: m.id, message: "No file was sent" }); return; }
-      dir = mkdtempSync(join(tmpdir(), "sb-hw-"));
-      file = join(dir, "design" + EXT[m.action]);
-      writeFileSync(file, data);
+function stopProgrammer(child, signal = "SIGTERM") {
+  if (child.pid === undefined) return;
+  if (process.platform === "win32") {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    const killer = spawn(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"),
+      ["/pid", String(child.pid), "/t", "/f"], { stdio: "ignore", windowsHide: true });
+    const fallback = () => { if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL"); };
+    killer.once("error", fallback);
+    killer.once("close", (code) => { if (code !== 0) fallback(); });
+  } else {
+    try { process.kill(-child.pid, signal); }
+    catch (e) { if (e.code !== "ESRCH") child.kill(signal); }
+  }
+}
+
+function removeUpload(dir) {
+  if (!dir) return;
+  try { rmSync(dir, { recursive: true, force: true, maxRetries: 4, retryDelay: 50 }); }
+  catch { console.error("Could not remove a temporary hardware upload folder."); }
+}
+
+function session(conn, installed) {
+  let upload = null, running = null;
+  const error = (id, message, extra = {}) => conn.send({ type: "error", id, message, ...extra });
+  const dropUpload = () => {
+    clearTimeout(upload?.timer);
+    upload = null;
+  };
+  const run = (m) => {
+    const incoming = upload;
+    dropUpload();
+    if (children.size) return error(m.id, "Another programmer command is still running");
+    const tool = TOOL.get(m.action), file = FILE.get(m.action);
+    if (!tool) return error(m.id, "The bridge does not allow this request");
+    if (!installed[tool]) return error(m.id, "The required programmer was not found", { missing: tool });
+    const cmd = commandFor(installed, m, file);
+    if (!cmd) return error(m.id, "The bridge does not allow this request");
+    if (file ? !incoming || incoming.id !== m.id || incoming.size !== m.bytes || !incoming.size : m.bytes !== 0 || incoming) {
+      return error(m.id, "The programmer upload is missing or incomplete");
     }
-    const cmd = commandFor(t, m, file);
-    if (!cmd) {
-      removeDir();
-      const tool = TOOL[m.action];
-      conn.send({ type: "error", id: m.id, ...(tool && !t[tool] ? { missing: tool } : {}), message: tool && !t[tool] ? `${tool} was not found on this computer. Install it (the Intel Quartus Programmer for jtagconfig and quartus_pgm), or start the bridge with --quartus <folder>.` : "The bridge does not allow this request" });
-      return;
+    let dir, child;
+    try {
+      if (file) {
+        dir = mkdtempSync(join(resolve(tmpdir()), "sb-hw-"));
+        writeFileSync(join(dir, file), Buffer.concat(incoming.parts, incoming.size), { flag: "wx", mode: 0o600 });
+      }
+      child = spawn(cmd[0], cmd[1], { cwd: dir, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, detached: process.platform !== "win32" });
+    } catch {
+      removeUpload(dir);
+      return error(m.id, "Could not prepare the programmer or its temporary file");
     }
-    const child = spawn(cmd[0], cmd[1], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, shell: false });
-    running = child; children.add(child);
-    let out = "";
-    const take = (d) => { const s = String(d); out = (out + s).slice(-200_000); conn.send({ type: "log", id: m.id, data: s.slice(0, 8000) }); };
-    child.stdout.on("data", take); child.stderr.on("data", take);
-    const limit = setTimeout(() => child.kill(), RUN_LIMIT_MS);
-    child.on("error", (e) => { clearTimeout(limit); children.delete(child); running = null; removeDir(); conn.send({ type: "error", id: m.id, message: `Could not start ${cmd[0]}: ${e.message}` }); });
-    child.on("close", (code) => {
-      clearTimeout(limit); children.delete(child); if (running === child) running = null; removeDir();
-      conn.send({ type: "done", id: m.id, code, command: [cmd[0], ...cmd[1].map((a) => file ? a.replace(file, "<file>") : a)].join(" "), output: out, ...(m.action === "jtag-scan" ? { cables: parseJtagconfig(out) } : {}) });
+    children.add(child);
+    const job = { id: m.id, stop: null };
+    running = job;
+    let out = "", outcome = "", escalation, drain;
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    const take = (data) => {
+      if (m.action === "jtag-scan" && out.length + data.length > 200_000) job.stop("The JTAG scan output exceeded the limit");
+      out = (out + data).slice(-200_000);
+      if (!outcome) conn.send({ type: "log", id: m.id, data: data.slice(0, 8000) });
+    };
+    child.stdout.on("data", take);
+    child.stderr.on("data", take);
+    job.stop = (reason) => {
+      if (outcome) return;
+      outcome = reason;
+      stopProgrammer(child);
+      escalation = setTimeout(() => stopProgrammer(child, "SIGKILL"), 2000);
+    };
+    const limit = setTimeout(() => job.stop("The programmer timed out"), RUN_LIMIT_MS);
+    child.on("error", () => { outcome ||= "Could not start the programmer"; });
+    child.on("exit", () => {
+      if (process.platform !== "win32") stopProgrammer(child, "SIGKILL");
+      drain = setTimeout(() => {
+        outcome ||= "Programmer output did not close";
+        child.stdout.destroy();
+        child.stderr.destroy();
+      }, 2000);
+    });
+    child.once("close", (code) => {
+      clearTimeout(limit);
+      clearTimeout(escalation);
+      clearTimeout(drain);
+      children.delete(child);
+      running = null;
+      removeUpload(dir);
+      if (outcome) return error(m.id, outcome);
+      conn.send({ type: "done", id: m.id, code, command: [basename(cmd[0]), ...cmd[1]].join(" "), output: out,
+        ...(m.action === "jtag-scan" && code === 0 ? { cables: parseJtagconfig(out) } : {}) });
     });
   };
   conn.onMessage = (m) => {
-    if (m.type === "hello") { conn.send({ type: "hello", id: m.id, tools: tools(), platform: process.platform }); return; }
-    if (m.type === "chunk" && typeof m.data === "string") {
-      const chunk = Buffer.from(m.data, "base64");
-      size += chunk.length;
-      if (size > MAX_UPLOAD || parts.length > 1024) { parts = []; size = 0; conn.send({ type: "error", id: m.id, message: "The file is larger than 32 MB" }); return; }
-      parts.push(chunk);
-      return;
+    if (!Number.isSafeInteger(m.id) || m.id <= 0) return;
+    if (m.type === "hello") {
+      conn.send({ type: "hello", id: m.id, tools: Object.fromEntries(Object.entries(installed).map(([k, v]) => [k, v && basename(v)])) });
+    } else if (m.type === "chunk") {
+      if (children.size || (upload && upload.id !== m.id) || typeof m.data !== "string" ||
+          !m.data.length || m.data.length % 4 || m.data.length > MAX_CHUNK * 4 / 3 || !BASE64.test(m.data)) {
+        dropUpload();
+        return error(m.id, "Invalid programmer upload");
+      }
+      if (!upload) {
+        const expired = setTimeout(() => { dropUpload(); conn.close(); }, 30_000);
+        upload = { id: m.id, size: 0, parts: [], timer: expired };
+      }
+      const part = Buffer.from(m.data, "base64");
+      if (part.toString("base64") !== m.data || upload.size + part.length > MAX_UPLOAD || upload.parts.length >= 128) {
+        dropUpload();
+        return error(m.id, "Invalid programmer upload");
+      }
+      upload.parts.push(part);
+      upload.size += part.length;
+    } else if (m.type === "run") run(m);
+    else if (m.type === "cancel") {
+      if (upload?.id === m.id) dropUpload();
+      if (running?.id === m.id) running.stop("Cancelled");
     }
-    if (m.type === "run" && typeof m.action === "string") {
-      if (running) { conn.send({ type: "error", id: m.id, message: "Another programmer command is still running" }); return; }
-      const data = Buffer.concat(parts); parts = []; size = 0;
-      run(m, data);
-    }
-    if (m.type === "cancel" && running) running.kill();
   };
-  return () => { parts = []; if (running) running.kill(); };
+  return () => {
+    dropUpload();
+    running?.stop("Cancelled");
+  };
+}
+
+export function startHardwareBridge({ port = PORT, origin = arg("--origin"), ready } = {}) {
+  const installed = tools();
+  if (origin !== undefined && origin !== "null" && !/^https?:\/\/[^/?#\s]+$/.test(origin)) {
+    throw new Error("--origin must be an exact HTTP(S) origin or null");
+  }
+  return serveLocal({ port, allowFile: origin === "null", allowNoOrigin: false, allowHostedDemo: false,
+    extraOrigins: origin && origin !== "null" ? [origin] : [], session: (conn) => session(conn, installed),
+    ready: (p, token) => ready?.(p, token, installed)
+  });
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const bridge = serveLocal({ port: PORT, session, ready: (port, token) => {
-    const t = tools();
-    console.log(`SiliconBench hardware bridge on ws://127.0.0.1:${port}`);
-    for (const [k, v] of Object.entries(t)) console.log(`  ${k.padEnd(15)} ${v ?? "not found"}`);
-    console.log(`Paste this address into the Hardware view:  ws://127.0.0.1:${port}/?token=${token}`);
+  const bridge = startHardwareBridge({ ready: (port, token, installed) => {
+    console.log("SiliconBench hardware bridge on ws://127.0.0.1:" + port);
+    for (const [k, v] of Object.entries(installed)) console.log("  " + k.padEnd(15) + " " + (v ? basename(v) : "not found"));
+    console.log("Paste this address into the Hardware view:  ws://127.0.0.1:" + port + "/?token=" + token);
   } });
   stopOnSignals(() => bridge.closeAll(), children);
 }

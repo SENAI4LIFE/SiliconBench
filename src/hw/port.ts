@@ -11,64 +11,95 @@ export interface BytePort {
 
 export class Cancelled extends Error { constructor() { super("Cancelled"); } }
 export class Timeout extends Error {}
+export class HardwareFault extends Error {
+  readonly key: string;
+  readonly values: Record<string, string | number>;
+  constructor(key: string, values: Record<string, string | number>) {
+    super(key.replace(/\{(\w+)\}/g, (_, name: string) => String(values[name])));
+    this.key = key;
+    this.values = values;
+  }
+}
 
 export const sleep = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
 
-/** Buffers a BytePort so protocols can ask for exact byte counts. */
 export class ByteReader {
-  private buf = new Uint8Array(0);
+  private bytes = new Uint8Array(0);
+  private start = 0;
+  private end = 0;
   cancelled = false;
   readonly port: BytePort;
   constructor(port: BytePort) { this.port = port; }
 
+  private get length() { return this.end - this.start; }
+
   private push(chunk: Uint8Array) {
     if (!chunk.length) return;
-    const next = new Uint8Array(this.buf.length + chunk.length);
-    next.set(this.buf); next.set(chunk, this.buf.length);
-    this.buf = next;
+    if (this.end + chunk.length > this.bytes.length) {
+      const needed = this.length + chunk.length;
+      const next = needed <= this.bytes.length ? this.bytes : new Uint8Array(Math.max(needed, 256, this.bytes.length * 2));
+      next.set(this.bytes.subarray(this.start, this.end));
+      this.end = this.length;
+      this.start = 0;
+      this.bytes = next;
+    }
+    this.bytes.set(chunk, this.end);
+    this.end += chunk.length;
+  }
+
+  private take(n: number, skip = 0) {
+    const out = this.bytes.slice(this.start, this.start + n);
+    this.start += n + skip;
+    if (this.start === this.end) this.start = this.end = 0;
+    return out;
   }
 
   private check() { if (this.cancelled) throw new Cancelled(); }
 
   async exact(n: number, timeoutMs: number): Promise<Uint8Array> {
+    this.check();
     const end = Date.now() + timeoutMs;
-    while (this.buf.length < n) {
+    while (this.length < n) {
       this.check();
       const left = end - Date.now();
-      if (left <= 0) throw new Timeout(`Expected ${n} bytes, got ${this.buf.length}`);
+      if (left <= 0) throw new Timeout("No reply from the board");
       this.push(await this.port.read(Math.min(left, 100)));
     }
-    const out = this.buf.slice(0, n);
-    this.buf = this.buf.slice(n);
-    return out;
+    this.check();
+    return this.take(n);
   }
 
   /** Reads until the byte sequence ends the buffer; returns the bytes before it. */
   async until(marker: Uint8Array, timeoutMs: number, limit = 1 << 20): Promise<Uint8Array> {
     const end = Date.now() + timeoutMs;
+    let from = 0;
     for (;;) {
       this.check();
-      const at = indexOf(this.buf, marker);
-      if (at >= 0) { const out = this.buf.slice(0, at); this.buf = this.buf.slice(at + marker.length); return out; }
-      if (this.buf.length > limit) throw new Error("Reply is larger than expected");
+      const at = indexOf(this.bytes.subarray(this.start, this.end), marker, from);
+      if (at >= 0 && at <= limit) return this.take(at, marker.length);
+      if (this.length > limit + marker.length - 1) throw new Error("Reply is larger than expected");
       const left = end - Date.now();
       if (left <= 0) throw new Timeout("No reply from the board");
+      from = Math.max(0, this.length - marker.length + 1);
       this.push(await this.port.read(Math.min(left, 100)));
     }
   }
 
-  async drain(ms: number): Promise<Uint8Array> {
+  async drain(ms: number) {
     const end = Date.now() + ms;
-    while (Date.now() < end) { this.check(); this.push(await this.port.read(Math.min(50, end - Date.now()))); }
-    const out = this.buf; this.buf = new Uint8Array(0);
-    return out;
+    this.start = this.end = 0;
+    for (;;) {
+      this.check();
+      const left = end - Date.now();
+      if (left <= 0) return;
+      await this.port.read(Math.min(left, 50));
+    }
   }
 
-  take(): Uint8Array { const out = this.buf; this.buf = new Uint8Array(0); return out; }
   write(data: Uint8Array | number[]) { this.check(); return this.port.write(data instanceof Uint8Array ? data : Uint8Array.from(data)); }
 }
 
-export function indexOf(hay: Uint8Array, needle: Uint8Array, from = 0): number {
+function indexOf(hay: Uint8Array, needle: Uint8Array, from = 0): number {
   outer: for (let i = from; i <= hay.length - needle.length; i++) {
     for (let k = 0; k < needle.length; k++) if (hay[i + k] !== needle[k]) continue outer;
     return i;
@@ -88,14 +119,17 @@ interface WebSerial { requestPort(o?: { filters?: { usbVendorId: number; usbProd
 
 export const webSerial = (): WebSerial | null => (globalThis.navigator as { serial?: WebSerial } | undefined)?.serial ?? null;
 
-/** A Web Serial port opened after a user gesture. */
 export class WebSerialBytePort implements BytePort {
   private queue: Uint8Array[] = [];
+  private queuedBytes = 0;
   private waiter: (() => void) | null = null;
   private reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
   private loop: Promise<void> | null = null;
-  private closed = false;
-  error = "";
+  private opened = false;
+  private failure: Error | null = null;
+  onFailure: ((error: Error) => void) | null = null;
+  get error() { return this.failure; }
+  private closing: Promise<void> | null = null;
 
   private readonly raw: WebSerialPort;
   readonly info: { usbVendorId?: number; usbProductId?: number };
@@ -105,70 +139,110 @@ export class WebSerialBytePort implements BytePort {
     const serial = webSerial();
     if (!serial) throw new Error("Web Serial is not available in this browser. Use a current Chrome or Edge.");
     const raw = await serial.requestPort(filters?.length ? { filters } : {});
-    await raw.open({ baudRate: opt.baudRate, parity: opt.parity ?? "none", bufferSize: 65536 });
     const port = new WebSerialBytePort(raw, raw.getInfo());
-    port.start();
+    await port.open(opt);
     return port;
   }
 
-  private start() {
-    const stream = this.raw.readable;
-    if (!stream) return;
-    this.reader = stream.getReader();
-    this.loop = (async () => {
-      try {
-        for (;;) {
-          const { value, done } = await this.reader!.read();
-          if (done) break;
-          if (value?.length) { this.queue.push(value); if (this.queue.length > 4096) this.queue.splice(0, this.queue.length - 4096); this.waiter?.(); }
+  private async open(opt: SerialOptions) {
+    await this.raw.open({ baudRate: opt.baudRate, parity: opt.parity ?? "none", bufferSize: 65536 });
+    this.opened = true;
+    this.failure = null;
+    try {
+      const reader = this.raw.readable?.getReader();
+      if (!reader) throw new Error("The serial port has no readable stream");
+      this.reader = reader;
+      this.loop = this.receive(reader);
+    } catch (error) {
+      await this.close();
+      throw error;
+    }
+  }
+
+  private async receive(reader: ReadableStreamDefaultReader<Uint8Array>) {
+    try {
+      while (this.opened) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (!value?.length) continue;
+        this.queuedBytes += value.length;
+        if (this.queuedBytes > 256 * 1024 || this.queue.length >= 4096) {
+          throw new Error("The serial receive buffer overflowed");
         }
-      } catch (e) { this.error = String((e as Error)?.message ?? e); }
-      finally { this.reader?.releaseLock(); this.reader = null; this.waiter?.(); }
-    })();
+        this.queue.push(value);
+        this.waiter?.();
+      }
+      if (this.opened) this.failure = new Error("The serial port disconnected");
+    } catch (e) {
+      if (this.opened) this.failure = e instanceof Error ? e : new Error(String(e));
+    } finally {
+      reader.releaseLock();
+      this.reader = null;
+      this.waiter?.();
+      if (this.failure) this.onFailure?.(this.failure);
+    }
   }
 
   async reopen(opt: SerialOptions) {
-    await this.stopReading();
-    await this.raw.close();
-    await this.raw.open({ baudRate: opt.baudRate, parity: opt.parity ?? "none", bufferSize: 65536 });
-    this.start();
+    await this.close();
+    await this.open(opt);
   }
 
   async write(data: Uint8Array) {
-    const w = this.raw.writable?.getWriter();
-    if (!w) throw new Error("The serial port is closed");
-    try { await w.write(data); } finally { w.releaseLock(); }
+    if (this.failure) throw this.failure;
+    const writer = this.opened && this.raw.writable?.getWriter();
+    if (!writer) throw new Error("The serial port is closed");
+    try { await writer.write(data); } finally { writer.releaseLock(); }
   }
 
   async read(timeoutMs: number): Promise<Uint8Array> {
-    if (!this.queue.length && !this.closed && this.reader) {
-      await new Promise<void>((ok) => { const t = setTimeout(() => { this.waiter = null; ok(); }, timeoutMs); this.waiter = () => { clearTimeout(t); this.waiter = null; ok(); }; });
+    if (this.waiter) throw new Error("Another serial read is pending");
+    if (!this.queuedBytes && this.reader) {
+      await new Promise<void>((resolve) => {
+        const wake = () => { clearTimeout(timer); this.waiter = null; resolve(); };
+        const timer = setTimeout(wake, timeoutMs);
+        this.waiter = wake;
+      });
     }
-    if (!this.queue.length) return new Uint8Array(0);
-    const total = this.queue.reduce((s, c) => s + c.length, 0), out = new Uint8Array(total);
-    let o = 0;
-    for (const c of this.queue) { out.set(c, o); o += c.length; }
-    this.queue = [];
+    if (this.failure) throw this.failure;
+    if (!this.opened) throw new Error("The serial port is closed");
+    const out = new Uint8Array(this.queuedBytes);
+    let offset = 0;
+    for (const chunk of this.queue) {
+      out.set(chunk, offset);
+      offset += chunk.length;
+    }
+    this.clearInput();
     return out;
   }
 
-  signals(s: Signals) { return this.raw.setSignals({ ...(s.dtr !== undefined ? { dataTerminalReady: s.dtr } : {}), ...(s.rts !== undefined ? { requestToSend: s.rts } : {}) }); }
-
-  private async stopReading() {
-    try { await this.reader?.cancel(); } catch { /* already closed */ }
-    await this.loop;
-    this.loop = null;
+  clearInput() {
+    this.queue = [];
+    this.queuedBytes = 0;
   }
 
-  async close() {
-    if (this.closed) return;
-    this.closed = true;
-    await this.stopReading();
-    try { await this.raw.close(); } catch { /* unplugged */ }
+  signals(s: Signals) {
+    if (this.failure) return Promise.reject(this.failure);
+    if (!this.opened) return Promise.reject(new Error("The serial port is closed"));
+    return this.raw.setSignals({ ...(s.dtr !== undefined ? { dataTerminalReady: s.dtr } : {}), ...(s.rts !== undefined ? { requestToSend: s.rts } : {}) });
+  }
+
+  close(): Promise<void> {
+    if (this.closing) return this.closing;
+    if (!this.opened) return Promise.resolve();
+    this.opened = false;
+    this.closing = (async () => {
+      await this.reader?.cancel().catch(() => {});
+      await this.loop;
+      this.loop = null;
+      this.clearInput();
+      try { await this.raw.close(); }
+      finally { this.closing = null; }
+    })();
+    return this.closing;
   }
 }
 
-/** Known USB-serial bridges, from the vendors' USB IDs. */
 export function usbBridgeName(vid?: number, pid?: number): string {
   if (vid === undefined) return "";
   const id = `${vid.toString(16).padStart(4, "0")}:${(pid ?? 0).toString(16).padStart(4, "0")}`;

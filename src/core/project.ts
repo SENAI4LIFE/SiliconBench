@@ -27,19 +27,31 @@ export interface ProjectPackage {
   bitstream?: Bitstream;
 }
 
-/** A Quartus .sof built from this project, with its compilation summaries, for programming the real board. */
-export interface Bitstream { name: string; sha256: string; base64: string; reports?: { name: string; text: string }[] }
+export interface Bitstream { name: string; base64: string; sha256: string; reports?: { name: string; text: string }[] }
 
 export const MAX_BITSTREAM = 24 * 1024 * 1024;
+const BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 export function validateBitstream(raw: unknown): Bitstream {
   const b = raw as Partial<Bitstream> | null;
   if (!b || typeof b !== "object") throw new Error("Project bitstream must be an object");
   if (typeof b.name !== "string" || !/^[\w .-]{1,80}\.sof$/i.test(b.name)) throw new Error("Project bitstream needs a .sof file name");
   if (typeof b.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(b.sha256)) throw new Error("Project bitstream needs a SHA-256 hash");
-  if (typeof b.base64 !== "string" || !b.base64 || b.base64.length > MAX_BITSTREAM * 4 / 3 + 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(b.base64)) throw new Error("Project bitstream data is not valid base64 within 24 MB");
-  const reports = b.reports === undefined ? undefined : Array.isArray(b.reports) && b.reports.length <= 8 && b.reports.every((r) => r && typeof r.name === "string" && r.name.length <= 80 && typeof r.text === "string" && r.text.length <= 256 * 1024) ? b.reports.map((r) => ({ name: r.name, text: r.text })) : (() => { throw new Error("Project bitstream reports must be up to 8 named texts"); })();
-  return { name: b.name, sha256: b.sha256, base64: b.base64, ...(reports ? { reports } : {}) };
+  const data = b.base64;
+  const badData = () => new Error("Project bitstream data must be canonical base64 within 24 MiB");
+  if (typeof data !== "string" || !data.length || data.length % 4 || data.length > MAX_BITSTREAM * 4 / 3 ||
+      !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) throw badData();
+  const padding = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
+  if (padding && BASE64.indexOf(data[data.length - padding - 1]) % (padding === 2 ? 16 : 4)) throw badData();
+
+  const bit: Bitstream = { name: b.name, sha256: b.sha256, base64: data };
+  if (b.reports !== undefined) {
+    if (!Array.isArray(b.reports) || b.reports.length > 8 || b.reports.some((r) =>
+      !r || typeof r.name !== "string" || !r.name.trim() || r.name.length > 80 ||
+      typeof r.text !== "string" || r.text.length > 256 * 1024)) throw new Error("Project bitstream reports must be up to 8 named texts");
+    bit.reports = b.reports.map(({ name, text }) => ({ name, text }));
+  }
+  return bit;
 }
 
 const rate = (v: unknown) => { const n = Number(v); return Number.isFinite(n) && n > 0 && n <= 1e9 ? n : 1000; };

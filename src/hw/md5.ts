@@ -1,9 +1,8 @@
-// RFC 1321 MD5, needed to compare against the ESP32 boot ROM's SPI_FLASH_MD5 reply (Web Crypto has no MD5).
 const S = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21];
 const K = Array.from({ length: 64 }, (_, i) => Math.floor(Math.abs(Math.sin(i + 1)) * 2 ** 32) >>> 0);
 
 export function md5(data: Uint8Array): string {
-  const len = data.length, padded = new Uint8Array((((len + 8) >> 6) + 1) * 64);
+  const len = data.length, padded = new Uint8Array((Math.floor((len + 8) / 64) + 1) * 64);
   padded.set(data); padded[len] = 0x80;
   const view = new DataView(padded.buffer);
   view.setUint32(padded.length - 8, (len * 8) >>> 0, true);

@@ -1,6 +1,5 @@
-import { ByteReader, sleep, type BytePort } from "./port.ts";
+import { ByteReader, HardwareFault, sleep, type BytePort } from "./port.ts";
 
-// STK500 protocol (Atmel AVR061) subset implemented by Optiboot and ATmegaBOOT.
 const OK = 0x10, INSYNC = 0x14, EOP = 0x20;
 const GET_SYNC = 0x30, GET_PARAMETER = 0x41, SET_DEVICE = 0x42, ENTER = 0x50, LEAVE = 0x51, LOAD_ADDRESS = 0x55, PROG_PAGE = 0x64, READ_PAGE = 0x74, READ_SIGN = 0x75;
 export const ATMEGA328P_SIGNATURE = "1e950f";
@@ -17,13 +16,12 @@ export class Stk500 {
   private async command(bytes: number[], reply = 0, timeoutMs = 500): Promise<Uint8Array> {
     await this.io.write([...bytes, EOP]);
     const head = await this.io.exact(1, timeoutMs);
-    if (head[0] !== INSYNC) throw new Error(`The bootloader is out of sync (0x${head[0].toString(16)})`);
+    if (head[0] !== INSYNC) throw new HardwareFault("The bootloader is out of sync (0x{byte})", { byte: head[0].toString(16) });
     const data = await this.io.exact(reply + 1, timeoutMs);
     if (data[reply] !== OK) throw new Error("The bootloader rejected the command");
     return data.subarray(0, reply);
   }
 
-  /** Pulses DTR/RTS like the Arduino IDE: the 100 nF auto-reset capacitor restarts the ATmega into its bootloader. */
   async reset() {
     await this.io.port.signals({ dtr: false, rts: false });
     await sleep(250);
@@ -40,18 +38,15 @@ export class Stk500 {
     throw new Error("No reply from the bootloader. Check the port, the board type and the baud rate (UNO and new Nano 115200, old Nano 57600).");
   }
 
-  async identify(baud: number): Promise<AvrBoardInfo> {
+  async identify(): Promise<AvrBoardInfo> {
     const sig = [...await this.command([READ_SIGN], 3)].map((b) => b.toString(16).padStart(2, "0")).join("");
-    let major = -1, minor = -1;
-    try { major = (await this.command([GET_PARAMETER, 0x81], 1))[0]; minor = (await this.command([GET_PARAMETER, 0x82], 1))[0]; } catch { /* not every bootloader answers */ }
-    const optiboot = baud >= 115200;
-    return {
-      signature: sig,
-      chip: sig === ATMEGA328P_SIGNATURE ? "ATmega328P" : sig === "1e9801" ? "ATmega2560" : `unknown (${sig})`,
-      bootloader: `${optiboot ? "Optiboot" : "ATmegaBOOT"}${major >= 0 ? ` ${major}.${minor}` : ""}`,
-      appLimit: optiboot ? 0x7e00 : 0x7800
-    };
+    if (sig !== ATMEGA328P_SIGNATURE) throw new HardwareFault("Expected an ATmega328P signature; received {signature}", { signature: sig });
+    const major = (await this.command([GET_PARAMETER, 0x81], 1))[0];
+    const minor = (await this.command([GET_PARAMETER, 0x82], 1))[0];
+    return { signature: sig, chip: "ATmega328P", bootloader: major + "." + minor, appLimit: 0x7800 };
   }
+
+  async leave() { await this.command([LEAVE]); }
 
   private async begin() {
     const params = [0x86, 0, 0, 1, 1, 1, 1, 3, 0xff, 0xff, 0xff, 0xff, 0, PAGE, 4, 0, 0, 0, 0x80, 0];
@@ -62,6 +57,7 @@ export class Stk500 {
   private load(byteAddress: number) { const w = byteAddress >> 1; return this.command([LOAD_ADDRESS, w & 0xff, (w >> 8) & 0xff]); }
 
   async read(start: number, length: number, progress?: Progress): Promise<Uint8Array> {
+    if (!Number.isInteger(start) || start < 0 || start % 2 || !Number.isInteger(length) || length <= 0 || start + length > 0x8000) throw new Error("Invalid ATmega328P flash range");
     await this.begin();
     const out = new Uint8Array(length);
     for (let a = 0; a < length; a += PAGE) {
@@ -74,14 +70,16 @@ export class Stk500 {
     return out;
   }
 
-  /** Writes the pages that hold program bytes and reads each one back. */
   async write(image: Uint8Array, limit: number, progress?: Progress) {
     const used = usedLength(image);
-    if (used > limit) throw new Error(`The sketch uses ${used} bytes; this bootloader accepts at most ${limit}.`);
+    if (!used) throw new Error("The AVR image has no program bytes");
+    if (used > limit) throw new HardwareFault("The sketch uses {size} bytes; this bootloader accepts at most {limit}.", { size: used, limit });
     const end = Math.ceil(used / PAGE) * PAGE;
+    const padded = new Uint8Array(end).fill(0xff);
+    padded.set(image.subarray(0, end));
     await this.begin();
     for (let a = 0; a < end; a += PAGE) {
-      const page = image.subarray(a, a + PAGE);
+      const page = padded.subarray(a, a + PAGE);
       await this.load(a);
       await this.command([PROG_PAGE, 0, PAGE, 0x46, ...page], 0, 2000);
       progress?.(a + PAGE, end * 2);
@@ -89,7 +87,7 @@ export class Stk500 {
     for (let a = 0; a < end; a += PAGE) {
       await this.load(a);
       const back = await this.command([READ_PAGE, 0, PAGE, 0x46], PAGE, 1000);
-      for (let i = 0; i < PAGE; i++) if (back[i] !== image[a + i]) throw new Error(`Verification failed at 0x${(a + i).toString(16)}`);
+      for (let i = 0; i < PAGE; i++) if (back[i] !== padded[a + i]) throw new HardwareFault("Verification failed at 0x{address}", { address: (a + i).toString(16) });
       progress?.(end + a + PAGE, end * 2);
     }
     await this.command([LEAVE]);
@@ -135,6 +133,6 @@ export function hexDump(data: Uint8Array, base = 0, max = 4096): string {
     const row = data.subarray(a, a + 16);
     rows.push(`${(base + a).toString(16).padStart(6, "0")}  ${[...row].map((b) => b.toString(16).padStart(2, "0")).join(" ").padEnd(47)}  ${[...row].map((b) => b >= 32 && b < 127 ? String.fromCharCode(b) : ".").join("")}`);
   }
-  if (data.length > max) rows.push(`… ${data.length - max} more bytes`);
+  if (data.length > max) rows.push("…");
   return rows.join("\n");
 }

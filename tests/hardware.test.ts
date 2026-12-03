@@ -2,26 +2,28 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { connect } from "node:net";
-import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { BytePort, Signals } from "../src/hw/port.ts";
+import { pathToFileURL } from "node:url";
+import { ByteReader, Cancelled, WebSerialBytePort, type BytePort, type Signals } from "../src/hw/port.ts";
 import { Stk500, toIntelHex, vectorTable, usedLength } from "../src/hw/stk500.ts";
 import { EspRom, slipDecode, slipEncode } from "../src/hw/esp-rom.ts";
 import { MicroPython, MicroPythonError, parsePy, pyString } from "../src/hw/micropython.ts";
 import { encodeUf2, FAMILIES, inspectUf2, parseInfoUf2 } from "../src/hw/uf2.ts";
 import { Stm32Boot, STM32_FLASH } from "../src/hw/stm32.ts";
 import { md5 } from "../src/hw/md5.ts";
-import { findDevice, joinBridge } from "../src/hw/bridge.ts";
+import { c5gDevices, HwBridge, joinBridge, validBridgeUrl } from "../src/hw/bridge.ts";
 import { fpgaTarget, mcuTarget, MCU_TARGETS } from "../src/hw/targets.ts";
 import { parseHex } from "../src/mcu/avr.ts";
+import { esc } from "../src/ui/dom.ts";
+import { translationIn } from "../src/ui/i18n.ts";
+import "../src/ui/hardware-translations.ts";
 import { validateBitstream } from "../src/core/project.ts";
 
 const { commandFor, parseJtagconfig, CABLE } = await import(new URL("../tools/hw-bridge.mjs", import.meta.url).href);
 const { serveLocal } = await import(new URL("../tools/local-ws.mjs", import.meta.url).href);
 
-/** A serial port whose far end is a protocol model of the real device. */
 class MockPort implements BytePort {
   private queue: number[] = [];
   readonly signalLog: Signals[] = [];
@@ -64,10 +66,10 @@ test("STK500: Optiboot sync, signature, upload with read-back verification and f
   await avr.reset();
   assert.deepEqual(port.signalLog, [{ dtr: false, rts: false }, { dtr: true, rts: true }]);
   await avr.sync();
-  const info = await avr.identify(115200);
+  const info = await avr.identify();
   assert.equal(info.chip, "ATmega328P");
-  assert.equal(info.bootloader, "Optiboot 8.3");
-  assert.equal(info.appLimit, 0x7e00);
+  assert.equal(info.bootloader, "8.3");
+  assert.equal(info.appLimit, 0x7800);
   const image = new Uint8Array(0x8000).fill(0xff);
   for (let i = 0; i < 300; i++) image[i] = (i * 7) & 0xff;
   image.set([0x0c, 0x94, 0x34, 0x00], 0);
@@ -89,7 +91,7 @@ test("STK500: a corrupted page fails verification", async () => {
   assert.equal(usedLength(new Uint8Array([1, 2, 0xff, 0xff])), 2);
 });
 
-function espRom() {
+function espRom(readBytes = 64) {
   const flash = new Uint8Array(4 << 20).fill(0xff), regs = new Map<number, number>([[0x40001000, 0x00f01d83], [0x3ff5a004, 0x12345678], [0x3ff5a008, 0x0000a4cf]]);
   let pending: number[] = [], inFrame = false, begin = { offset: 0, size: 0 };
   const u32 = (b: Uint8Array, o: number) => new DataView(b.buffer, b.byteOffset).getUint32(o, true);
@@ -105,12 +107,19 @@ function espRom() {
         if (byte === 0xc0) {
           if (inFrame && pending.length) {
             const p = slipDecode(Uint8Array.from(pending)), op = p[1], body = p.subarray(8);
-            if (op === 0x08) { for (let i = 0; i < 3; i++) reply(respond(op, 0)); }
+            if (op === 0x08) { for (let i = 0; i < 8; i++) reply(respond(op, 0x552014)); }
+            else if (op === 0x14) { const unsupported = respond(op, 0); unsupported[9] = 1; unsupported[10] = 5; reply(unsupported); }
             else if (op === 0x0a) { const a = u32(body, 0); reply(respond(op, a === 0x3ff42000 ? 0 : a === 0x3ff42080 ? 0x1640ef : regs.get(a) ?? 0)); }
             else if (op === 0x09) { regs.set(u32(body, 0), u32(body, 4)); reply(respond(op, 0)); }
             else if (op === 0x02) { begin = { offset: u32(body, 12), size: u32(body, 0) }; reply(respond(op, 0)); }
-            else if (op === 0x03) { const seq = u32(body, 4); flash.set(body.subarray(16, 16 + 0x400).subarray(0, Math.max(0, Math.min(0x400, begin.size - seq * 0x400))), begin.offset + seq * 0x400); reply(respond(op, 0)); }
-            else if (op === 0x0e) { const a = u32(body, 0); reply(respond(op, 0, flash.subarray(a, a + 64))); }
+            else if (op === 0x03) {
+              assert.equal(u32(body, 0), 0x400);
+              assert.equal(u32(p, 4), body.subarray(16).reduce((sum, b) => sum ^ b, 0xef));
+              const seq = u32(body, 4);
+              flash.set(body.subarray(16), begin.offset + seq * 0x400);
+              reply(respond(op, 0));
+            }
+            else if (op === 0x0e) { const a = u32(body, 0); reply(respond(op, 0, flash.subarray(a, a + readBytes))); }
             else if (op === 0x13) { const a = u32(body, 0), n = u32(body, 4); reply(respond(op, 0, new TextEncoder().encode(createHash("md5").update(flash.subarray(a, a + n)).digest("hex")))); }
             else reply(respond(op, 0));
             pending = [];
@@ -126,6 +135,7 @@ test("ESP32 ROM: SLIP framing escapes both special bytes", () => {
   const raw = Uint8Array.from([1, 0xc0, 2, 0xdb, 3]);
   assert.deepEqual([...slipEncode(raw)], [0xc0, 1, 0xdb, 0xdc, 2, 0xdb, 0xdd, 3, 0xc0]);
   assert.deepEqual(slipDecode(slipEncode(raw).subarray(1, -1)), raw);
+  assert.throws(() => slipDecode(Uint8Array.of(0xdb)), /SLIP escape/);
 });
 
 test("ESP32 ROM: sync, chip, MAC and flash ID, then write, MD5 check and read back", async () => {
@@ -141,28 +151,46 @@ test("ESP32 ROM: sync, chip, MAC and flash ID, then write, MD5 check and read ba
   const image = Uint8Array.from({ length: 2500 }, (_, i) => (i * 13) & 0xff);
   await esp.writeFlash(0x10000, image);
   assert.deepEqual(rom.flash.subarray(0x10000, 0x10000 + image.length), image);
+  assert.equal(rom.flash[0x10000 + image.length], 0xff);
   assert.equal(await esp.md5(0x10000, image.length), md5(image));
   assert.deepEqual(await esp.readFlash(0x10000, 200), image.subarray(0, 200));
   await assert.rejects(esp.writeFlash(0x10001, image), /4 KB/);
+  await assert.rejects(esp.writeFlash(0x400000, image), /outside/);
+  await assert.rejects(esp.readFlash(0, 0), /outside/);
 });
 
 function rawRepl(files: Map<string, Uint8Array>) {
   let raw = false, code: number[] = [];
   const enc = new TextEncoder();
-  let writing: string | null = null;
   const run = (src: string): [string, string] => {
-    if (src.includes("raise")) return ["", "Traceback (most recent call last):\nValueError: bad"];
+    if (src.startsWith("raise")) return ["", "Traceback (most recent call last):\nValueError: bad"];
     if (src.includes("os.ilistdir")) return [`[${[...files].map(([n, d]) => `('${n.slice(1)}', False, ${d.length})`).join(", ")}, ('lib', True, 0)]\n`, ""];
     if (src.includes("hexlify(b)")) { const name = /open\('([^']+)'/.exec(src)![1]; return [Buffer.from(files.get(name) ?? []).toString("hex") + "\n", ""]; }
-    if (src.includes("open(") && src.includes("'wb'")) { writing = /open\('([^']+)'/.exec(src)![1]; files.set(writing, new Uint8Array()); return ["", ""]; }
-    if (src.includes("unhexlify")) { const hex = /unhexlify\('([0-9a-f]*)'\)/.exec(src)![1]; files.set(writing!, Uint8Array.from([...files.get(writing!)!, ...Buffer.from(hex, "hex")])); return ["", ""]; }
+    if (src.includes("open(") && src.includes("'wb'")) {
+      const path = /open\('([^']+)'/.exec(src)![1];
+      files.set(path, new Uint8Array());
+      return ["", ""];
+    }
+    if (src.includes("unhexlify")) {
+      const path = /open\('([^']+)'/.exec(src)![1];
+      const hex = /unhexlify\('([0-9a-f]*)'\)/.exec(src)![1];
+      files.set(path, Uint8Array.from([...files.get(path)!, ...Buffer.from(hex, "hex")]));
+      return ["", ""];
+    }
+    if (src.includes("os.rename")) {
+      const [, from, to] = /os.rename\('([^']+)', '([^']+)'\)/.exec(src)!;
+      files.set(to, files.get(from)!);
+      files.delete(from);
+      return ["", ""];
+    }
     if (src.includes("sys.implementation")) return ["('micropython 1.24.1', 'Raspberry Pi Pico 2 W with RP2350', '1.24.1', 'e66164084373532b', 150000000, 480000, 12000, 1441792, 1400000)\n", ""];
     return ["", ""];
   };
   return (data: Uint8Array, reply: (b: ArrayLike<number>) => void) => {
     for (const b of data) {
       if (b === 0x01) { raw = true; code = []; reply(enc.encode("raw REPL; CTRL-B to exit\r\n>")); }
-      else if (b === 0x02) raw = false;
+      else if (b === 0x02) { raw = false; reply(enc.encode(">>> ")); }
+      else if (b === 0x04 && !raw) reply(enc.encode("MPY: soft reboot\r\n>>> "));
       else if (b === 0x04 && raw) { const [out, err] = run(new TextDecoder().decode(Uint8Array.from(code))); code = []; reply([...enc.encode("OK" + out), 4, ...enc.encode(err), 4, ...enc.encode(">")]); }
       else if (raw && b !== 0x03) code.push(b);
     }
@@ -182,6 +210,7 @@ test("MicroPython raw REPL: board info, listing, reading and writing files, and 
   await mp.write("/blob.bin", data);
   assert.deepEqual(files.get("/blob.bin"), data);
   await assert.rejects(mp.exec("raise ValueError('bad')"), (e) => e instanceof MicroPythonError && /ValueError/.test(e.message));
+  await mp.softReset();
   assert.equal(pyString("it's\n"), "'it\\'s\\n'");
   assert.deepEqual(parsePy("[('a\\x41', True, 3), None, -2]"), [["aA", true, 3], null, -2]);
   assert.throws(() => parsePy("(1, __import__('os'))"), /Bad reply/);
@@ -195,8 +224,9 @@ test("UF2: blocks carry the family ID, address and payload from the format speci
   assert.equal(d.getUint32(512 + 12, true), 0x10000100);
   assert.equal(d.getUint32(28, true), 0xe48bff59);
   assert.equal(d.getUint32(508, true), 0x0ab16f30);
-  assert.deepEqual(inspectUf2(uf2), { blocks: 3, bytes: 768, families: ["RP2350 Arm Secure"], start: 0x10000000, end: 0x10000300 });
-  assert.throws(() => inspectUf2(new Uint8Array(512)), /not a UF2 block/);
+  assert.equal(uf2[2 * 512 + 32 + 88], 0xff);
+  assert.deepEqual(inspectUf2(uf2), { blocks: 3, bytes: 768, families: ["RP2350 Arm Secure"], start: 0x10000000, end: 0x10000300, workaround: false });
+  assert.throws(() => inspectUf2(new Uint8Array(512)), /invalid UF2 block/i);
   assert.deepEqual(parseInfoUf2("UF2 Bootloader v1.0\r\nModel: Raspberry Pi RP2\r\nBoard-ID: RPI-RP2\r\n"), { "UF2 Bootloader v1.0": "", Model: "Raspberry Pi RP2", "Board-ID": "RPI-RP2" });
 });
 
@@ -267,19 +297,26 @@ test("Bridge: jtagconfig parsing and the C5G device lookup", () => {
   const cables = parseJtagconfig(JTAGCONFIG);
   assert.deepEqual(cables.map((c: { name: string }) => c.name), ["USB-BlasterII [USB-1]", "USB-Blaster [USB-2]"]);
   assert.equal(cables[0].devices[0].idcode, "02B020DD");
-  const hit = findDevice(cables, /5CG|Cyclone ?V/i);
+  const [hit] = c5gDevices(cables);
   assert.equal(hit?.cable.name, "USB-BlasterII [USB-1]");
   assert.equal(hit?.device, 1);
-  assert.equal(findDevice(cables, /EP4CE/), null);
+  assert.equal(c5gDevices(cables.slice(1)).length, 0);
+  assert.equal(c5gDevices([...cables, cables[0]]).length, 2);
 });
 
 test("Bridge: only fixed argument lists for installed tools, never shell strings", () => {
   const t = { jtagconfig: "jtagconfig", quartus_pgm: "quartus_pgm", iceprog: null, openFPGALoader: null };
-  assert.deepEqual(commandFor(t, { action: "quartus-program", cable: "USB-BlasterII [USB-1]", device: 1 }, "/tmp/x/design.sof"), ["quartus_pgm", ["-c", "USB-BlasterII [USB-1]", "-m", "JTAG", "-o", "p;/tmp/x/design.sof@1"]]);
-  for (const cable of ['x" & calc', "a;b", "a|b", "$(rm)", "x".repeat(81)]) { assert.equal(CABLE.test(cable), false); assert.equal(commandFor(t, { action: "quartus-program", cable, device: 1 }, "f"), null); }
-  for (const device of [0, 17, 1.5, "1"]) assert.equal(commandFor(t, { action: "quartus-program", cable: "USB-Blaster [USB-1]", device }, "f"), null);
+  assert.deepEqual(commandFor(t, { action: "quartus-program", cable: "USB-BlasterII [USB-1]", device: 1 }, "design.sof"), ["quartus_pgm", ["-c", "USB-BlasterII [USB-1]", "-m", "JTAG", "-o", "p;design.sof@1"]]);
+  for (const cable of ['-option', "a;b", "a|b", "x".repeat(81)]) { assert.equal(CABLE.test(cable), false); assert.equal(commandFor(t, { action: "quartus-program", cable, device: 1 }, "design.sof"), null); }
+  for (const device of [0, 17, 1.5, "1"]) assert.equal(commandFor(t, { action: "quartus-program", cable: "USB-Blaster [USB-1]", device }, "design.sof"), null);
   assert.equal(commandFor(t, { action: "iceprog-program" }, "f"), null);
-  assert.equal(commandFor(t, { action: "rm -rf /" }, "f"), null);
+  assert.equal(commandFor(t, { action: "unknown" }, "f"), null);
+  assert.equal(commandFor(t, { action: "quartus-program", cable: ["USB-Blaster"], device: 1 }, "design.sof"), null);
+  assert.equal(commandFor(t, { action: "quartus-program", cable: "USB-Blaster", device: 1 }, "elsewhere/design.sof"), null);
+  const ice = { ...t, iceprog: "iceprog", openFPGALoader: "openFPGALoader" };
+  assert.deepEqual(commandFor(ice, { action: "ofl-detect" }), ["openFPGALoader", ["-b", "icebreaker", "-f", "--detect"]]);
+  assert.deepEqual(commandFor(ice, { action: "ofl-program", target: "sram" }, "design.bin"), ["openFPGALoader", ["-b", "icebreaker", "-m", "design.bin"]]);
+  assert.equal(commandFor(ice, { action: "iceprog-program", target: "other" }, "design.bin"), null);
 });
 
 function handshake(port: number, path: string, origin: string): Promise<string> {
@@ -310,7 +347,10 @@ test("Project bitstream: a named .sof with its SHA-256 and bounded reports", () 
   assert.throws(() => validateBitstream({ ...ok, name: "../x.sof" }), /\.sof/);
   assert.throws(() => validateBitstream({ ...ok, name: "x.exe" }), /\.sof/);
   assert.throws(() => validateBitstream({ ...ok, sha256: "zz" }), /SHA-256/);
-  assert.throws(() => validateBitstream({ ...ok, base64: "<script>" }), /base64/);
+  for (const base64 of ["<script>", "YQ", "YR==", "YWJ=", "YQ======"]) {
+    assert.throws(() => validateBitstream({ ...ok, base64 }), /base64/);
+  }
+  assert.equal(validateBitstream({ ...ok, base64: "YQ==" }).base64, "YQ==");
   assert.throws(() => validateBitstream({ ...ok, reports: Array(9).fill(ok.reports[0]) }), /reports/);
 });
 
@@ -323,18 +363,25 @@ test("Targets: every board that can be programmed states what its protocol canno
   assert.equal(fpgaTarget({ id: "x", name: "X", vendor: "Lattice", device: { family: "iCE40", part: "UP5K" } }), null);
 });
 
-test("Bridge: the saved single-file script starts on its own and stops on SIGTERM", async () => {
+test("Bridge: the exported script runs independently and restricts origin access", async () => {
   const dir = mkdtempSync(join(tmpdir(), "sb-bridge-test-")), file = join(dir, "siliconbench-hw-bridge.mjs");
-  const read = (f: string) => readFileSync(new URL(`../tools/${f}`, import.meta.url), "utf8");
+  const read = (f: string) => readFileSync(new URL("../tools/" + f, import.meta.url), "utf8");
   writeFileSync(file, joinBridge(read("local-ws.mjs"), read("hw-bridge.mjs")));
-  const child = spawn(process.execPath, [file, "--port", "0"], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, PATH: "" } });
   try {
-    const text = await new Promise<string>((ok, fail) => { let out = ""; child.stdout.on("data", (d) => { out += d; if (out.includes("token=")) ok(out); }); child.stderr.on("data", (d) => fail(new Error(String(d)))); setTimeout(() => fail(new Error("no banner: " + out)), 10_000); });
-    assert.match(text, /ws:\/\/127\.0\.0\.1:\d+\/\?token=[\w-]+/);
-    assert.match(text, /quartus_pgm +not found|quartus_pgm +\S/);
-    const code = await new Promise<number | null>((ok) => { child.once("exit", (c) => ok(c)); child.kill("SIGTERM"); });
-    assert.ok(code === 0 || code === null);
-  } finally { child.kill(); rmSync(dir, { recursive: true, force: true }); }
+    const { startHardwareBridge } = await import(pathToFileURL(file).href);
+    const boot = (origin?: string) => new Promise<[number, string]>((resolve) => {
+      const bridge = startHardwareBridge({ port: 0, origin, ready: (port: number, token: string) => resolve([port, token]) });
+      after.push(() => bridge.closeAll());
+    });
+    const [port, token] = await boot();
+    const path = "/?token=" + token;
+    assert.match(await handshake(port, path, "http://localhost:5173"), /101/);
+    assert.match(await handshake(port, path, "null"), /403/);
+    assert.match(await handshake(port, path, "https://example.github.io"), /403/);
+    assert.match(await handshake(port, path, ""), /403/);
+    const [exportPort, exportToken] = await boot("null");
+    assert.match(await handshake(exportPort, "/?token=" + exportToken, "null"), /101/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("Bridge: a message split into continuation frames, as browsers send large uploads, arrives whole", async () => {
@@ -350,7 +397,7 @@ test("Bridge: a message split into continuation frames, as browsers send large u
   };
   const text = Buffer.from(JSON.stringify({ type: "chunk", data: "x".repeat(300) }));
   await new Promise<void>((ok, fail) => {
-    const s = connect(port, "127.0.0.1", () => s.write(`GET /?token=${token} HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n`));
+    const s = connect(port, "127.0.0.1", () => s.write(`GET /?token=${token} HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n`));
     s.once("data", () => {
       s.write(Buffer.concat([frameOf(1, false, text.subarray(0, 100)), frameOf(0, false, text.subarray(100, 250)), frameOf(9, true, Buffer.from("p")), frameOf(0, true, text.subarray(250))]));
       setTimeout(() => { s.destroy(); ok(); }, 200);
@@ -358,4 +405,167 @@ test("Bridge: a message split into continuation frames, as browsers send large u
     s.on("error", fail);
   });
   assert.deepEqual(got, [JSON.parse(String(text))]);
+});
+
+test("ATmega328P signature guard prevents programming a different AVR", async () => {
+  const commands: number[] = [];
+  const avr = new Stk500(new MockPort((data, reply) => {
+    commands.push(data[0]);
+    reply([0x14, 0x1e, 0x98, 0x01, 0x10]);
+  }));
+  await assert.rejects(avr.identify(), /Expected an ATmega328P signature/);
+  assert.deepEqual(commands, [0x75]);
+});
+
+test("ESP32 ROM reads reject short responses instead of returning zero-filled bytes", async () => {
+  const esp = new EspRom(new MockPort(espRom(8).device));
+  await esp.identify();
+  await assert.rejects(esp.readFlash(0, 64), /response length/);
+});
+
+test("ESP32-S3 identification reads the chip ID from the security-info payload", async () => {
+  const esp = new EspRom(new MockPort((data, reply) => {
+    const request = slipDecode(data.subarray(1, -1));
+    assert.equal(request[1], 0x14);
+    const response = new Uint8Array(32);
+    response.set([1, 0x14, 24, 0]);
+    response[8 + 12] = 9;
+    reply(slipEncode(response));
+  }));
+  assert.equal((await esp.identify()).chip, "ESP32-S3");
+});
+
+test("UF2 recognizes an SDK-style E10 block without treating it as firmware", () => {
+  const program = encodeUf2(new Uint8Array([0x11]), FAMILIES["RP2350 Arm Non-secure"]);
+  const uf2 = new Uint8Array(1024), d = new DataView(uf2.buffer);
+  uf2.set(program, 0);
+  uf2.set(program, 512);
+  d.setUint32(8, 0xa000, true);
+  d.setUint32(12, 0x10ffff00, true);
+  d.setUint32(24, 2, true);
+  d.setUint32(28, FAMILIES["RP2xxx absolute"], true);
+  uf2.fill(0xef, 32, 32 + 256);
+  d.setUint32(32 + 256, 0x9957e304, true);
+  const summary = inspectUf2(uf2, FAMILIES["RP2350 Arm Secure"]);
+  assert.equal(summary.workaround, true);
+  assert.deepEqual(summary.families, ["RP2350 Arm Non-secure"]);
+  assert.equal(summary.end, 0x10000100);
+  assert.throws(() => inspectUf2(uf2, FAMILIES.RP2040), /UF2 family/);
+  assert.throws(() => inspectUf2(uf2.slice(0, 512)), /missing programming blocks/);
+  assert.throws(() => encodeUf2(new Uint8Array(0), FAMILIES.RP2040), /range/);
+});
+
+test("Web Serial cancels blocked reads, clears data on reopen, and releases reader and writer locks", async (t) => {
+  let input: ReadableStreamDefaultController<Uint8Array>;
+  const streams: ReadableStream<Uint8Array>[] = [];
+  const writes: Uint8Array[] = [];
+  const writable = new WritableStream<Uint8Array>({ write: (data) => { writes.push(data); } });
+  let closes = 0;
+  const raw = {
+    getInfo: () => ({}),
+    readable: null as ReadableStream<Uint8Array> | null,
+    writable,
+    async open() {
+      this.readable = new ReadableStream<Uint8Array>({ start(controller) { input = controller; } });
+      streams.push(this.readable);
+    },
+    async close() { closes++; },
+  };
+  const prior = Object.getOwnPropertyDescriptor(globalThis.navigator, "serial");
+  Object.defineProperty(globalThis.navigator, "serial", { configurable: true, value: { requestPort: async () => raw } });
+  t.after(() => {
+    if (prior) Object.defineProperty(globalThis.navigator, "serial", prior);
+    else Reflect.deleteProperty(globalThis.navigator, "serial");
+  });
+  const port = await WebSerialBytePort.request({ baudRate: 115200 });
+  const pending = port.read(1000);
+  await assert.rejects(port.read(10), /Another serial read/);
+  input!.enqueue(Uint8Array.of(1));
+  assert.deepEqual(await pending, Uint8Array.of(1));
+  input!.enqueue(Uint8Array.of(2));
+  await port.reopen({ baudRate: 115200, parity: "even" });
+  assert.equal((await port.read(1)).length, 0);
+  await port.write(Uint8Array.of(3));
+  assert.deepEqual(writes, [Uint8Array.of(3)]);
+  const disconnected = assert.rejects(port.read(1000), /disconnected/);
+  input!.close();
+  await disconnected;
+  await Promise.all([port.close(), port.close()]);
+  assert.equal(closes, 2);
+  assert.ok(streams.every((stream) => !stream.locked));
+  assert.equal(writable.locked, false);
+});
+
+test("ByteReader checks cancellation and bounds bytes preceding a delimiter", async () => {
+  const io = new ByteReader(new MockPort((_data, reply) => reply([1, 2, 3, 4, 5])));
+  await io.write([]);
+  await assert.rejects(io.until(Uint8Array.of(4), 100, 2), /larger than expected/);
+  io.cancelled = true;
+  await assert.rejects(io.exact(1, 100), Cancelled);
+});
+
+test("Bridge client ties upload chunks to their run request and enforces one active request", async () => {
+  const received: { type: string; id: number; data: string; bytes: number }[] = [];
+  const [port, token] = await new Promise<[number, string]>((resolve) => {
+    const bridge = serveLocal({ port: 0, ready: (p: number, key: string) => resolve([p, key]),
+      session: (conn: { onMessage: (m: typeof received[number]) => void; send: (m: object) => void }) => {
+        conn.onMessage = (m) => {
+          if (m.type === "hello") conn.send({ type: "hello", id: m.id, tools: { jtagconfig: null, quartus_pgm: null, iceprog: null, openFPGALoader: null } });
+          else {
+            received.push(m);
+            if (m.type === "run") conn.send({ type: "done", id: m.id, code: 0, command: "mock", output: "" });
+          }
+        };
+      } });
+    after.push(() => bridge.closeAll());
+  });
+  const url = "ws://127.0.0.1:" + port + "/?token=" + token;
+  assert.ok(validBridgeUrl(url));
+  assert.equal(validBridgeUrl(url + "&token=second"), false);
+  assert.equal(validBridgeUrl(url.replace("127.0.0.1", "example.test")), false);
+  const hw = new HwBridge();
+  try {
+    await hw.connect(url);
+    const data = new Uint8Array(400_000).map((_, i) => i & 255);
+    const pending = hw.run("iceprog-program", { target: "sram" }, data);
+    await assert.rejects(hw.run("jtag-scan"), /still running/);
+    assert.equal((await pending).code, 0);
+    const run = received.at(-1)!;
+    assert.equal(run.bytes, data.length);
+    assert.ok(received.every((m) => m.id === run.id));
+    assert.deepEqual(Buffer.concat(received.slice(0, -1).map((m) => Buffer.from(m.data, "base64"))), Buffer.from(data));
+  } finally { hw.close(); }
+});
+
+test("Hardware labels and errors in Portuguese, and safe HTML text and attributes", () => {
+  assert.equal(translationIn("Physical board", "pt"), "Placa física");
+  assert.notEqual(translationIn("UF2 is missing programming blocks", "pt"), "UF2 is missing programming blocks");
+  assert.equal(esc("\"'&<>"), "&quot;&#39;&amp;&lt;&gt;");
+});
+
+test("Bridge closes a connection when a client frame is missing its required mask", async () => {
+  const [port, token] = await new Promise<[number, string]>((resolve) => {
+    const bridge = serveLocal({ port: 0, session: () => {}, ready: (p: number, t: string) => resolve([p, t]) });
+    after.push(() => bridge.closeAll());
+  });
+  await new Promise<void>((resolve, reject) => {
+    const socket = connect(port, "127.0.0.1", () => socket.write(
+      "GET /?token=" + token + " HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"));
+    socket.setTimeout(2000, () => { socket.destroy(); reject(new Error("No WebSocket close frame")); });
+    socket.on("error", reject);
+    socket.once("data", (head) => {
+      if (!head.toString().startsWith("HTTP/1.1 101")) { socket.destroy(); reject(new Error("No WebSocket upgrade")); return; }
+      socket.write(Buffer.from([0x81, 0]));
+      let reply = Buffer.alloc(0);
+      socket.on("data", (chunk) => {
+        reply = Buffer.concat([reply, chunk]);
+        if (reply.length < 4) return;
+        socket.destroy();
+        try {
+          assert.deepEqual(reply, Buffer.from([0x88, 2, 0x03, 0xea]));
+          resolve();
+        } catch (e) { reject(e); }
+      });
+    });
+  });
 });

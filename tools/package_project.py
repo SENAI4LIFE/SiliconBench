@@ -97,6 +97,7 @@ def main():
     p.add_argument("--extension", help="trusted executable HTML only; runs with full page privileges, including project data and browser storage (single-file page only); never pass untrusted snippets")
     p.add_argument("--legacy-api", action="store_true", help="expose the window.simulador API for older extensions")
     p.add_argument("--sof", help="Quartus .sof built from this project; the page can then program the real board through tools/hw-bridge.mjs")
+    p.add_argument("--include-quartus-reports", action="store_true", help="embed adjacent Quartus reports, which may contain local paths or account names")
     p.add_argument("--title")
     p.add_argument("--subtitle")
     a = p.parse_args()
@@ -136,8 +137,10 @@ def main():
         project["tests"] = json.load(open(a.tests, encoding="utf-8"))
     if a.docs:
         project["docs"] = json.load(open(a.docs, encoding="utf-8"))
+    if a.include_quartus_reports and not a.sof:
+        p.error("--include-quartus-reports requires --sof")
     if a.sof:
-        project["bitstream"] = read_bitstream(a.sof)
+        project["bitstream"] = read_bitstream(a.sof, a.include_quartus_reports)
     out = a.out or os.path.join(os.path.dirname(os.path.abspath(a.qsf)), "siliconbench_project.json")
     json.dump(project, open(out, "w", encoding="utf-8"), ensure_ascii=False)
     print(f"Package written to {out}")
@@ -154,20 +157,25 @@ def main():
 REPORTS = (("Flow", ".flow.rpt"), ("Analysis & Synthesis", ".map.summary"), ("Fitter", ".fit.summary"), ("Timing Analyzer", ".sta.summary"))
 
 
-def read_bitstream(path):
-    """The .sof and the Quartus summaries written next to it in output_files."""
+def read_bitstream(path, include_reports=False):
     if not path.lower().endswith(".sof") or not os.path.isfile(path):
-        sys.exit(f"Not a .sof file: {path}")
-    data = open(path, "rb").read()
-    if len(data) > 24 * 1024 * 1024:
-        sys.exit(f"{path} is larger than 24 MB")
-    name = re.sub(r"[^\w .-]", "_", os.path.basename(path), flags=re.ASCII)[-80:]
-    stem = os.path.splitext(path)[0]
-    reports = []
-    for label, ext in REPORTS:
-        if os.path.isfile(stem + ext):
-            reports.append({"name": label, "text": open(stem + ext, encoding="utf-8", errors="replace").read()[:256 * 1024]})
-    return {"name": name, "sha256": hashlib.sha256(data).hexdigest(), "base64": base64.b64encode(data).decode("ascii"), "reports": reports}
+        sys.exit("--sof requires a regular .sof file")
+    maximum = 24 * 1024 * 1024
+    with open(path, "rb") as source:
+        data = source.read(maximum + 1)
+    if not data or len(data) > maximum:
+        sys.exit("The .sof must be between 1 byte and 24 MiB")
+    name = re.sub(r"[^\w .-]", "_", os.path.basename(path)[:-4], flags=re.ASCII)[-80:] or "design"
+    bitstream = {"name": name + ".sof", "sha256": hashlib.sha256(data).hexdigest(), "base64": base64.b64encode(data).decode("ascii")}
+    if include_reports:
+        reports = []
+        stem = os.path.splitext(path)[0]
+        for label, extension in REPORTS:
+            if os.path.isfile(stem + extension):
+                with open(stem + extension, encoding="utf-8", errors="replace") as source:
+                    reports.append({"name": label, "text": source.read(256 * 1024)})
+        bitstream["reports"] = reports
+    return bitstream
 
 
 if __name__ == "__main__":

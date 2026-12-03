@@ -1,102 +1,197 @@
-import { createHash, randomBytes } from "node:crypto";
-import { createServer } from "node:net";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createServer } from "node:http";
 
 export const MAX_FRAME = 4 * 1024 * 1024;
-export const ORIGIN = /^(https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?|tauri:\/\/localhost|https?:\/\/tauri\.localhost|https:\/\/[\w-]+\.github\.io)$/;
+const LOCAL_ORIGIN = /^(https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?|tauri:\/\/localhost|https?:\/\/tauri\.localhost)$/;
+const KEY = /^[A-Za-z0-9+/]{22}==$/;
+const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
-export function frame(text) {
-  const data = Buffer.from(text);
-  const head = data.length < 126 ? Buffer.from([0x81, data.length]) : data.length < 65536 ? Buffer.from([0x81, 126, data.length >> 8, data.length & 255]) : Buffer.concat([Buffer.from([0x81, 127, 0, 0, 0, 0]), Buffer.from([(data.length >>> 24) & 255, (data.length >>> 16) & 255, (data.length >>> 8) & 255, data.length & 255])]);
+function packet(op, data) {
+  let head;
+  if (data.length < 126) head = Buffer.from([0x80 | op, data.length]);
+  else {
+    head = Buffer.alloc(data.length < 65536 ? 4 : 10);
+    head[0] = 0x80 | op;
+    head[1] = head.length === 4 ? 126 : 127;
+    if (head.length === 4) head.writeUInt16BE(data.length, 2);
+    else head.writeBigUInt64BE(BigInt(data.length), 2);
+  }
   return Buffer.concat([head, data]);
 }
 
-/** A loopback WebSocket server that only accepts its random token and local or file origins. */
-export function serveLocal({ port, maxSessions = 2, session, ready }) {
-  const token = randomBytes(9).toString("base64url");
-  const sessions = new Set();
-  const connection = (sock, initial) => {
-    let buf = initial, parts = [], partBytes = 0, partText = false;
-    const conn = {
-      sock,
-      onMessage: () => {},
-      isBlocked: () => false,
-      send(o) { return !sock.destroyed && sock.write(frame(JSON.stringify(o))); },
-      close() { if (!sock.destroyed) sock.end(Buffer.from([0x88, 0])); },
-      parse() {
-        while (buf.length >= 2 && !conn.isBlocked() && !sock.destroyed) {
-          const fin = buf[0] & 128, op = buf[0] & 15, masked = buf[1] & 128;
-          let len = buf[1] & 127, off = 2;
-          if (!masked || (op >= 8 && !fin) || (op === 0 && !parts.length) || ((op === 1 || op === 2) && parts.length)) { conn.close(); return; }
-          if (len === 126) { if (buf.length < 4) return; len = buf.readUInt16BE(2); off = 4; }
-          else if (len === 127) { if (buf.length < 10) return; const big = buf.readBigUInt64BE(2); if (big > BigInt(MAX_FRAME)) { sock.destroy(); return; } len = Number(big); off = 10; }
-          if (len > MAX_FRAME) { sock.destroy(); return; }
-          if (buf.length < off + 4 + len) return;
-          const mask = buf.subarray(off, off + 4), data = Buffer.from(buf.subarray(off + 4, off + 4 + len));
-          for (let i = 0; i < data.length; i++) data[i] ^= mask[i & 3];
-          buf = buf.subarray(off + 4 + len);
-          if (op === 8) { conn.close(); return; }
-          if (op === 9) { if (data.length < 126) sock.write(Buffer.concat([Buffer.from([0x8a, data.length]), data])); continue; }
-          if (op === 0 || op === 1 || op === 2) {
-            // Browsers split large messages into continuation frames.
-            partBytes += data.length;
-            if (partBytes > MAX_FRAME) { sock.destroy(); return; }
-            if (op !== 0) partText = op === 1;
-            parts.push(data);
-            if (!fin) continue;
-            const whole = Buffer.concat(parts);
-            parts = []; partBytes = 0;
-            if (!partText) continue;
-            let m; try { m = JSON.parse(whole.toString()); } catch { continue; } if (m && typeof m === "object") conn.onMessage(m);
-          }
+function serveConnection(sock, initial, session) {
+  let buf = Buffer.alloc(0), start = 0, end = 0, closing = false;
+  let parts = [], partBytes = 0, fragmented = false;
+  const sendPacket = (op, data) => {
+    if (sock.destroyed) return false;
+    if (sock.writableLength + data.length > 2 * MAX_FRAME || data.length > MAX_FRAME) {
+      sock.destroy();
+      return false;
+    }
+    return sock.write(packet(op, data));
+  };
+  const finish = (data) => {
+    if (closing || sock.destroyed) return;
+    closing = true;
+    sendPacket(8, data);
+    sock.end();
+    const timer = setTimeout(() => sock.destroy(), 1000);
+    timer.unref();
+  };
+  const close = (code) => {
+    const body = Buffer.alloc(2);
+    body.writeUInt16BE(code);
+    finish(body);
+  };
+
+  const conn = {
+    sock,
+    close: () => close(1008),
+    onMessage: () => {},
+    isBlocked: () => false,
+    send(o) { return !closing && sendPacket(1, Buffer.from(JSON.stringify(o))); },
+    parse() {
+      while (end - start >= 2 && !closing && !sock.destroyed && !conn.isBlocked()) {
+        const first = buf[start], second = buf[start + 1], op = first & 15, fin = !!(first & 128);
+        const control = op >= 8, marker = second & 127;
+        if ((first & 0x70) || !(second & 128) || ![0, 1, 2, 8, 9, 10].includes(op) ||
+            (control && (!fin || marker > 125)) || (!control && (op === 0) !== fragmented)) {
+          return close(1002);
         }
+        if (op === 2) return close(1003);
+        let length = marker, header = 2;
+        if (marker === 126) {
+          if (end - start < 4) return;
+          length = buf.readUInt16BE(start + 2);
+          header = 4;
+          if (length < 126) return close(1002);
+        } else if (marker === 127) {
+          if (end - start < 10) return;
+          const size = buf.readBigUInt64BE(start + 2);
+          if (size >> 63n || size < 65536n) return close(1002);
+          if (size > BigInt(MAX_FRAME)) return close(1009);
+          length = Number(size);
+          header = 10;
+        }
+        if (!control && (partBytes + length > MAX_FRAME || parts.length >= 1024)) return close(1009);
+        const mask = start + header, payload = mask + 4;
+        if (end < payload + length) return;
+        const data = Buffer.allocUnsafe(length);
+        for (let i = 0; i < length; i++) data[i] = buf[payload + i] ^ buf[mask + i % 4];
+        start = payload + length;
+        if (op === 8) {
+          if (length === 1) return close(1002);
+          if (length >= 2) {
+            const code = data.readUInt16BE();
+            if ((code < 1000 || code >= 5000) || [1004, 1005, 1006].includes(code) || (code >= 1015 && code < 3000)) return close(1002);
+            try { utf8.decode(data.subarray(2)); } catch { return close(1007); }
+          }
+          return finish(data);
+        }
+        if (op === 9) { sendPacket(10, data); continue; }
+        if (op === 10) continue;
+
+        fragmented = !fin;
+        if (!fin) {
+          parts.push(data);
+          partBytes += length;
+          continue;
+        }
+        const whole = parts.length ? Buffer.concat([...parts, data], partBytes + length) : data;
+        parts = [];
+        partBytes = 0;
+        let text;
+        try { text = utf8.decode(whole); } catch { return close(1007); }
+        let message;
+        try { message = JSON.parse(text); } catch { return close(1008); }
+        if (!message || typeof message !== "object" || Array.isArray(message)) return close(1008);
+        try { conn.onMessage(message); } catch { return close(1011); }
       }
-    };
-    const end = session(conn) ?? (() => {});
-    const stop = () => { if (sessions.delete(stop)) end(); };
-    sessions.add(stop);
-    sock.on("data", (d) => { buf = Buffer.concat([buf, d]); if (buf.length > MAX_FRAME + 16) { sock.destroy(); return; } conn.parse(); });
-    sock.on("close", stop);
-    sock.on("error", stop);
+      if (start === end) start = end = 0;
+    }
+  };
+  const stop = session(conn) ?? (() => {});
+  sock.once("close", stop);
+  const append = (data) => {
+    if (closing || sock.destroyed) return;
+    const needed = (end - start) + data.length;
+    if (needed > MAX_FRAME + 65536) return close(1009);
+    if (end + data.length > buf.length) {
+      const next = needed > buf.length ? Buffer.allocUnsafe(Math.min(MAX_FRAME + 65536, Math.max(4096, 2 * buf.length, needed))) : buf;
+      buf.copy(next, 0, start, end);
+      end -= start;
+      start = 0;
+      buf = next;
+    }
+    data.copy(buf, end);
+    end += data.length;
     conn.parse();
   };
-  const server = createServer((sock) => {
-    let head = Buffer.alloc(0);
-    sock.setTimeout(10000, () => { if (!head.length || head.indexOf("\r\n\r\n") < 0) sock.destroy(); });
-    const onHead = (d) => {
-      head = Buffer.concat([head, d]);
-      const end = head.indexOf("\r\n\r\n");
-      if (end < 0) { if (head.length > 8192) sock.destroy(); return; }
-      sock.off("data", onHead);
-      sock.setTimeout(0);
-      const req = head.subarray(0, end).toString("latin1"), rest = head.subarray(end + 4);
-      const path = /^GET (\S+) HTTP\/1\.1\r\n/.exec(req)?.[1] ?? "";
-      const key = /\r\nSec-WebSocket-Key: *([A-Za-z0-9+/=]{16,64})\r?$/im.exec(req)?.[1];
-      const origin = /\r\nOrigin: *(\S+)/i.exec(req)?.[1] ?? "";
-      let given = null;
-      try { given = new URL(path, "http://localhost").searchParams.get("token"); } catch { given = null; }
-      if (!key || given !== token || !(origin === "" || origin === "null" || ORIGIN.test(origin))) { sock.end("HTTP/1.1 403 Forbidden\r\n\r\n"); return; }
-      if (sessions.size >= maxSessions) { sock.end("HTTP/1.1 503 Service Unavailable\r\n\r\n"); return; }
-      const accept = createHash("sha1").update(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
-      sock.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
-      connection(sock, rest);
-    };
-    sock.on("data", onHead);
-    sock.on("error", () => sock.destroy());
-  });
-  server.listen(port, "127.0.0.1", () => ready?.(server.address().port, token));
-  return { token, server, closeAll() { [...sessions].forEach((s) => s()); server.close(); } };
+  sock.on("data", append);
+  append(initial);
 }
 
-/** Ends child processes on Ctrl+C, a closed terminal window (SIGHUP, also on Windows) and Ctrl+Break. */
+export function serveLocal({ port, maxSessions = 2, extraOrigins = [], allowFile = true, allowNoOrigin = true, allowHostedDemo = true, session, ready }) {
+  const token = randomBytes(24).toString("base64url");
+  const secret = Buffer.from(token);
+  const sockets = new Set(), sessions = new Set(), pending = new Map();
+  const server = createServer({ maxHeaderSize: 8192 }, (_req, res) => {
+    res.writeHead(404, { Connection: "close" }).end();
+  });
+  server.maxConnections = maxSessions + 8;
+  server.on("connection", (sock) => {
+    sockets.add(sock);
+    const timer = setTimeout(() => sock.destroy(), 10_000);
+    sock.on("error", () => sock.destroy());
+    sock.once("close", () => {
+      clearTimeout(timer);
+      sockets.delete(sock);
+      sessions.delete(sock);
+      pending.delete(sock);
+    });
+    pending.set(sock, timer);
+  });
+  server.on("upgrade", (req, sock, head) => {
+    const { host = "", origin, upgrade, connection = "", "sec-websocket-key": key, "sec-websocket-version": version } = req.headers;
+    const reject = (status) => sock.end("HTTP/1.1 " + status + "\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+    if (req.method !== "GET" || req.httpVersion !== "1.1" || upgrade?.toLowerCase() !== "websocket" ||
+        !connection.toLowerCase().split(",").some((v) => v.trim() === "upgrade") ||
+        version !== "13" || !KEY.test(key ?? "") || Buffer.from(key, "base64").toString("base64") !== key) {
+      return reject("400 Bad Request");
+    }
+    const single = ["host", "origin", "sec-websocket-key", "sec-websocket-version"].every((name) => (req.headersDistinct[name]?.length ?? 0) <= 1);
+    const localHost = /^(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/.test(host);
+    const permitted = origin === undefined ? allowNoOrigin : origin === "null" ? allowFile : LOCAL_ORIGIN.test(origin) || extraOrigins.includes(origin) || (allowHostedDemo && /^https:\/\/[\w-]+\.github\.io$/.test(origin));
+    const given = /^\/\?token=([A-Za-z0-9_-]{32})$/.exec(req.url)?.[1];
+    if (!single || !localHost || !permitted || !given || !timingSafeEqual(secret, Buffer.from(given))) return reject("403 Forbidden");
+    if (sessions.size >= maxSessions) return reject("503 Service Unavailable");
+    sessions.add(sock);
+    clearTimeout(pending.get(sock));
+    pending.delete(sock);
+    sock.setTimeout(10 * 60_000, () => sock.destroy());
+    const accept = createHash("sha1").update(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
+    sock.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + accept + "\r\n\r\n");
+    try { serveConnection(sock, head, session); } catch { sock.destroy(); }
+  });
+  server.listen(port, "127.0.0.1", () => ready?.(server.address().port, token));
+  return { token, server, closeAll() {
+    for (const sock of sockets) sock.destroy();
+    server.close();
+  } };
+}
+
 export function stopOnSignals(beforeExit, children) {
   let stopping = false;
   const shutdown = () => {
     if (stopping) return;
     stopping = true;
     beforeExit();
-    const done = () => { if (!children.size) process.exit(0); };
-    children.forEach((c) => c.once("close", done));
-    setTimeout(() => { children.forEach((c) => c.kill("SIGKILL")); setTimeout(() => process.exit(0), 300); }, 2500).unref();
+    const done = () => { if (!children.size) process.exitCode = 0; };
+    for (const child of children) child.once("close", done);
+    setTimeout(() => {
+      for (const child of children) child.kill("SIGKILL");
+      setTimeout(() => process.exit(0), 1000).unref();
+    }, 5000).unref();
     done();
   };
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"]) process.on(signal, shutdown);
