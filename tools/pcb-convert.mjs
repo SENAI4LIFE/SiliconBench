@@ -231,7 +231,7 @@ export function attribution(type, text) {
     copyright: ['Copyright (c) Espressif Systems (Shanghai) Co., Ltd.'],
     licence: 'Espressif reference design (no licence file in the package)',
     licenceUrl: 'https://www.espressif.com/en/support/download/documents/development-board',
-    changes: 'PCB geometry was converted from the PADS ASCII layout in Espressif\'s published reference design to compact simulator grid coordinates and SVG paths.'
+    changes: 'Geometry adapted to the SiliconBench grid and SVG paths.'
   };
   const copyright = type === 'icebreaker'
     ? ks(k(sexpr(text), 'title_block'), 'comment').map(c => c[2]).filter(c => /\(C\)|copyright/i.test(c))
@@ -242,7 +242,7 @@ export function attribution(type, text) {
     copyright,
     licence: 'CC BY-SA 4.0',
     licenceUrl: 'https://creativecommons.org/licenses/by-sa/4.0/',
-    changes: 'PCB geometry was converted from the upstream CAD layout to compact simulator grid coordinates and SVG paths.'
+    changes: 'Geometry adapted to the SiliconBench grid and SVG paths.'
   };
 }
 
