@@ -43,10 +43,18 @@ Windows PowerShell:
 winget install --id OpenJS.NodeJS.LTS -e
 ```
 
-Linux (Debian, Ubuntu, Raspberry Pi OS):
+Linux (Debian, Ubuntu, 64-bit Raspberry Pi OS): if `node --version` is missing or older than 22.18, as the `nodejs` package of current Debian and Ubuntu releases is, install Node.js 24 from the NodeSource repository:
 
 ```bash
-sudo apt update && sudo apt install -y nodejs npm
+sudo apt update && sudo apt install -y curl git
+```
+
+```bash
+curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
+```
+
+```bash
+sudo apt install -y nodejs
 ```
 
 Get the code and install the dependencies:
@@ -113,6 +121,7 @@ npm run build:single
 - [HTML viewer and single file](#html-viewer-and-single-file)
 - [Single-file build](#single-file-build)
 - [Desktop app](#desktop-app)
+- [Linux](#linux)
 - [Board format](#board-format)
 - [Importers](#importers)
 - [MCP server](#mcp-server)
@@ -353,10 +362,52 @@ npm run desktop:build
 | Platform | Output |
 |---|---|
 | Windows | `SiliconBench.exe` and the installer `SiliconBench_<version>_x64-setup.exe` in the repository root (also in `src-tauri/target/release/`) |
-| Ubuntu / Debian | `.deb` and AppImage, after `sudo apt install libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf` |
+| Ubuntu / Debian | `SiliconBench` in the repository root, plus the `.deb` and AppImage in `src-tauri/target/release/bundle/` (see [Linux](#linux) for the libraries) |
 | CI | The `Desktop builds` workflow (`.github/workflows/desktop.yml`) builds all three on a version tag or by hand |
 
 `npm run desktop:dev` opens the app on the Vite dev server. The window has a single native permission, opening validated `https` links in the system browser. **Save project** and the exports go to the Downloads folder.
+
+## Linux
+
+The web app, the single-file page, the tests, the MCP server and the bridges run on Linux as on Windows. CI runs the type check, the tests and both builds on Ubuntu; the bridges' own programs are not installed there, so the tests that need them are skipped. Paths are built with `node:path` and every bridge looks for its program under its Linux name.
+
+**Desktop app.** Tauri on Linux uses WebKitGTK. Install the build libraries and Rust, then build:
+
+```bash
+sudo apt install -y build-essential curl wget file libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+```
+
+```bash
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+```
+
+```bash
+. "$HOME/.cargo/env"
+```
+
+```bash
+npm ci && npm run desktop:build
+```
+
+```bash
+./SiliconBench
+```
+
+**Physical boards.** Serial boards (Arduino, ESP32, Raspberry Pi Pico, STM32) are reached through Web Serial, which Chrome, Chromium and Edge provide and WebKitGTK does not: on Linux, open the **Physical board** view from `npm run dev` or the built site in one of those browsers. Your user needs access to the serial devices; log out and back in after:
+
+```bash
+sudo usermod -aG dialout $USER
+```
+
+**Local bridges.** The bridges started with `node tools/...` look for these programs on the `PATH`, or take a path option:
+
+| Bridge | Program on Linux | Install |
+|---|---|---|
+| `tools/ghdl-bridge.mjs` | `ghdl` built with synthesis (`ghdl --synth`; `--ghdl`) | `sudo apt install -y ghdl`, or a release from the GHDL project |
+| `tools/esp32-bridge.mjs` | `qemu-system-xtensa` (`--qemu`) | ESP-IDF: `python3 $IDF_PATH/tools/idf_tools.py install qemu-xtensa`, then `. $IDF_PATH/export.sh` in the bridge's shell to put it on the `PATH`, or pass its full path with `--qemu` |
+| `tools/hw-bridge.mjs` | `jtagconfig`, `quartus_pgm` (`--quartus`), `iceprog` or `openFPGALoader` | Quartus Programmer in `/opt/intelFPGA_lite`, `/opt/intelFPGA`, `/opt/altera` or `~/intelFPGA_lite`, or `QUARTUS_ROOTDIR`; `sudo apt install -y fpga-icestorm openfpgaloader` |
+
+USB-Blaster and iCE40 programmers also need the udev rules that come with Quartus and with icestorm or openFPGALoader, so that they open without `sudo`.
 
 ## Board format
 

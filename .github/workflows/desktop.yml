@@ -21,7 +21,7 @@ jobs:
           - os: macos-14
             bundles: app,dmg
             target: aarch64-apple-darwin
-          - os: macos-13
+          - os: macos-15-intel
             bundles: app,dmg
             target: x86_64-apple-darwin
     runs-on: ${{ matrix.os }}
@@ -35,7 +35,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+          sudo apt-get install -y build-essential file libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf
       - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
         with:
           toolchain: 1.100.0
