@@ -159,6 +159,7 @@ a:hover { text-decoration: underline; }
 .sb-tag { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; font-size: var(--sb-text-xs); font-weight: 600; color: var(--sb-text-2); background: var(--sb-surface-3); border-radius: 999px; }
 .sb-tag.sb-used { color: var(--sb-used); background: rgba(232, 164, 0, .18); }
 .sb-note { margin: 0; color: var(--sb-text-3); font-size: var(--sb-text-s); }
+.sb-empty-view { padding: var(--sb-space-4); }
 
 /* toolbar */
 .sb-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sb-space-2); padding: 6px; background: var(--sb-surface); border: 1px solid var(--sb-border); border-radius: var(--sb-radius-l); box-shadow: var(--sb-shadow-1); }
@@ -425,7 +426,7 @@ a:hover { text-decoration: underline; }
 
 /* welcome */
 .sb-welcome { display: grid; gap: var(--sb-space-5); grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: start; max-width: 1100px; margin: var(--sb-space-6) auto; }
-@media (max-width: 860px) { .sb-welcome { grid-template-columns: 1fr; margin-top: var(--sb-space-3); } }
+@media (max-width: 860px) { .sb-welcome { grid-template-columns: minmax(0, 1fr); margin-top: var(--sb-space-3); } }
 .sb-hero h1 { margin: 0 0 8px; font-size: 28px; line-height: 1.2; font-weight: 700; letter-spacing: -.01em; }
 .sb-hero p { margin: 0 0 var(--sb-space-4); color: var(--sb-text-2); font-size: var(--sb-text-l); }
 .sb-drop { display: grid; place-items: center; gap: 8px; padding: var(--sb-space-6) var(--sb-space-4); text-align: center; color: var(--sb-text-2); background: var(--sb-surface); border: 1.5px dashed var(--sb-border-strong); border-radius: var(--sb-radius-l); cursor: pointer; transition: border-color var(--sb-dur), background var(--sb-dur); }
@@ -434,7 +435,7 @@ a:hover { text-decoration: underline; }
 .sb-drop, .sb-doc, .sb-card-body, .lib-card, .sb-error, .sb-toast { overflow-wrap: anywhere; }
 .sb-drop .sb-icon { width: 28px; height: 28px; color: var(--sb-accent); }
 .sb-drop b { color: var(--sb-text); font-size: var(--sb-text-l); }
-.sb-form { display: flex; flex-wrap: wrap; gap: var(--sb-space-3); margin-top: var(--sb-space-3); }
+.sb-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sb-space-3); margin-top: var(--sb-space-3); }
 .sb-form label { display: grid; gap: 4px; min-width: 0; max-width: 100%; font-size: var(--sb-text-s); color: var(--sb-text-3); }
 .sb-form :is(input, select), .sb-filters :is(input, select), .pcb-controls :is(input, select) { min-width: 0; max-width: 100%; }
 .sb-error { margin-top: var(--sb-space-3); padding: 10px 12px; color: var(--sb-danger); background: color-mix(in srgb, var(--sb-danger) 10%, transparent); border-radius: var(--sb-radius-m); white-space: pre-wrap; }
@@ -493,12 +494,16 @@ body.sb-capturing .sb-pane { border-radius: 0; }
   .sb-viewbar { margin: 0 0 8px; }
   .sb-viewbar button { flex: 1 0 auto; justify-content: center; }
 
+  .sb-workbench { grid-template-rows: auto minmax(0, 1fr); }
   .sb-pane { min-width: 0; min-height: 0; }
   .sb-pane > header .sb-btn[data-max] { display: none; }
   .sb-card { left: 8px; right: 8px; top: auto; bottom: calc(68px + env(safe-area-inset-bottom)); width: auto; max-height: 72dvh; }
   .sb-loupe { width: min(320px, calc(100vw - 16px)); }
   .sb-welcome { margin: 8px auto; }
   .sb-hero h1 { font-size: 22px; }
+  .sb-hero .sb-form > label { flex: 1 1 100%; }
+  .sb-hero .sb-form > .sb-btn, .sb-hero > p > .sb-btn { flex: 1 1 100%; width: 100%; justify-content: center; }
+  .sb-hero .sb-form .sb-input, .sb-hero .sb-form .sb-select { width: 100%; }
   .sb-filters .sb-input { width: 100%; }
   .sb-cards { grid-template-columns: 1fr; }
   .sb-table { font-size: var(--sb-text-xs); }
@@ -736,6 +741,7 @@ body.sb-capturing .sb-pane { border-radius: 0; }
 @container (max-width: 720px) {
   .cv-body { grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; }
   .cv-body:has(> .cv-props[hidden]) { grid-template-rows: auto minmax(0, 1fr); }
+  .cv-compact .cv-body, .cv-compact .cv-body:has(> .cv-props[hidden]) { grid-template-rows: minmax(0, 1fr) auto auto; }
   .cv-lib { max-height: 86px; }
   .cv-props { max-height: 160px; overflow: auto; }
 }

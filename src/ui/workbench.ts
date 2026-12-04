@@ -178,7 +178,7 @@ export class Workbench {
       }
       const pcbRoot = $(root, "[data-pcb-view]");
       if (board?.pcbDocument) this.pcbView = new PcbView(pcbRoot, board.pcbDocument);
-      else pcbRoot.textContent = t("No PCB document on this board. Import a PCB to inspect its layers.");
+      else pcbRoot.innerHTML = `<p class="sb-note sb-empty-view">${t("No PCB document on this board. Import a PCB to inspect its layers.")}</p>`;
       this.wireControls();
       const editHdl = root.querySelector<HTMLElement>("[data-act=edit-hdl]");
       if (editHdl) editHdl.onclick = () => opt.onEditHdl?.();
