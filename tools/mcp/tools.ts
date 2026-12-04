@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { inputCount, validateArt, validateBoard, type BoardDef, type BoardIndexEntry, type BoardPackage, type InputDef, type OutputDef } from "../../src/core/board.ts";
 import { parseConstraints } from "../../src/core/constraints.ts";
@@ -37,12 +37,14 @@ const ID = /^[a-z0-9][a-z0-9-]*$/;
 
 const canonical = (p: string) => {
   let probe = resolve(p), tail = "";
-  while (!existsSync(probe)) { const up = dirname(probe); if (up === probe) break; tail = join(basename(probe), tail); probe = up; }
+  const present = (p: string) => { try { lstatSync(p); return true; } catch { return false; } };
+  while (!present(probe)) { const up = dirname(probe); if (up === probe) break; tail = join(basename(probe), tail); probe = up; }
   const real = join(realpathSync(probe), tail).replace(/[\\/]+$/, "");
   return process.platform === "win32" ? real.toLowerCase() : real;
 };
 
 export function allowed(ctx: Context, path: string): string {
+  if (/^[\\/]{2}/.test(path) || /^[\\/]{2}/.test(resolve(path))) throw new Error(`${path}: network and device paths are not allowed`);
   const full = resolve(path), real = canonical(full);
   for (const base of [ctx.root, ...ctx.allow]) {
     const rel = relative(canonical(base), real);
@@ -341,6 +343,8 @@ export const tools: Tool[] = [
       const cmd = [join(ctx.root, "tools", "cli", "package_project.py"), path("constraints"), "--out", path("out")];
       let given = (a.sources as string[] | undefined) ?? [];
       if (!/\.(qsf|xdc|pcf)$/i.test(String(a.constraints))) throw new Error("constraints must be a .qsf, .xdc or .pcf file");
+      if (!/\.json$/i.test(String(a.out))) throw new Error("out must be a .json file");
+      if (typeof a.html === "string" && !/\.html?$/i.test(a.html)) throw new Error("html must be an .html file");
       if (/\.qsf$/i.test(String(a.constraints)) && !given.length) {
         const folder = dirname(path("constraints"));
         given = qsfSources(readText(ctx, String(a.constraints))).map((s) => resolve(folder, s));
@@ -351,7 +355,7 @@ export const tools: Tool[] = [
       if (typeof a.board === "string") { if (!ID.test(a.board)) throw new Error("board must be a board id"); cmd.push("--board", a.board); }
       for (const g of (a.generics as string[] | undefined) ?? []) { if (!/^\w+=[\w.+-]+$/.test(g)) throw new Error(`Generic ${g} must be NAME=VALUE`); cmd.push("-g", g); }
       if (a.clockHz !== undefined) cmd.push("--clock-hz", String(Number(a.clockHz)));
-      if (typeof a.ghdl === "string") { if (!/^ghdl(\.exe)?$/i.test(basename(a.ghdl)) || !existsSync(a.ghdl)) throw new Error("ghdl must be the path of a GHDL executable"); cmd.push("--ghdl", resolve(a.ghdl)); }
+      if (typeof a.ghdl === "string") { const ghdl = allowed(ctx, a.ghdl); if (!/^ghdl(\.exe)?$/i.test(basename(ghdl)) || !existsSync(ghdl)) throw new Error("ghdl must be the path of a GHDL executable inside an allowed folder"); cmd.push("--ghdl", ghdl); }
       for (const k of ["roles", "docs", "tests", "html"]) if (typeof a[k] === "string") cmd.push(`--${k}`, path(k));
       for (const k of ["name", "title", "subtitle"]) if (typeof a[k] === "string") cmd.push(`--${k}=${a[k] as string}`);
       const [py, prefix] = python();

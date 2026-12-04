@@ -68,6 +68,8 @@ def find_ghdl(given):
 
 
 def synthesise(ghdl, sources, top, std, generics):
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,127}", top):
+        sys.exit(f"Top entity {top!r} is not a VHDL identifier")
     with tempfile.TemporaryDirectory(prefix="siliconbench_") as work:
         base = [ghdl, "-a", f"--std={std}", f"--workdir={work}"]
         for s in sources:

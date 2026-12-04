@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { validateArt, validateBoard, type BoardDef } from "../../src/core/board.ts";
@@ -75,6 +75,21 @@ test("files outside the allowed folders are refused", () => {
   assert.throws(() => call("inspect_project", { project: join(root, "..", "siliconbench-outside.json") }), /outside the folders/);
   assert.throws(() => call("describe_board", { board: "../../etc" }), /outside the folders/);
   assert.equal(allowed(ctx, join(work, "new", "file.json")), join(work, "new", "file.json"));
+  for (const unc of ["\\\\server\\share\\x.json", "//server/share/x.json", "\\\\?\\C:\\x.json"]) assert.throws(() => allowed(ctx, unc), /network and device/);
+});
+
+test("a dangling link inside an allowed folder cannot point a write outside it", (t) => {
+  const link = join(work, "dangling.json");
+  try { symlinkSync(join(root, "..", "siliconbench-outside-target.json"), link); } catch { t.skip("symbolic links need extra rights here"); return; }
+  try { assert.throws(() => allowed(ctx, link)); } finally { rmSync(link, { force: true }); }
+});
+
+test("package_project refuses GHDL outside the allowed folders and odd output types", () => {
+  const qsf = join(work, "p.qsf");
+  writeFileSync(qsf, "set_global_assignment -name TOP_LEVEL_ENTITY top\n");
+  assert.throws(() => call("package_project", { constraints: qsf, out: join(work, "p.json"), ghdl: join(root, "..", "ghdl.exe") }), /outside the folders/);
+  assert.throws(() => call("package_project", { constraints: qsf, out: join(work, "p.ts") }), /\.json/);
+  assert.throws(() => call("package_project", { constraints: qsf, out: join(work, "p.json"), html: join(work, "p.js") }), /\.html/);
 });
 
 test("boards are listed, described and validated", () => {
