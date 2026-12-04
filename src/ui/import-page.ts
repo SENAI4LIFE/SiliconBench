@@ -13,10 +13,10 @@ import { icon } from "./icons.ts";
 import { loadThree } from "./view3d.ts";
 export function buildImport(el: HTMLElement, addBoard: (b: BoardPackage) => void) {
   el.innerHTML = `<div class="sb-doc"><h2>${t("Import")}</h2>
-    <label class="sb-drop">${icon("import")}<b>${t("Choose a file to import")}</b><span>${[...new Set(importers.filter(i => i.status === "ready").flatMap(i => i.extensions))].join(" · ")}</span><input type="file" multiple class="sb-visually-hidden" data-import-file></label>
-    <p class="sb-note">${t("Select PCB layers and drills together, or a fabrication ZIP.")} ${t(PCB_SCOPE)}</p><p class="sb-note">${t("PCB input limits")}: ${t("32 MiB per file, 64 MiB total, 128 files, 250,000 primitives, 2,000,000 points.")}</p>
+    <label class="sb-drop">${icon("import")}<b>${t("Choose a file to import")}</b><span>${importers.filter(i => i.status === "ready").map(i => esc(t(i.label))).join(" · ")}</span><input type="file" multiple class="sb-visually-hidden" data-import-file></label>
+    <p class="sb-note">${t("Select PCB layers and drills together, or a fabrication ZIP.")} ${t(PCB_SCOPE)}</p>
     <div data-import-result></div>
-    <h3>${t("Importers")}</h3><table class="sb-table sb-importers"><thead><tr><th>${t("Format")}</th><th>${t("Type")}</th><th>${t("Status")}</th></tr></thead><tbody>${importers.map((i) => `<tr><td>${esc(t(i.label))}<br><span class="sb-note">${esc(t(i.notes ?? ""))}</span></td><td><code>${esc(i.extensions.join(" "))}</code></td><td><span class="sb-tag${i.status === "ready" ? " sb-used" : ""}">${t(i.status)}</span></td></tr>`).join("")}</tbody></table></div>`;
+    <details class="sb-importers-list"><summary>${t("Supported formats")}</summary><table class="sb-table sb-importers"><thead><tr><th>${t("Format")}</th><th>${t("Files")}</th></tr></thead><tbody>${importers.filter((i) => i.status === "ready").map((i) => `<tr><td>${esc(t(i.label))}<br><span class="sb-note">${esc(t(i.notes ?? ""))}</span></td><td><code>${esc(i.extensions.join(" "))}</code></td></tr>`).join("")}</tbody></table></details></div>`;
   const out = $(el, "[data-import-result]");
   let preview: PcbView | undefined;
   const showPcb = (doc:PcbDocument,existing?:BoardPackage) => {

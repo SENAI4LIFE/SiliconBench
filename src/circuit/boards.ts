@@ -319,7 +319,7 @@ export const arduinoMega: PartDef & { style: BoardStyle } = {
     "ICSP1": { kind: "connector", name: "2x3 USB MCU ICSP header", detail: "Programs the ATmega16U2 USB interface firmware." },
     "RESET-EN": { kind: "jumper", name: "Auto-reset solder jumper", detail: "Enables the USB serial DTR reset path." }
   }),
-  mcu: "ATmega2560, 16 MHz", run: "Pinout and wiring only. The ATmega2560 is not emulated yet.", licence: "CC BY-SA 4.0 (License.txt in Arduino's CAD files)",
+  mcu: "ATmega2560, 16 MHz", run: "Pinout and wiring only. The ATmega2560 is not emulated.", licence: "CC BY-SA 4.0 (License.txt in Arduino's CAD files)",
   source: { label: "Arduino Mega 2560 Rev3 documentation", url: "https://docs.arduino.cc/hardware/mega-2560/" },
   docs: [{ label: "Official PCB design files", url: megaPcb.source.url }, { label: "Schematic (PDF)", url: "https://docs.arduino.cc/resources/schematics/A000067-schematics.pdf" }, { label: "Documentation", url: "https://docs.arduino.cc/hardware/mega-2560/" }],
   note: "Header order from the Arduino documentation; SDA/SCL beside AREF are the same signals as D20/D21."
@@ -977,7 +977,7 @@ export const raspberryPico: PartDef & { style: BoardStyle } = {
     headers: [],
     components: sourcedComponents("raspberry-pi-pico")
   },
-  mcu: "RP2040, dual Cortex-M0+, 133 MHz", run: "Pinout and wiring only. The RP2040 is not emulated yet.", licence: "Unrestricted use, copying, modification and distribution for any purpose, with or without fee (LICENSE.txt in the official design archive)",
+  mcu: "RP2040, dual Cortex-M0+, 133 MHz", run: "Pinout and wiring only. The RP2040 is not emulated.", licence: "Unrestricted use, copying, modification and distribution for any purpose, with or without fee (LICENSE.txt in the official design archive)",
   source: { label: "Raspberry Pi Pico datasheet", url: "https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf" },
   docs: [{ label: "Datasheet with schematic (PDF)", url: "https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf" }, { label: "Pinout (PDF)", url: "https://datasheets.raspberrypi.com/pico/Pico-R3-A4-Pinout.pdf" }, { label: "Design files (ZIP)", url: "https://datasheets.raspberrypi.com/pico/RPi-Pico-R3-PUBLIC-20200119.zip" }],
   note: "Pin numbers follow the Raspberry Pi Pico datasheet. The on-board LED is on GP25 (not on a header)."
@@ -1089,7 +1089,7 @@ export const bluePill: PartDef & { style: BoardStyle } = {
     silk: [{ x: 14.3, y: 5.7, text: "BOOT0", size: 0.3 }], headers: [[0.5, 0.5, 20, 1], [0.5, 6.5, 20, 1]],
     components: sourcedComponents("stm32-blue-pill")
   },
-  mcu: "STM32F103C8, Cortex-M3, 72 MHz", run: "Pinout and wiring only. The STM32 is not emulated yet.", licence: "Community clone design with no published licence; pinout reference from STM32-base",
+  mcu: "STM32F103C8, Cortex-M3, 72 MHz", run: "Pinout and wiring only. The STM32 is not emulated.", licence: "Community clone design with no published licence; pinout reference from STM32-base",
   source: { label: "STM32-base: Blue Pill", url: "https://stm32-base.org/boards/STM32F103C8T6-Blue-Pill" },
   docs: [{ label: "Board reference", url: "https://stm32-base.org/boards/STM32F103C8T6-Blue-Pill" }],
   note: "Header pins are numbered from the same end, as on STM32-base. The LED is on PC13."
