@@ -34,7 +34,7 @@ export function validateSources(raw: unknown): SourceFile[] {
 
 export const isVhdl = (name: string) => /\.vhdl?$/i.test(name);
 
-/** GHDL options for VHDL sources. Standards follow tools/package_project.py. */
+/** GHDL options for VHDL sources. Standards follow tools/cli/package_project.py. */
 export interface VhdlOptions { std: "87" | "93c" | "08"; generics: string[] }
 export interface VhdlBackend {
   run(request: { files: SourceFile[]; top: string } & VhdlOptions): Promise<{ netlist: string; log: string }>;

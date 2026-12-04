@@ -79,7 +79,7 @@ addTranslations("pt", {
   "In the Arduino IDE use Sketch > Export Compiled Binary, or run arduino-cli compile -e, then load the .hex file.": "No Arduino IDE use Sketch > Exportar binário compilado, ou rode arduino-cli compile -e, e carregue o arquivo .hex.",
   "Bridge address": "Endereço da ponte", "Run firmware (merged flash .bin)": "Executar firmware (.bin da flash completa)", "Stop": "Parar", "Send to serial (Enter)": "Enviar pela serial (Enter)", "Send file to serial": "Enviar arquivo pela serial",
   "idle": "parado", "connecting": "conectando", "running": "executando", "stopped": "parado", "error": "erro",
-  "ESP32 firmware runs in Espressif QEMU on this computer through the local bridge: node tools/esp32-bridge.mjs. QEMU emulates the UART but not GPIO, so the serial output shows here and the pins stay idle.": "O firmware do ESP32 roda no QEMU da Espressif neste computador pela ponte local: node tools/esp32-bridge.mjs. O QEMU emula a UART mas não os GPIOs, então a saída serial aparece aqui e os pinos ficam parados.",
+  "ESP32 firmware runs in Espressif QEMU on this computer through the local bridge: node tools/bridges/esp32-bridge.mjs. QEMU emulates the UART but not GPIO, so the serial output shows here and the pins stay idle.": "O firmware do ESP32 roda no QEMU da Espressif neste computador pela ponte local: node tools/bridges/esp32-bridge.mjs. O QEMU emula a UART mas não os GPIOs, então a saída serial aparece aqui e os pinos ficam parados.",
   "Processor": "Processador", "Simulation": "Simulação", "Licence": "Licença",
   "Colour": "Cor", "Label": "Rótulo", "Common": "Comum", "anode": "ânodo", "cathode": "cátodo"
 });
@@ -1450,7 +1450,7 @@ export class CircuitView {
       <label class="sb-btn">${icon("upload")}<span>${t("Run firmware (merged flash .bin)")}</span><input type="file" accept=".bin" class="sb-visually-hidden" data-esp="bin"></label>
       ${link && (link.state === "running" || link.state === "connecting") ? `<button class="sb-btn" data-esp="stop">${icon("close")}<span>${t("Stop")}</span></button>` : ""}
       <p class="sb-note" data-esp="state">${esc(link ? `${t(link.state)}${link.message ? ` · ${diagnostic(link.message)}` : ""}` : "")}</p>
-      <p class="sb-note">${t("The bridge preserves startup serial output and stops QEMU if UART attachment fails.")}</p><p class="sb-note">${t("ESP32 firmware runs in Espressif QEMU on this computer through the local bridge: node tools/esp32-bridge.mjs. QEMU emulates the UART but not GPIO, so the serial output shows here and the pins stay idle.")}</p>
+      <p class="sb-note">${t("The bridge preserves startup serial output and stops QEMU if UART attachment fails.")}</p><p class="sb-note">${t("ESP32 firmware runs in Espressif QEMU on this computer through the local bridge: node tools/bridges/esp32-bridge.mjs. QEMU emulates the UART but not GPIO, so the serial output shows here and the pins stay idle.")}</p>
       <h4>${t("Serial monitor")}</h4><pre class="cv-serial" data-serial>${esc(link?.serial ?? "")}</pre>
       <input class="sb-input" data-esp="input" placeholder="${t("Send to serial (Enter)")}"></div>`;
   }

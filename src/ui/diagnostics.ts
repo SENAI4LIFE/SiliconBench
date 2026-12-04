@@ -172,7 +172,7 @@ if (typeof __VIEWER_BUILD__ === "undefined" || !__VIEWER_BUILD__) Object.assign(
   "Generics must be NAME=VALUE pairs": "Os generics devem ser pares NOME=VALOR",
   "GHDL synthesis failed: {reason}": "Falha na síntese com GHDL: {reason}",
   "GHDL did not produce a Verilog netlist: {log}": "O GHDL não produziu uma netlist Verilog: {log}",
-  "Start the GHDL bridge with: node tools/ghdl-bridge.mjs": "Inicie a ponte GHDL com: node tools/ghdl-bridge.mjs",
+  "Start the GHDL bridge with: node tools/bridges/ghdl-bridge.mjs": "Inicie a ponte GHDL com: node tools/bridges/ghdl-bridge.mjs",
   "Use the ws://127.0.0.1 address with the token that the GHDL bridge prints": "Use o endereço ws://127.0.0.1 com o token exibido pela ponte GHDL",
   "Sources exceed the 4 MiB bridge message limit": "As fontes excedem o limite de 4 MiB por mensagem da ponte",
   "GHDL synthesis cancelled": "Síntese com GHDL cancelada",

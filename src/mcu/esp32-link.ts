@@ -1,4 +1,4 @@
-/** Client for tools/esp32-bridge.mjs, which runs the firmware in Espressif QEMU and relays its UART. */
+/** Client for tools/bridges/esp32-bridge.mjs, which runs the firmware in Espressif QEMU and relays its UART. */
 export class Esp32Link {
   serial = "";
   state: "idle" | "connecting" | "running" | "stopped" | "error" = "idle";
@@ -16,7 +16,7 @@ export class Esp32Link {
     if (!Esp32Link.validUrl(url)) { this.fail("Use the ws://127.0.0.1 address that the bridge prints."); return; }
     this.state = "connecting"; this.message = ""; this.serial = ""; this.onChange?.();
     let ws: WebSocket;
-    try { ws = new WebSocket(url); } catch { this.fail("Could not reach the bridge. Start it with: node tools/esp32-bridge.mjs"); return; }
+    try { ws = new WebSocket(url); } catch { this.fail("Could not reach the bridge. Start it with: node tools/bridges/esp32-bridge.mjs"); return; }
     this.ws = ws;
     this.startup = setTimeout(() => { if (this.ws === ws && this.state === "connecting") this.fail("ESP32 startup timed out. Check the local bridge and QEMU."); }, timeoutMs);
     ws.onopen = () => {
@@ -40,7 +40,7 @@ export class Esp32Link {
       else if (m.type === "log" && typeof m.data === "string") this.message = m.data.slice(0, 300);
       this.onChange?.();
     };
-    ws.onerror = () => this.ws === ws && this.fail("Could not reach the bridge. Start it with: node tools/esp32-bridge.mjs");
+    ws.onerror = () => this.ws === ws && this.fail("Could not reach the bridge. Start it with: node tools/bridges/esp32-bridge.mjs");
     ws.onclose = () => { if (this.ws !== ws) return; if (this.state === "connecting") this.fail("The bridge closed before firmware startup completed."); else { this.clearStartup(); if (this.state === "running") this.state = "stopped"; this.onChange?.(); } };
   }
 

@@ -7,7 +7,7 @@ coverage/
 .vite/
 *.tsbuildinfo
 
-# Desktop app copied to the root by tools/copy-desktop.mjs
+# Desktop app copied to the root by tools/build/copy-desktop.mjs
 /SiliconBench.exe
 /SiliconBench
 /SiliconBench_*-setup.exe

@@ -210,7 +210,7 @@ The library has collapsible categories, accent-insensitive English/Portuguese se
   - Video throughput on an Uno is set by the serial port, not the panel: at 2 Mbaud a 128 × 72 RGB565 window (18 432 bytes) refreshes 10.8 times per second; a full 128 × 128 frame needs 32 768 bytes (6.1 frames/s). The Uno's 2 KB of RAM cannot hold a colour frame.
 - **Serial input to the Arduino.** In *Firmware and serial*, type a line and press Enter (sent with LF), or send a file as raw bytes. Bytes reach the USART one character time apart at the baud rate and frame format the sketch set (for example 86.8 µs per byte at 115200 8N1), like a host serial port; bytes sent while the receiver is disabled are lost. The emulated USART has a one-byte receive buffer (the ATmega328P has two) and sets UDRE one character time after a write, so a sketch that polls and echoes at full line rate can lose bytes that hardware would keep; the Arduino core's interrupt-driven `Serial` is not affected at normal rates. Up to 16 MiB can be queued.
 - **Soldering.** Choose the alloy (Sn63/Pb37, Sn60/Pb40, SAC305) and the iron temperature. A first-order thermal model heats the pad toward the tip; the board shows a thermal-camera heat map, the solder melting and wetting, and a live readout. Releasing before wetting leaves a cold joint that does not conduct; staying molten too long bridges to a neighbouring joint. The **Model** note states that these thresholds are a teaching heuristic.
-- **ESP32 bridge.** Espressif QEMU (GPL-2.0) runs on your computer as a separate program. Install it with ESP-IDF (`python $IDF_PATH/tools/idf_tools.py install qemu-xtensa`), start `node tools/esp32-bridge.mjs`, paste the printed `ws://127.0.0.1:8765/?token=…` address into the ESP32 part and choose a merged flash image (`esptool.py --chip esp32 merge_bin --fill-flash-size 4MB -o flash_image.bin @flash_args`). The serial output appears in the part's monitor.
+- **ESP32 bridge.** Espressif QEMU (GPL-2.0) runs on your computer as a separate program. Install it with ESP-IDF (`python $IDF_PATH/tools/idf_tools.py install qemu-xtensa`), start `node tools/bridges/esp32-bridge.mjs`, paste the printed `ws://127.0.0.1:8765/?token=…` address into the ESP32 part and choose a merged flash image (`esptool.py --chip esp32 merge_bin --fill-flash-size 4MB -o flash_image.bin @flash_args`). The serial output appears in the part's monitor.
 
 Circuits are saved with the project and in the browser. Older circuit documents migrate and keep their breadboard and perfboard contacts.
 
@@ -255,7 +255,7 @@ Except for checks at `from`, a check at time *t* reads the outputs after every c
 npm run test:project -- path/to/project.sbproj --junit reports/junit.xml --json reports/results.json
 ```
 
-The JUnit XML follows the schema used by GitHub and GitLab test reporters ([tools/siliconbench-junit.xsd](tools/siliconbench-junit.xsd)). A GitHub Actions job:
+The JUnit XML follows the schema used by GitHub and GitLab test reporters ([tools/cli/siliconbench-junit.xsd](tools/cli/siliconbench-junit.xsd)). A GitHub Actions job:
 
 ```yaml
 name: Project tests
@@ -297,16 +297,16 @@ Pages are edited in the app: **Edit** opens the blocks as JSON with a live previ
 
 ## Project packages
 
-`tools/package_project.py` reads `VHDL_FILE`, `VHDL_INPUT_VERSION` and `TOP_LEVEL_ENTITY` from a Quartus `.qsf`, synthesises with `ghdl --synth --out=verilog` and writes a package. It needs Python 3 and GHDL (`--ghdl` or the `GHDL` variable):
+`tools/cli/package_project.py` reads `VHDL_FILE`, `VHDL_INPUT_VERSION` and `TOP_LEVEL_ENTITY` from a Quartus `.qsf`, synthesises with `ghdl --synth --out=verilog` and writes a package. It needs Python 3 and GHDL (`--ghdl` or the `GHDL` variable):
 
 ```bash
-python tools/package_project.py path/to/project.qsf -g CLK_HZ=1000 --clock-hz 1000 --board c5g
+python tools/cli/package_project.py path/to/project.qsf -g CLK_HZ=1000 --clock-hz 1000 --board c5g
 ```
 
 Projects for boards with other toolchains use the pin file itself, a Vivado `.xdc` or an icestorm `.pcf`, with the top entity and the sources given on the command line:
 
 ```bash
-python tools/package_project.py path/to/pins.xdc --top top --source pkg.vhd --source top.vhd --board my-board
+python tools/cli/package_project.py path/to/pins.xdc --top top --source pkg.vhd --source top.vhd --board my-board
 ```
 
 A browser runs a few million cycles per second, well below a 50 MHz board clock. Synthesise with reduced timing generics and pass the same rate to `--clock-hz`, so that times on screen match the real board.
@@ -325,15 +325,15 @@ Later compiles may reuse the browser's HTTP cache, subject to settings and evict
 
 ### Compile VHDL in the app
 
-VHDL is synthesised by GHDL (GPL-2.0, installed separately) on your computer, the same `ghdl -a` and `ghdl --synth --out=verilog` flow as `tools/package_project.py`. Start the local bridge and paste the address it prints into the HDL editor:
+VHDL is synthesised by GHDL (GPL-2.0, installed separately) on your computer, the same `ghdl -a` and `ghdl --synth --out=verilog` flow as `tools/cli/package_project.py`. Start the local bridge and paste the address it prints into the HDL editor:
 
 ```bash
-node tools/ghdl-bridge.mjs            # or: --ghdl path/to/ghdl, --port 8767
+node tools/bridges/ghdl-bridge.mjs            # or: --ghdl path/to/ghdl, --port 8767
 ```
 
 Upload or add `.vhd` / `.vhdl` sources in compilation order (packages first), then set the top entity, the VHDL standard (2008, 1993 or 1987) and any top-level generics as `NAME=VALUE`, comma separated. Sources must be all Verilog or all VHDL. The bridge listens on 127.0.0.1 only, requires the printed token, runs GHDL without a shell in a temporary folder that it deletes afterwards and stops each step after two minutes. The project keeps the sources and the GHDL settings; exported HTML viewers contain only the netlist, so they still open without GHDL.
 
-**Português:** o VHDL é sintetizado pelo GHDL no próprio computador. Inicie `node tools/ghdl-bridge.mjs`, cole no editor HDL o endereço exibido (com o token), adicione os arquivos `.vhd`/`.vhdl` na ordem de compilação e informe a entidade de topo, o padrão VHDL e os generics. O visualizador HTML continua usando apenas a netlist.
+**Português:** o VHDL é sintetizado pelo GHDL no próprio computador. Inicie `node tools/bridges/ghdl-bridge.mjs`, cole no editor HDL o endereço exibido (com o token), adicione os arquivos `.vhd`/`.vhdl` na ordem de compilação e informe a entidade de topo, o padrão VHDL e os generics. O visualizador HTML continua usando apenas a netlist.
 
 ## HTML viewer and single file
 
@@ -346,7 +346,7 @@ npm run build:single
 ```
 
 ```bash
-node tools/build-single.mjs --project path/to/siliconbench_project.json --out project.html --title "SiliconBench · Project"
+node tools/build/build-single.mjs --project path/to/siliconbench_project.json --out project.html --title "SiliconBench · Project"
 ```
 
 The page embeds the board, the project and the app, all compressed, and opens from disk with no server. `--docs docs.json` and `--tests tests.json` add documentation and tests. `--extension snippet.html` adds HTML and scripts that run once the app is ready; they can use `window.siliconbench` and `window.SiliconBenchI18n.add(lang, strings)`. `--legacy-api` exposes the `window.simulador` API of older extensions and runs the engine on the main thread. `--template` writes the empty viewer template. `package_project.py --html out.html` runs the same build in one step.
@@ -403,9 +403,9 @@ sudo usermod -aG dialout $USER
 
 | Bridge | Program on Linux | Install |
 |---|---|---|
-| `tools/ghdl-bridge.mjs` | `ghdl` built with synthesis (`ghdl --synth`; `--ghdl`) | `sudo apt install -y ghdl`, or a release from the GHDL project |
-| `tools/esp32-bridge.mjs` | `qemu-system-xtensa` (`--qemu`) | ESP-IDF: `python3 $IDF_PATH/tools/idf_tools.py install qemu-xtensa`, then `. $IDF_PATH/export.sh` in the bridge's shell to put it on the `PATH`, or pass its full path with `--qemu` |
-| `tools/hw-bridge.mjs` | `jtagconfig`, `quartus_pgm` (`--quartus`), `iceprog` or `openFPGALoader` | Quartus Programmer in `/opt/intelFPGA_lite`, `/opt/intelFPGA`, `/opt/altera` or `~/intelFPGA_lite`, or `QUARTUS_ROOTDIR`; `sudo apt install -y fpga-icestorm openfpgaloader` |
+| `tools/bridges/ghdl-bridge.mjs` | `ghdl` built with synthesis (`ghdl --synth`; `--ghdl`) | `sudo apt install -y ghdl`, or a release from the GHDL project |
+| `tools/bridges/esp32-bridge.mjs` | `qemu-system-xtensa` (`--qemu`) | ESP-IDF: `python3 $IDF_PATH/tools/idf_tools.py install qemu-xtensa`, then `. $IDF_PATH/export.sh` in the bridge's shell to put it on the `PATH`, or pass its full path with `--qemu` |
+| `tools/bridges/hw-bridge.mjs` | `jtagconfig`, `quartus_pgm` (`--quartus`), `iceprog` or `openFPGALoader` | Quartus Programmer in `/opt/intelFPGA_lite`, `/opt/intelFPGA`, `/opt/altera` or `~/intelFPGA_lite`, or `QUARTUS_ROOTDIR`; `sudo apt install -y fpga-icestorm openfpgaloader` |
 
 USB-Blaster and iCE40 programmers also need the udev rules that come with Quartus and with icestorm or openFPGALoader, so that they open without `sudo`.
 
@@ -447,7 +447,7 @@ The **Import** tab accepts arbitrary PCB designs, including motherboards and app
 | Format | Contents |
 |---|---|
 | KiCad `.kicad_pcb` | All copper layers, pads and nets, vias, zone outlines, footprints, silkscreen and Edge.Cuts with cutouts |
-| Eagle / Fusion XML `.brd` | Shared parser with `tools/pcb-convert.mjs`; copper, components, pad nets, drills and outline |
+| Eagle / Fusion XML `.brd` | Shared parser with `tools/pcb/pcb-convert.mjs`; copper, components, pad nets, drills and outline |
 | PADS PowerPCB / Layout ASCII `.asc` | Parts placed from their decals (including mirrored bottom parts), pads, vias, routes, board outline, silkscreen and printed designator positions; pours, teardrops and route arcs are reported as model limits |
 | Gerber RS-274X / X2 + Excellon | Select layers and drills together, or a fabrication ZIP (stored/deflate via browser `DecompressionStream`). X2 FileFunction and object/aperture attributes and common KiCad, Eagle/Fusion and Altium layer names are detected. Flashes, draws, arcs, regions and step-and-repeat become vectors. |
 | glTF / GLB; structural Verilog | 3D preview with allocation checks; netlists from GHDL or Yosys |
@@ -502,7 +502,7 @@ src/ui/         workbench, board views, 3D, circuit view, analyser, instruments,
 
 SiliconBench states what it does not model rather than show a wrong result:
 
-In-app synthesis accepts Verilog and SystemVerilog supported by Yosys; VHDL needs GHDL, through `tools/ghdl-bridge.mjs` in the editor or `tools/package_project.py`. The first compile downloads Yosys from jsDelivr after confirmation. Synthesis does not remove the simulator's model limits; any remaining Yosys `$` cell instance is rejected with its cell name.
+In-app synthesis accepts Verilog and SystemVerilog supported by Yosys; VHDL needs GHDL, through `tools/bridges/ghdl-bridge.mjs` in the editor or `tools/cli/package_project.py`. The first compile downloads Yosys from jsDelivr after confirmation. Synthesis does not remove the simulator's model limits; any remaining Yosys `$` cell instance is rejected with its cell name.
 
 | Area | Not modelled |
 |---|---|
@@ -529,7 +529,7 @@ npm test
 The tests cover the netlist compiler, the constraint readers, the engine and runner, every board package and its layout, the importers, documentation and test formats, the circuit model, the AVR runner, the analyser and VCD, the instruments, the CI command, the HTML export and the MCP server. To compare the compiled netlist with a GHDL waveform, cycle by cycle:
 
 ```bash
-node tools/equivalence.ts netlist.v simulation.vcd map.json
+node tools/cli/equivalence.ts netlist.v simulation.vcd map.json
 ```
 
 GitHub Actions (`.github/workflows/ci.yml`) runs the type check, the tests and both builds on pushes to `main` and pull requests, and deploys `dist/` to GitHub Pages on a push to `main` while the repository is public.
@@ -578,10 +578,25 @@ SiliconBench/
 │   ├── mcu/                ATmega328P (avr8js) and the ESP32 bridge client
 │   ├── ui/                 workbench, views, analyser/, instruments/, library, export
 │   └── main.ts             app shell
-├── tools/                  packaging, single-file build, CI test command, PCB converter, ESP32 and GHDL bridges
-│   └── mcp/                MCP server and its tools
+├── tools/
+│   ├── bridges/            GHDL, FPGA programmer and ESP32 bridges
+│   ├── build/              single-file build, viewer template and desktop copy
+│   ├── ci/                 toolchain integration runs
+│   ├── cli/                project packaging, test command, JUnit schema, equivalence check
+│   ├── mcp/                MCP server and its tools
+│   └── pcb/                PCB converter, metadata and BOM
 ├── src-tauri/              desktop app (Tauri config, icons, Rust entry point)
-├── tests/                  node --test suites and JUnit fixtures
+├── tests/
+│   ├── analyser/           logic analyser and VCD
+│   ├── boards/             board packages, copper, holes and rendering
+│   ├── circuit/            parts, breadboard, wiring, MCUs and displays
+│   ├── core/               netlist, synthesis, engine, docs and scenarios
+│   ├── pcb/                PCB import and view
+│   ├── tools/              CLI, MCP, bridges and packaging
+│   ├── ui/                 layout, viewer and app lifecycle
+│   ├── helpers/            shared test surfaces
+│   ├── fixtures/           firmware and HDL inputs
+│   └── junit/              expected JUnit reports
 └── docs/readme-assets/     README screenshots
 ```
 
@@ -594,8 +609,8 @@ SiliconBench/
 | An Arduino sketch stops with "not emulated" | It uses SLEEP, SPI or an external AREF, which avr8js does not provide here. |
 | The SSD1306 stays dark | Check VCC (3.3 V or 5 V) and GND, SDA on A4 and SCL on A5 (or the pins of a software I2C), address 0x3C; for the SPI module, D0 on D13, D1 on D11, CS driven low and RES high. The sketch must enable the charge pump (`8Dh 14h`) and send `AFh`. |
 | The Arduino shows a slowdown percentage | The computer cannot keep 16 MHz; close other heavy tabs or run fewer microcontrollers at once. |
-| The HDL editor cannot reach the GHDL bridge | Start `node tools/ghdl-bridge.mjs` (with `--ghdl` if GHDL is not on the PATH) and paste the full address it prints, token included. The token changes on every start. |
-| The ESP32 part says it cannot reach the bridge | Start `node tools/esp32-bridge.mjs` and paste the full address it prints, token included. |
+| The HDL editor cannot reach the GHDL bridge | Start `node tools/bridges/ghdl-bridge.mjs` (with `--ghdl` if GHDL is not on the PATH) and paste the full address it prints, token included. The token changes on every start. |
+| The ESP32 part says it cannot reach the bridge | Start `node tools/bridges/esp32-bridge.mjs` and paste the full address it prints, token included. |
 | A perfboard part does nothing | Its holes are not soldered, or a joint is cold; the status line lists holes still to solder. |
 | `npm run desktop:build` fails | Install Rust from rustup.rs and, on Windows, the Microsoft C++ build tools; on Ubuntu, the packages listed in [Desktop app](#desktop-app). |
 | Export of the HTML viewer fails in `npm run dev` | The viewer template is built by `npm run build`; export from the built app, the desktop app or a single-file page. |

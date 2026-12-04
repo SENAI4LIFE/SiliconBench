@@ -33,7 +33,7 @@ export function editHdl(options: EditorOptions): void {
         <label class="sb-btn">${t("Upload sources")}<input class="sb-visually-hidden" type="file" accept=".v,.sv,.vhd,.vhdl" multiple data-upload></label></div>
       <section data-vhdl hidden>
         <h3>${t("VHDL with GHDL")}</h3>
-        <p class="sb-note">${t("VHDL is synthesised by GHDL on this computer through a local bridge. Start it with: node tools/ghdl-bridge.mjs, then paste the address it prints.")}</p>
+        <p class="sb-note">${t("VHDL is synthesised by GHDL on this computer through a local bridge. Start it with: node tools/bridges/ghdl-bridge.mjs, then paste the address it prints.")}</p>
         <div class="sb-form">
           <label>${t("GHDL bridge address")}<input class="sb-input" data-ghdl-url placeholder="ws://127.0.0.1:8767/?token=…" spellcheck="false" autocomplete="off"></label>
           <label>${t("VHDL standard")}<select class="sb-select" data-std>${VHDL_STANDARDS.map(v => `<option value="${v}">${{ "08": "VHDL-2008", "93c": "VHDL-1993", "87": "VHDL-1987" }[v]}</option>`).join("")}</select></label>

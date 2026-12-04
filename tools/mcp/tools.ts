@@ -337,7 +337,7 @@ export const tools: Tool[] = [
     },
     run: (a, ctx) => {
       const path = (k: string) => allowed(ctx, String(a[k]));
-      const cmd = [join(ctx.root, "tools", "package_project.py"), path("constraints"), "--out", path("out")];
+      const cmd = [join(ctx.root, "tools", "cli", "package_project.py"), path("constraints"), "--out", path("out")];
       let given = (a.sources as string[] | undefined) ?? [];
       if (!/\.(qsf|xdc|pcf)$/i.test(String(a.constraints))) throw new Error("constraints must be a .qsf, .xdc or .pcf file");
       if (/\.qsf$/i.test(String(a.constraints)) && !given.length) {

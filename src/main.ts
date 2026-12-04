@@ -251,7 +251,7 @@ async function start() {
       <p class="sb-note" data-loading hidden><span class="sb-spinner" style="display:inline-block;width:12px;height:12px;margin:0 6px -2px 0"></span>${t("Starting simulation")}</p>
       <div class="sb-error" data-error hidden></div></div>
     <div class="sb-panel"><h3>${icon("chip")}${t("Create a package")}</h3><p class="sb-note">${t("Synthesise the VHDL sources with GHDL and package the netlist, pins and clock:")}</p>
-      <pre class="sb-cmd">python tools/package_project.py project.qsf -g CLK_HZ=1000 --clock-hz 1000</pre>
+      <pre class="sb-cmd">python tools/cli/package_project.py project.qsf -g CLK_HZ=1000 --clock-hz 1000</pre>
       <ol class="sb-steps"><li><kbd>Space</kbd> <span>${t("Run or pause")}</span> · <kbd>Ctrl</kbd>+<kbd>S</kbd> <span>${t("Save project")}</span> · <kbd>?</kbd> <span>${t("Keyboard shortcuts")}</span></li><li><span>${t("Magnifier")}</span> · <span>${t("Components")}</span> · <span>${t("Wiring")}</span> · <span>${t("Logic analyser")}</span></li></ol></div>
   </div>`;
   $<HTMLFormElement>(welcome, "[data-new-circuit]").onsubmit = e => {
@@ -355,7 +355,7 @@ function buildHelp(el: HTMLElement) {
     <p>${t("Physical-scale PDF preserves Circuit pitch. Print at Actual size (100%). Fit to A4 scales the drawing to the page.")}</p>
     <h3>${t("FPGA simulation")}</h3>
     <p>${t("SiliconBench compiles the structural Verilog netlist of a synthesised design into JavaScript and runs it cycle by cycle in a Web Worker. Pins come from the constraints file (.qsf, .xdc or .pcf): each top-level port is tied to a switch, button, LED or display of the board by its pin name.")}</p>
-    <h3>${t("1. Package a project")}</h3><pre class="sb-cmd">python tools/package_project.py path/to/project.qsf -g CLK_HZ=1000 --clock-hz 1000</pre>
+    <h3>${t("1. Package a project")}</h3><pre class="sb-cmd">python tools/cli/package_project.py path/to/project.qsf -g CLK_HZ=1000 --clock-hz 1000</pre>
     <p>${t("The tool reads the VHDL files, language version and top entity from the .qsf, synthesises with GHDL and writes a project package. With <code>--html</code> it also writes a single page that opens with the project loaded.")}</p>
     <h3>${t("2. Clock")}</h3><p>${t("A browser runs a few million cycles per second, well below a 50 MHz board clock. Synthesise with reduced timing generics and pass the same value to <code>--clock-hz</code>, so times on screen match the real board.")}</p>
     <h3>${t("Keyboard")}</h3><ul><li><kbd>Space</kbd> ${t("Run or pause")}</li><li>${t("Board definitions bind keys to inputs (C5G: <kbd>0</kbd>–<kbd>9</kbd> switches, <kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd> <kbd>R</kbd> buttons).")}</li></ul>

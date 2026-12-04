@@ -8,15 +8,15 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "vite build --configLoader native --mode single && vite build --configLoader native --mode viewer && node tools/build-single.mjs --template --out dist-viewer/template.html && vite build --configLoader native && node tools/copy-viewer.mjs",
-    "build:single": "vite build --configLoader native --mode single && vite build --configLoader native --mode viewer && node tools/build-single.mjs --template --out dist-viewer/template.html && node tools/build-single.mjs",
+    "build": "vite build --configLoader native --mode single && vite build --configLoader native --mode viewer && node tools/build/build-single.mjs --template --out dist-viewer/template.html && vite build --configLoader native && node tools/build/copy-viewer.mjs",
+    "build:single": "vite build --configLoader native --mode single && vite build --configLoader native --mode viewer && node tools/build/build-single.mjs --template --out dist-viewer/template.html && node tools/build/build-single.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --test-isolation=none tests/*.test.ts",
-    "test:project": "node tools/siliconbench-test.mjs",
+    "test": "node --test --test-isolation=none tests/**/*.test.ts",
+    "test:project": "node tools/cli/siliconbench-test.mjs",
     "mcp": "node tools/mcp/server.ts",
     "desktop:dev": "tauri dev",
-    "desktop:build": "tauri build && node tools/copy-desktop.mjs"
+    "desktop:build": "tauri build && node tools/build/copy-desktop.mjs"
   },
   "dependencies": {
     "avr8js": "0.21.1",

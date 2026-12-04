@@ -564,7 +564,7 @@ const PT: Record<string, string> = {
   "ESP32 startup timed out. Check the local bridge and QEMU.": "O tempo de inicialização do ESP32 expirou. Verifique a ponte local e o QEMU.",
   "The bridge closed before firmware startup completed.": "A ponte fechou antes de concluir a inicialização do firmware.",
   "Use the ws://127.0.0.1 address that the bridge prints.": "Use o endereço ws://127.0.0.1 exibido pela ponte.",
-  "Could not reach the bridge. Start it with: node tools/esp32-bridge.mjs": "Não foi possível acessar a ponte. Inicie com: node tools/esp32-bridge.mjs",
+  "Could not reach the bridge. Start it with: node tools/bridges/esp32-bridge.mjs": "Não foi possível acessar a ponte. Inicie com: node tools/bridges/esp32-bridge.mjs",
   "Bridge error": "Erro da ponte",
   "Bad HEX record structure": "Estrutura de registro HEX inválida",
   "HEX data after EOF": "Dados HEX após o fim do arquivo",
@@ -1015,7 +1015,7 @@ addTranslations("pt", {
 if (typeof __VIEWER_BUILD__ === "undefined" || !__VIEWER_BUILD__) addTranslations("pt", {
   "Up to 32 .v/.sv or .vhd/.vhdl files, 1 MiB per file and 4 MiB total. File order is compilation order.": "Até 32 arquivos .v/.sv ou .vhd/.vhdl, com 1 MiB por arquivo e 4 MiB no total. A ordem dos arquivos é a ordem de compilação.",
   "VHDL with GHDL": "VHDL com GHDL",
-  "VHDL is synthesised by GHDL on this computer through a local bridge. Start it with: node tools/ghdl-bridge.mjs, then paste the address it prints.": "O VHDL é sintetizado pelo GHDL neste computador por meio de uma ponte local. Inicie-a com: node tools/ghdl-bridge.mjs e cole o endereço exibido.",
+  "VHDL is synthesised by GHDL on this computer through a local bridge. Start it with: node tools/bridges/ghdl-bridge.mjs, then paste the address it prints.": "O VHDL é sintetizado pelo GHDL neste computador por meio de uma ponte local. Inicie-a com: node tools/bridges/ghdl-bridge.mjs e cole o endereço exibido.",
   "GHDL bridge address": "Endereço da ponte GHDL",
   "VHDL standard": "Padrão VHDL",
   "Generics (NAME=VALUE, comma separated)": "Generics (NOME=VALOR, separados por vírgula)",

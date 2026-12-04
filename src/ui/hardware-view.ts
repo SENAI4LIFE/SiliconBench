@@ -884,7 +884,7 @@ export class HardwareView {
 }
 
 async function bridgeScript(): Promise<string> {
-  const [ws, bridge] = await Promise.all([import("../../tools/local-ws.mjs?raw"), import("../../tools/hw-bridge.mjs?raw")]);
+  const [ws, bridge] = await Promise.all([import("../../tools/bridges/local-ws.mjs?raw"), import("../../tools/bridges/hw-bridge.mjs?raw")]);
   return joinBridge(ws.default, bridge.default);
 }
 
