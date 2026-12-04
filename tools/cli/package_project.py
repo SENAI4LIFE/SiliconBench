@@ -1,4 +1,5 @@
 import argparse
+import math
 import base64
 import hashlib
 import json
@@ -8,6 +9,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+
+if sys.version_info < (3, 8):
+    sys.exit("Python 3.8 or newer is required")
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 STANDARDS = {"VHDL_1987": "87", "VHDL_1993": "93c", "VHDL_2008": "08"}
@@ -101,6 +105,8 @@ def main():
     p.add_argument("--title")
     p.add_argument("--subtitle")
     a = p.parse_args()
+    if not math.isfinite(a.clock_hz) or a.clock_hz <= 0:
+        p.error("--clock-hz must be a positive number")
     sources = a.source or None
     if a.source_manifest is not None:
         sources = json.loads(a.source_manifest)
@@ -142,7 +148,8 @@ def main():
     if a.sof:
         project["bitstream"] = read_bitstream(a.sof, a.include_quartus_reports)
     out = a.out or os.path.join(os.path.dirname(os.path.abspath(a.qsf)), "siliconbench_project.json")
-    json.dump(project, open(out, "w", encoding="utf-8"), ensure_ascii=False)
+    with open(out, "w", encoding="utf-8") as f:
+        json.dump(project, f, ensure_ascii=False, allow_nan=False)
     print(f"Package written to {out}")
     if a.html:
         cmd = ["node", os.path.join(ROOT, "tools", "build", "build-single.mjs"), "--project", out, "--out", a.html]

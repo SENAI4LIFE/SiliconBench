@@ -133,11 +133,12 @@ function section(readme: string, title: string): string {
   return lines.slice(start, end).join("\n").trim();
 }
 
-const python = () => {
-  for (const c of [process.env.PYTHON, "python3", "python"]) {
+const python = (): [string, string[]] => {
+  const candidates: [string | undefined, string[]][] = [[process.env.PYTHON, []], ["python3", []], ["python", []], ["py", ["-3"]]];
+  for (const [c, prefix] of candidates) {
     if (!c) continue;
-    const r = spawnSync(c, ["--version"], { encoding: "utf8", windowsHide: true });
-    if (r.status === 0 && /Python 3/.test(r.stdout + r.stderr)) return c;
+    const r = spawnSync(c, [...prefix, "--version"], { encoding: "utf8", windowsHide: true });
+    if (r.status === 0 && /Python 3/.test(r.stdout + r.stderr)) return [c, prefix];
   }
   throw new Error("Python 3 not found: install it or set the PYTHON environment variable");
 };
@@ -353,7 +354,8 @@ export const tools: Tool[] = [
       if (typeof a.ghdl === "string") { if (!/^ghdl(\.exe)?$/i.test(basename(a.ghdl)) || !existsSync(a.ghdl)) throw new Error("ghdl must be the path of a GHDL executable"); cmd.push("--ghdl", resolve(a.ghdl)); }
       for (const k of ["roles", "docs", "tests", "html"]) if (typeof a[k] === "string") cmd.push(`--${k}`, path(k));
       for (const k of ["name", "title", "subtitle"]) if (typeof a[k] === "string") cmd.push(`--${k}=${a[k] as string}`);
-      const r = spawnSync(python(), ["-I", "-X", "utf8", ...cmd], { encoding: "utf8", windowsHide: true, timeout: 600_000, maxBuffer: 16 * 1024 * 1024 });
+      const [py, prefix] = python();
+      const r = spawnSync(py, [...prefix, "-I", "-X", "utf8", ...cmd], { encoding: "utf8", windowsHide: true, timeout: 600_000, maxBuffer: 16 * 1024 * 1024 });
       if (r.error) throw r.error;
       if (r.status !== 0) throw new Error((r.stderr || r.stdout || `package_project.py exited with ${r.status}`).trim());
       return { out: path("out"), ...(typeof a.html === "string" ? { html: path("html") } : {}), log: r.stdout.trim().split(/\r?\n/).slice(-6) };

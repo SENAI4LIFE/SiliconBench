@@ -297,7 +297,7 @@ Pages are edited in the app: **Edit** opens the blocks as JSON with a live previ
 
 ## Project packages
 
-`tools/cli/package_project.py` reads `VHDL_FILE`, `VHDL_INPUT_VERSION` and `TOP_LEVEL_ENTITY` from a Quartus `.qsf`, synthesises with `ghdl --synth --out=verilog` and writes a package. It needs Python 3 and GHDL (`--ghdl` or the `GHDL` variable):
+`tools/cli/package_project.py` reads `VHDL_FILE`, `VHDL_INPUT_VERSION` and `TOP_LEVEL_ENTITY` from a Quartus `.qsf`, synthesises with `ghdl --synth --out=verilog` and writes a package. It needs Python 3.8+ and GHDL (`--ghdl` or the `GHDL` variable):
 
 ```bash
 python tools/cli/package_project.py path/to/project.qsf -g CLK_HZ=1000 --clock-hz 1000 --board c5g
