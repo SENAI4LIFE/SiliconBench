@@ -2,8 +2,9 @@
 
 Board, part and dependency inventory. Status: **official** (manufacturer or
 the project's own repository), **distributor** (manufacturer datasheet
-hosted by a distributor or vendor), **secondary** (no manufacturer source
-verified; replace or remove before release).
+hosted by a distributor or module maker), **generic** (module sold by
+many makers with no manufacturer source; the cited sheet describes the
+common design).
 
 ## Boards
 
@@ -16,9 +17,9 @@ verified; replace or remove before release).
 | Raspberry Pi Pico 2 W | pip-assets.raspberrypi.com | Open hardware; antenna licensed separately | official |
 | ESP32-DevKitC V4, ESP32-S3-DevKitC-1 | dl.espressif.com, documentation.espressif.com | No licence file in the package | official |
 | ESP32-C3-DevKitM-1, C6-DevKitC-1, DevKitM-1, S2-Saola-1 | docs.espressif.com user guides | No licence stated | official |
-| STM32F103C8T6 Blue Pill | stm32-base.org | Community clone, no licence | secondary |
+| STM32F103C8T6 Blue Pill | st.com STM32F103C8 datasheet; board schematic from stm32-base.org | Community clone, no licence | generic |
 
-## Parts with non-manufacturer datasheets
+## Parts with distributor or generic sources
 
 | Part | Host | Status |
 |---|---|---|
@@ -29,14 +30,17 @@ verified; replace or remove before release).
 | L298N (Handson MDU-1049), relay module | handsontec.com | distributor |
 | ULN2003 board (Hadex M513) | hadex.cz | distributor |
 | LCD 1602 (Continental) | continental.sg | distributor |
-| SG90, HC-SR501 | mpja.com | secondary |
-| SSD1306 4-pin I2C OLED | ssd1306.readthedocs.io | secondary |
-| SSD1331 OLED | people.ece.ubc.ca | secondary |
-| SSD1351 OLED | southampton.ac.uk | secondary |
-| Songle SRD-05VDC-SL-C | electronperdido.com | secondary |
-| 8x8 LED matrix (1088AS) | makerslab.it | secondary |
+| SSD1306 4-pin I2C OLED, SSD1331 OLED | cdn-shop.adafruit.com (Solomon Systech sheet) | distributor |
+| SSD1351 OLED | download.mikroe.com (Solomon Systech sheet, rev. 1.3) | distributor |
+| SG90 (Tower Pro) | static.rapidonline.com | distributor |
+| HC-SR501 | static.rapidonline.com | generic |
+| 8x8 LED matrix (1088AS) | makerslab.it | generic |
 
-All other parts in `src/circuit/parts/library.ts` and `src/circuit/catalog.ts`
+Solomon Systech supplies SSD13xx datasheets only on request, so those
+links point to copies of its document.
+
+All other parts in `src/circuit/parts/library.ts` and `src/circuit/catalog.ts`,
+including the Songle SRD-05VDC-SL-C (songlerelay.com SRD series sheet),
 link the manufacturer's datasheet. Breadboards, perfboards and the generic
 LED, resistor, button, switch, jumper and 7-segment parts have no source.
 

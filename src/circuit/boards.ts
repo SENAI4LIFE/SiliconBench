@@ -1074,8 +1074,8 @@ export const bluePill: PartDef & { style: BoardStyle } = {
     components: sourcedComponents("stm32-blue-pill")
   },
   mcu: "STM32F103C8, Cortex-M3, 72 MHz", run: "Pinout and wiring only. The STM32 is not emulated.", licence: "Community clone design with no published licence; pinout reference from STM32-base",
-  source: { label: "STM32-base: Blue Pill", url: "https://stm32-base.org/boards/STM32F103C8T6-Blue-Pill" },
-  docs: [{ label: "Board reference", url: "https://stm32-base.org/boards/STM32F103C8T6-Blue-Pill" }],
+  source: { label: "STM32F103C8 datasheet (ST)", url: "https://www.st.com/resource/en/datasheet/stm32f103c8.pdf" },
+  docs: [{ label: "STM32F103C8 datasheet (ST)", url: "https://www.st.com/resource/en/datasheet/stm32f103c8.pdf" }, { label: "Board schematic (community)", url: "https://stm32-base.org/boards/STM32F103C8T6-Blue-Pill" }],
   note: "Header pins are numbered from the same end, as on STM32-base. The LED is on PC13."
 };
 

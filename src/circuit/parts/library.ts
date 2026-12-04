@@ -102,13 +102,13 @@ passives.push({ ...base("lm358", "LM358 amplifier", "Analog ICs", dipPins(["OUT1
 
 const moduleSpecs: [string, string, string[], string][] = [
   ["relay-module", "Relay module", ["VCC", "GND", "IN", "NC", "COM", "NO"], "https://www.handsontec.com/dataspecs/relay/1Ch-relay.pdf"],
-  ["sg90", "SG90 servo", ["GND", "5V", "PWM"], "https://www.mpja.com/download/sg90%20data_sheet.pdf"],
+  ["sg90", "SG90 servo", ["GND", "5V", "PWM"], "https://static.rapidonline.com/pdf/37-1330t.pdf"],
   ["28byj-48", "28BYJ-48 stepper", ["A1", "B1", "A2", "B2", "COM"], "https://www.mouser.com/datasheet/2/758/28BYJ-48-5V-501759.pdf"],
   ["lcd-16x2", "Continental LCD 1602 (16×2)", ["VSS", "VDD", "VO", "RS", "RW", "E", "D0", "D1", "D2", "D3", "D4", "D5", "D6", "D7", "A", "K"], "https://continental.sg/product/lcd-1602/"],
-  ["oled-ssd1306", "SSD1306 P1 4-pin I2C OLED", ["GND", "VCC", "SCL", "SDA"], "https://ssd1306.readthedocs.io/en/latest/hardware.html#i2c"],
+  ["oled-ssd1306", "SSD1306 P1 4-pin I2C OLED", ["GND", "VCC", "SCL", "SDA"], "https://cdn-shop.adafruit.com/datasheets/SSD1306.pdf"],
   ["dht22", "DHT22", ["VDD", "DATA", "NC", "GND"], "https://cdn-shop.adafruit.com/datasheets/Digital+humidity+and+temperature+sensor+AM2302.pdf"],
   ["hc-sr04", "HC-SR04 ultrasonic sensor", ["VCC", "TRIG", "ECHO", "GND"], "https://cdn.sparkfun.com/datasheets/Sensors/Proximity/HCSR04.pdf"],
-  ["hc-sr501", "HC-SR501 PIR", ["VCC", "OUT", "GND"], "https://www.mpja.com/download/31227sc.pdf"],
+  ["hc-sr501", "HC-SR501 PIR", ["VCC", "OUT", "GND"], "https://static.rapidonline.com/pdf/74-1108_v2.pdf"],
   ["vs1838b", "VS1838B IR receiver", ["OUT", "GND", "VCC"], "https://www.mouser.com/datasheet/2/757/infrared-15273.pdf"],
   ["microsd-module", "microSD module", ["CS", "SCK", "MOSI", "MISO", "VCC", "GND"], "https://cdn-shop.adafruit.com/datasheets/TS_1260.pdf"],
   ["usb-b-breakout", "USB-B breakout", ["VBUS", "D-", "D+", "GND", "SHIELD"], "https://www.assmann-wsw.com/fileadmin/datasheets/ASSMANN_AU-Y1006-2.pdf"],
@@ -120,7 +120,7 @@ const connector = (name: string, labels: string[], ids: string[], x: number, y: 
 const relay = base("relay-srd", "Songle SRD-05VDC-SL-C (SPDT)", "Modules", [
   { id: "1", label: "COIL1", x: 1, y: 1 }, { id: "2", label: "COIL2", x: 1, y: 5 },
   { id: "3", label: "COM", x: 0, y: 3 }, { id: "4", label: "NC", x: 6, y: 1 }, { id: "5", label: "NO", x: 6, y: 5 }
-], 8, 7, "https://electronperdido.com/wp-content/uploads/2017/07/SRD-05VDC-SL-C.pdf");
+], 8, 7, "https://www.songlerelay.com/upload/8670/srd-t73-relay-290486.pdf");
 relay.note = `${APPROXIMATE} Top view, coil at left; Form C changeover contacts at right. Placement only.`;
 relay.physical = { unit: "mm", body: [19.1, 15.5], pad: [1.6, 1.6], pins: [
   { id: "1", x: 3.4, y: 1.75 }, { id: "2", x: 3.4, y: 13.75 }, { id: "3", x: 1.4, y: 7.75 },
@@ -167,9 +167,9 @@ const modules: PartDef[] = [
   const rgb = (type: string, name: string, w: number, h: number, url: string, note: string): PartDef => ({ ...oled, type, name, w, h, props: { view }, source: { ...oled.source!, url, label: "Controller datasheet" },
     pins: ["VCC", "GND", "DIN", "CLK", "CS", "DC", "RST"].map((label, i) => ({ id: String(i + 1), number: String(i + 1), label, x: (w - 7) / 2 + i, y: 0,
       ...(label === "GND" ? { kind: "ground" as const } : label === "VCC" ? { kind: "power" as const } : label === "RST" ? { pull: { ...pullup, ohms: 10000, ref: "module RST pull-up" } } : {}) })), note });
-  modules.push(rgb("oled-ssd1331", "SSD1331 0.95 in 96×64 RGB OLED", 11, 11, "https://people.ece.ubc.ca/edc/7660.jan2018/SSD1331.pdf",
+  modules.push(rgb("oled-ssd1331", "SSD1331 0.95 in 96×64 RGB OLED", 11, 11, "https://cdn-shop.adafruit.com/datasheets/SSD1331_1.2.pdf",
     "SSD1331, 96 x 64 pixels, 65k colours (also 256), 20.14 x 13.42 mm active area. Simulated in 4-wire SPI (all command arguments with D/C# low), including the line, rectangle, copy, dim and clear acceleration commands."));
-  modules.push(rgb("oled-ssd1351", "SSD1351 1.5 in 128×128 RGB OLED", 15, 17, "https://southampton.ac.uk/~bim/notes/chip/reference/pdf/SSD1351.pdf",
+  modules.push(rgb("oled-ssd1351", "SSD1351 1.5 in 128×128 RGB OLED", 15, 17, "https://download.mikroe.com/documents/datasheets/ssd1351-revision-1.3.pdf",
     "SSD1351, 128 x 128 pixels, 65k or 262k colours, 26.88 mm square active area (1.5 in diagonal). Simulated in 4-wire SPI: 15h/75h window, 5Ch RAM write, A0h remap and colour depth, start line, offset, display modes and the FDh lock."));
 }
 export const PROFESSIONAL_PARTS: PartDef[] = [...logic, ...indicators, ...contacts, ...connectors, ...networks, ...passives, ...modules];
