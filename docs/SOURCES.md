@@ -1,0 +1,54 @@
+# Sources and licences
+
+Board, part and dependency inventory. Status: **official** (manufacturer or
+the project's own repository), **distributor** (manufacturer datasheet
+hosted by a distributor or vendor), **secondary** (no manufacturer source
+verified; replace or remove before release).
+
+## Boards
+
+| Board | Source | Licence | Status |
+|---|---|---|---|
+| Cyclone V GX Starter Kit (C5G) | terasic.com.tw, C5G user manual | Pin data from the manual; art is original | official |
+| Arduino UNO R3, Nano, Mega 2560 Rev3 | docs.arduino.cc, Arduino CAD files | CC BY-SA 4.0 | official |
+| iCEBreaker v1.0e | github.com/icebreaker-fpga/icebreaker | CC BY-SA 4.0 | official |
+| Raspberry Pi Pico | datasheets.raspberrypi.com | Permissive (LICENSE.txt in design archive) | official |
+| Raspberry Pi Pico 2 W | pip-assets.raspberrypi.com | Open hardware; antenna licensed separately | official |
+| ESP32-DevKitC V4, ESP32-S3-DevKitC-1 | dl.espressif.com, documentation.espressif.com | No licence file in the package | official |
+| ESP32-C3-DevKitM-1, C6-DevKitC-1, DevKitM-1, S2-Saola-1 | docs.espressif.com user guides | No licence stated | official |
+| STM32F103C8T6 Blue Pill | stm32-base.org | Community clone, no licence | secondary |
+
+## Parts with non-manufacturer datasheets
+
+| Part | Host | Status |
+|---|---|---|
+| 28BYJ-48, VS1838B | mouser.com | distributor |
+| Adafruit DS3231 breakout | mouser.com (Adafruit document) | distributor |
+| DHT22 (AM2302), SSD1306 SPI OLED, microSD module | cdn-shop.adafruit.com | distributor |
+| HC-SR04, LDR, 4x4 keypad | cdn.sparkfun.com | distributor |
+| L298N (Handson MDU-1049), relay module | handsontec.com | distributor |
+| ULN2003 board (Hadex M513) | hadex.cz | distributor |
+| LCD 1602 (Continental) | continental.sg | distributor |
+| SG90, HC-SR501 | mpja.com | secondary |
+| SSD1306 4-pin I2C OLED | ssd1306.readthedocs.io | secondary |
+| SSD1331 OLED | people.ece.ubc.ca | secondary |
+| SSD1351 OLED | southampton.ac.uk | secondary |
+| Songle SRD-05VDC-SL-C | electronperdido.com | secondary |
+| 8x8 LED matrix (1088AS) | makerslab.it | secondary |
+
+All other parts in `src/circuit/parts/library.ts` and `src/circuit/catalog.ts`
+link the manufacturer's datasheet. Breadboards, perfboards and the generic
+LED, resistor, button, switch, jumper and 7-segment parts have no source.
+
+## Software
+
+| Component | Use | Licence |
+|---|---|---|
+| three 0.186.1, avr8js 0.21.1 | runtime (npm, exact versions, lockfile integrity) | MIT |
+| vite, typescript, @tauri-apps/cli, @types/* | build only | MIT, Apache-2.0 |
+| Tauri 2, tauri-plugin-opener (crates.io, Cargo.lock) | desktop shell | Apache-2.0 OR MIT |
+| @yowasp/yosys 0.70.1258 | on demand from jsDelivr, size and SHA-256 pinned | ISC |
+| GHDL, arduino-cli, Espressif QEMU, Quartus, iceprog, openFPGALoader | installed by the user, called by local bridges | own licences |
+
+Test firmware in `tests/fixtures/**/*.hex` is built from the C and assembly
+sources next to it and runs only inside avr8js.
