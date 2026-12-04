@@ -116,6 +116,7 @@ npm run build:single
 - [Overview](#overview)
 - [Boards and parts](#boards-and-parts)
 - [Circuit builder](#circuit-builder)
+- [Code beside the circuit](#code-beside-the-circuit)
 - [Embedded models](#embedded-models)
 - [Logic analyser](#logic-analyser)
 - [Automated tests](#automated-tests)
@@ -229,6 +230,16 @@ All of these implementation choices are **heuristics**, also labelled in code an
 - A pad continuously above 400 °C for more than 5 s lifts and no longer joins a strip, seated lead, wire or solder bridge, even if solder is subsequently reapplied. This is a heuristic; use Replace on the board to restore it. The 450 °C iron setting allows exercising this model. Existing solder heating uses heuristic ambient 25 °C, time constant 1 s, neighbouring-tip fraction 0.45 and neighbouring time-constant multiplier 2.2; wetting margin 40 °C and molten bridge dwell 2.5 s are teaching heuristics.
 - Numerical heuristics: off-diode conductance 1 pS regularises dangling terminals (reported off current is zero); a zero-ohm resistor uses 1 µΩ. The solver allows 100 diode iterations, a 10 nV state tolerance and 512 MNA unknowns per connected island. These are numerical limits, not device specifications.
 
+## Code beside the circuit
+
+The **Code** view holds the source of an Arduino UNO or Nano in the circuit. *Edit code beside the circuit* in the board's *Firmware and serial* section opens it in a second pane next to the circuit; on a phone it opens as its own tab. The source is saved with the circuit.
+
+- **Sketch (.ino).** `arduino-cli` compiles it on your computer through a local bridge: install the AVR core (`arduino-cli core install arduino:avr`), start `node tools/bridges/avr-bridge.mjs` and paste the printed `ws://127.0.0.1:8768/?token=…` address. The bridge builds for `arduino:avr:uno` or `arduino:avr:nano:cpu=atmega328` and returns the Intel HEX, the build log and the DWARF line table read by `avr-objdump --dwarf=decodedline` (found through the build properties, or `--objdump`).
+- **Model (.json).** A siliconbench-model is quantised and compiled in the browser, as in *Load model*.
+- **Compile and upload** replaces the board's firmware. Compiler errors and warnings for the sketch are listed with their line; selecting one selects that line. JSON syntax errors and layer errors point at their line in the model file.
+- **Run/Pause, Reset and the serial monitor** act on the same simulation as the circuit.
+- **Show execution** samples the program counter of the emulated ATmega328P after instruction batches of random length (500 to 1500 instructions) and marks the source lines where it was found, with the share of samples; the strongest mark is the most frequent location over the last few tenths of a second. Samples outside the sketch, such as `delay()` in `wiring.c`, are reported by file. Firmware without a line table (a loaded `.hex`, or a build without `avr-objdump`) and source edited after the build show no marks and say why. With *Show execution* off, the emulator takes no samples.
+
 ## Embedded models
 
 A dense neural network runs as real firmware on the emulated ATmega328P. Load a `siliconbench-model` file with **Load model (.json)** in the Arduino's *Firmware and serial* section, or use `compile_model` on the MCP server. The model is quantised to int8, compiled to AVR machine code and executed on the emulated CPU, where its cycles, flash and SRAM are measured.
@@ -314,6 +325,12 @@ jobs:
         with:
           name: project-test-reports
           path: reports/
+```
+
+**Circuit tests.** Circuits with Arduino firmware are tested with `--circuit-tests`, a `siliconbench-circuit-test` file whose cases run in order on a fresh copy of the stored circuit. Steps set a part property (`{"set": "px", "prop": "position", "value": "95"}`), press a button, move a slide switch, send serial text, `run` a number of milliseconds, wait for a serial line (`{"waitSerial": "u", "line": "right", "timeout": 50}`, or `contains`), and expect a pin level or voltage (`{"expect": "u:D6", "level": 1}`, `{"expect": "u:A0", "volts": 2.5, "tolerance": 0.05}`) or an LED state. Times are simulated; a case is limited to 60 s and a file to 600 s. A wrong value is a failure, a missing part or pin is an error, and both name the step and the simulated time in the JUnit report.
+
+```bash
+npm run test:project -- public/examples/tinyml/joystick.sbproj --circuit-tests public/examples/tinyml/joystick.tests.json --junit reports/junit.xml
 ```
 
 ## Project documentation
@@ -442,6 +459,7 @@ sudo usermod -aG dialout $USER
 | Bridge | Program on Linux | Install |
 |---|---|---|
 | `tools/bridges/ghdl-bridge.mjs` | `ghdl` built with synthesis (`ghdl --synth`; `--ghdl`) | `sudo apt install -y ghdl`, or a release from the GHDL project |
+| `tools/bridges/avr-bridge.mjs` | `arduino-cli` (`--arduino-cli`) with the `arduino:avr` core; `avr-objdump` from that core (`--objdump`) | The Arduino CLI release archive, then `arduino-cli core install arduino:avr` |
 | `tools/bridges/esp32-bridge.mjs` | `qemu-system-xtensa` (`--qemu`) | ESP-IDF: `python3 $IDF_PATH/tools/idf_tools.py install qemu-xtensa`, then `. $IDF_PATH/export.sh` in the bridge's shell to put it on the `PATH`, or pass its full path with `--qemu` |
 | `tools/bridges/hw-bridge.mjs` | `jtagconfig`, `quartus_pgm` (`--quartus`), `iceprog` or `openFPGALoader` | Quartus Programmer in `/opt/intelFPGA_lite`, `/opt/intelFPGA`, `/opt/altera` or `~/intelFPGA_lite`, or `QUARTUS_ROOTDIR`; `sudo apt install -y fpga-icestorm openfpgaloader` |
 
@@ -529,7 +547,7 @@ The server reads and writes files only inside the SiliconBench folder and the fo
 src/core/       netlist compiler, constraint readers (.qsf, .xdc, .pcf), board and project formats, loaders
 src/engine/     engine (inputs, outputs, clock pacing, trace), runner, Web Worker host, headless test runner
 src/circuit/    parts and boards, circuit format, nets, logic and soldering models, circuit/MCU worker, PCB data
-src/mcu/        ATmega328P (avr8js) and the ESP32 bridge client
+src/mcu/        ATmega328P (avr8js), program-counter line maps and the ESP32 bridge client
 src/ml/         model format, int8 quantisation, integer reference, AVR assembler and firmware generator
 src/importers/  importer plugin interface and importers
 src/ui/         workbench, board views, 3D, circuit view, analyser, instruments, library, docs, tests, export
@@ -619,12 +637,12 @@ SiliconBench/
 │   ├── circuit/            parts, boards, circuit model, worker and PCB data (pcb/)
 │   ├── engine/             engine, runner, worker host, headless test runner
 │   ├── importers/          KiCad PCB, glTF and Verilog importers
-│   ├── mcu/                ATmega328P (avr8js) and the ESP32 bridge client
+│   ├── mcu/                ATmega328P (avr8js), program-counter line maps and the ESP32 bridge client
 │   ├── ml/                 embedded model compiler (int8, AVR firmware)
 │   ├── ui/                 workbench, views, analyser/, instruments/, library, export
 │   └── main.ts             app shell
 ├── tools/
-│   ├── bridges/            GHDL, FPGA programmer and ESP32 bridges
+│   ├── bridges/            GHDL, Arduino CLI, FPGA programmer and ESP32 bridges
 │   ├── build/              single-file build, viewer template and desktop copy
 │   ├── ci/                 toolchain integration runs
 │   ├── cli/                project packaging, test command, JUnit schema, equivalence check
@@ -657,6 +675,7 @@ SiliconBench/
 | The SSD1306 stays dark | Check VCC (3.3 V or 5 V) and GND, SDA on A4 and SCL on A5 (or the pins of a software I2C), address 0x3C; for the SPI module, D0 on D13, D1 on D11, CS driven low and RES high. The sketch must enable the charge pump (`8Dh 14h`) and send `AFh`. |
 | The Arduino shows a slowdown percentage | The computer cannot keep 16 MHz; close other heavy tabs or run fewer microcontrollers at once. |
 | The HDL editor cannot reach the GHDL bridge | Start `node tools/bridges/ghdl-bridge.mjs` (with `--ghdl` if GHDL is not on the PATH) and paste the full address it prints, token included. The token changes on every start. |
+| The Code view cannot reach the AVR bridge | Start `node tools/bridges/avr-bridge.mjs` (with `--arduino-cli` if it is not on the PATH) and paste the full address it prints, token included. |
 | The ESP32 part says it cannot reach the bridge | Start `node tools/bridges/esp32-bridge.mjs` and paste the full address it prints, token included. |
 | A perfboard part does nothing | Its holes are not soldered, or a joint is cold; the status line lists holes still to solder. |
 | `npm run desktop:build` fails | Install Rust from rustup.rs and, on Windows, the Microsoft C++ build tools; on Ubuntu, the packages listed in [Desktop app](#desktop-app). |

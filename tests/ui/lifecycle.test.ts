@@ -94,7 +94,7 @@ test("board-less workbench restricts views and never creates the FPGA host", asy
   assert.equal(bench.circuitOnly, true);
   assert.equal(bench.board, undefined);
   assert.equal(bench.host, undefined);
-  assert.equal(JSON.stringify(bench.views()), JSON.stringify(["circuit", "schematic", "tests", "notes", "hardware"]));
+  assert.equal(JSON.stringify(bench.views()), JSON.stringify(["circuit", "code", "schematic", "tests", "notes", "hardware"]));
   bench.showView("top");
   assert.equal(bench.focusedView(), "circuit");
   bench.dispose();
@@ -350,7 +350,7 @@ test("P2: routes stay lazy and model previews skip hidden/zero-size rendering an
 test("P2: paused workers retain failure timing but do not build or post unchanged snapshots", () => {
   let timer!: () => void, posts = 0, packets = 0, advances = 0, changed = false;
   const context: Record<string, any> = { performance: { now: () => 0 }, setTimeout(fn: () => void) { timer = fn; }, self: { postMessage() { posts++; } },
-    CircuitRuntime: class { configure() {} update() {} reset() {} advance() { advances++; return changed; } packet() { packets++; return { value: 1 }; } } };
+    CircuitRuntime: class { configure() {} update() {} reset() {} advance() { advances++; return changed; } packet() { packets++; return { value: 1 }; } takeSamples() { return []; } } };
   const code = stripTypeScriptTypes(source("src/circuit/circuit.worker.ts")).replace(/^import[\s\S]*?;\s*/gm, "");
   runInNewContext(code, context); context.self.onmessage({ data: { type: "configure", revision: 1 } });
   for (let n = 0; n < 100; n++) timer();

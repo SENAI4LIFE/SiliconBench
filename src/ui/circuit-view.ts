@@ -12,7 +12,7 @@ import { resistanceBands } from "../circuit/resistance.ts";
 import { projectIdentity, readCache } from "./identity.ts";
 import { CATALOG, fpgaTemplate, partDef, type PartDef, type PinDef } from "../circuit/catalog.ts";
 import { boardLabels, boardObstacles, boardLedState, boardButtonContacts, boardDCReport, type BoardComponent, type BoardLabel } from "../circuit/boards.ts";
-import { CIRCUIT_GRID as G, CIRCUIT_LIMITS, releaseLegacySeating, rotate, assemblyPin, snapOrigin, validEndpoint, emptyCircuit, nextId, pinKey, pinWorld, readCircuit, sizeOf, splitKey, type CircuitDoc, type JointQuality, type PartInst, type Rot } from "../circuit/model.ts";
+import { CIRCUIT_GRID as G, CIRCUIT_LIMITS, releaseLegacySeating, rotate, assemblyPin, snapOrigin, validEndpoint, emptyCircuit, nextId, pinKey, pinWorld, readCircuit, sizeOf, splitKey, MAX_CODE, type CircuitCode, type CircuitDoc, type JointQuality, type PartInst, type Rot } from "../circuit/model.ts";
 import { circuitArtwork } from "./drawing-export.ts";
 import { buildNets, type Nets } from "../circuit/nets.ts";
 import { assemblyIndex, assemblyChecks, autoArrange, connectRails, makeBreadboardJumper, previewSeating, railGroups, snapHole, KIT_LENGTHS, KIT_COLOURS, type AssemblyIndex, type Seating } from "../circuit/breadboard.ts";
@@ -75,7 +75,7 @@ addTranslations("pt", {
   "Drag parts to move them. R rotates, Delete removes. Click buttons and switches to use them.": "Arraste para mover. R gira, Delete apaga. Clique em botões e chaves para usá-los.",
   "Good joint": "Solda boa", "Cold joint: no contact": "Solda fria: sem contato", "Solder bridge to the next pad": "Ponte de solda com o furo vizinho",
   "Your HDL design drives this header.": "O seu projeto HDL controla este conector.",
-  "Load model (.json)": "Carregar modelo (.json)", "A siliconbench-model file is quantised to int8 and compiled to ATmega328P firmware. Inputs are read by the ADC; the class drives its pin and is printed at 115200 Bd.": "Um arquivo siliconbench-model é quantizado em int8 e compilado para firmware do ATmega328P. As entradas são lidas pelo ADC; a classe aciona o seu pino e é enviada pela serial a 115200 Bd.",
+  "Load model (.json)": "Carregar modelo (.json)", "Edit code beside the circuit": "Editar o código ao lado do circuito", "A siliconbench-model file is quantised to int8 and compiled to ATmega328P firmware. Inputs are read by the ADC; the class drives its pin and is printed at 115200 Bd.": "Um arquivo siliconbench-model é quantizado em int8 e compilado para firmware do ATmega328P. As entradas são lidas pelo ADC; a classe aciona o seu pino e é enviada pela serial a 115200 Bd.",
   "Wiper (% from CCW)": "Cursor (% a partir de CCW)",
   "Load sketch (.hex)": "Carregar sketch (.hex)", "Remove sketch": "Remover sketch", "Reset": "Reiniciar", "Serial monitor": "Monitor serial",
   "In the Arduino IDE use Sketch > Export Compiled Binary, or run arduino-cli compile -e, then load the .hex file.": "No Arduino IDE use Sketch > Exportar binário compilado, ou rode arduino-cli compile -e, e carregue o arquivo .hex.",
@@ -515,7 +515,7 @@ export class CircuitView {
         if (this.disposed) return;
         this.remote = createCircuitHost(packet => this.receiveCircuit(packet), error => this.workerFailed(error));
         this.remotePending = false;
-        this.remote.configure(this.doc, this.definitions); this.simulate();
+        this.remote.configure(this.doc, this.definitions); for (const id of this.profiled) this.remote.profile(id, true); this.simulate();
       }).catch(() => this.workerFailed(t("Circuit worker unavailable; MCU execution stopped.")));
     } else this.runtimeError = t("Circuit worker unavailable; MCU execution stopped.");
     this.rebuild();
@@ -1118,6 +1118,7 @@ export class CircuitView {
     const levels = new Map(packet.levels), voltages = new Map(packet.voltages);
     this.state = { dc: packet.dc, level: key => levels.get(this.nets!.net(key)) ?? null, voltage: key => voltages.get(this.nets!.net(key)) ?? null, leds: new Map(packet.leds), segments: new Map(packet.segments), warnings: packet.warnings };
     this.remoteMcus = new Map(packet.mcus);
+    if (packet.samples) for (const [id, samples] of packet.samples) this.onSamples?.(id, samples);
     this.displays = new Map(packet.displays ?? []);
     this.sendExternal();
     if (this.root.offsetParent) this.paintState(this.state);
@@ -1318,6 +1319,32 @@ export class CircuitView {
     hint.textContent = this.placing ? "" : t(this.tool === "wire" ? "Click a pin, then another pin, to run a wire. Esc cancels." : this.tool === "solder" ? "Hold the iron on a hole and watch the joint temperature. Release once the solder has wetted (past the green mark); releasing earlier leaves a cold joint, and staying molten too long can bridge to a neighbouring joint." : this.tool === "delete" ? "Click a part, wire or joint to delete it." : "Drag parts to move them. R rotates, Delete removes. Click buttons and switches to use them.");
   }
 
+  private readonly profiled = new Set<string>();
+  onSamples: ((id: string, samples: [number, number][]) => void) | null = null;
+  /** Arduino parts whose firmware runs on the emulated ATmega328P. */
+  mcuParts(): { id: string; board: "uno" | "nano" }[] {
+    return this.doc.parts.filter(p => this.def(p)?.role === "avr").map(p => ({ id: p.id, board: p.type === "arduino-nano" ? "nano" : "uno" }));
+  }
+  codeOf(id: string): CircuitCode | undefined { return this.doc.code?.[id]; }
+  setCode(id: string, code: CircuitCode) {
+    if (this.bench?.viewer || !this.doc.parts.some(p => p.id === id) || code.text.length > MAX_CODE) return;
+    (this.doc.code ??= {})[id] = code; this.persist();
+  }
+  firmwareOf(id: string): string | undefined { return this.doc.firmware?.[id]; }
+  uploadFirmware(id: string, hex: string) {
+    if (!this.doc.parts.some(p => p.id === id)) return;
+    this.modelReports.delete(id); ++this.firmwareTicket;
+    this.snapshot(); (this.doc.firmware ??= {})[id] = hex; this.changed();
+  }
+  resetMcu(id: string) { this.remote?.reset(id); }
+  sendSerial(id: string, bytes: Uint8Array) { this.remote?.serial(id, bytes); }
+  mcuState(id: string): McuSnapshot | undefined { return this.remoteMcus.get(id); }
+  /** Samples the program counter of one MCU; samples arrive through onSamples. */
+  profile(id: string, on: boolean) {
+    if (on) this.profiled.add(id); else this.profiled.delete(id);
+    this.remote?.profile(id, on);
+  }
+
   private mcuDisplay(): Map<string, McuSnapshot> {
     return this.remoteMcus;
   }
@@ -1413,6 +1440,7 @@ export class CircuitView {
       ${d.role === "avr" || d.role === "esp32-devkitc" ? `<details data-property-section="firmware"${open("firmware")}><summary>${t("Firmware and serial")}</summary>
       ${d.role === "avr" ? `<div class="cv-mcu"><label class="sb-btn">${icon("upload")}<span>${t("Load sketch (.hex)")}</span><input type="file" accept=".hex,.ihex" class="sb-visually-hidden" data-hex></label>
         <label class="sb-btn">${icon("upload")}<span>${t("Load model (.json)")}</span><input type="file" accept=".json" class="sb-visually-hidden" data-model></label>
+        <button class="sb-btn" data-code-beside>${icon("code")}<span>${t("Edit code beside the circuit")}</span></button>
         ${this.doc.firmware?.[p.id] ? `<button class="sb-btn" data-mcu="reset">${icon("restart")}<span>${t("Reset")}</span></button><button class="sb-btn sb-ghost" data-mcu="remove">${icon("trash")}<span>${t("Remove sketch")}</span></button>` : ""}
         ${this.mcuDisplay().get(p.id)?.error ? `<p class="sb-error">${esc(diagnostic(this.mcuDisplay().get(p.id)!.error!))}</p>` : ""}
         <p class="sb-note">${t("In the Arduino IDE use Sketch > Export Compiled Binary, or run arduino-cli compile -e, then load the .hex file.")}</p>
@@ -1452,6 +1480,7 @@ export class CircuitView {
         this.modelReports.set(p.id, { text: error instanceof Error ? error.message : String(error), error: true }); this.rebuild();
       }
     });
+    el.querySelector<HTMLButtonElement>("[data-code-beside]")?.addEventListener("click", () => this.bench.showBeside("code", p.id));
     const serialIn = el.querySelector<HTMLInputElement>("[data-mcu-in]");
     if (serialIn) serialIn.onkeydown = (e) => { if (e.key === "Enter") { this.remote?.serial(p.id, new TextEncoder().encode(serialIn.value + "\n")); serialIn.value = ""; } };
     el.querySelector<HTMLInputElement>("[data-mcu-file]")?.addEventListener("change", async (e) => {
@@ -1567,7 +1596,7 @@ export class CircuitView {
       this.doc.joints = this.doc.joints.filter((j) => keep(j.at) && (!j.bridge || keep(j.bridge)));
       if (this.selected === part) this.selected = null;
       this.uploadGeneration.delete(part);
-      delete this.doc.firmware?.[part];
+      delete this.doc.firmware?.[part]; delete this.doc.code?.[part];
       replacePart(this.doc, part);
     }
     this.changed();

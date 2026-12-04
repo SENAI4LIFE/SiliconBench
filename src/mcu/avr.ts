@@ -67,6 +67,9 @@ export class AvrUno {
   private readonly flash: Uint8Array;
   private targetCycles = 0;
   resetHeld = false;
+  /** Program-counter samples (word address → count), taken between instruction batches of varying length. Null disables sampling. */
+  profile: Map<number, number> | null = null;
+  private sampleSeed = 0x9e3779b9;
   get pendingCycles() { return Math.max(0, this.targetCycles - this.cpu.cycles); }
   get speedRatio() { return this.targetCycles ? Math.min(1, this.cpu.cycles / this.targetCycles) : 1; }
 
@@ -160,10 +163,13 @@ export class AvrUno {
     const stop = performance.now() + budgetMs;
     // Read the clock in batches to avoid per-instruction overhead.
     while (!this.resetHeld && !this.diagnostic && this.cpu.cycles < target && performance.now() < stop) {
-      for (let i = 0; i < 2000 && !this.resetHeld && !this.diagnostic && this.cpu.cycles < target; i++) {
+      let batch = 2000;
+      if (this.profile) { this.sampleSeed = (Math.imul(this.sampleSeed, 1664525) + 1013904223) >>> 0; batch = 500 + (this.sampleSeed >>> 16) % 1001; }
+      for (let i = 0; i < batch && !this.resetHeld && !this.diagnostic && this.cpu.cycles < target; i++) {
         if (this.cpu.progMem[this.cpu.pc] === 0x9588 && (this.cpu.data[0x53] & 1)) { this.unsupported("AVR SLEEP"); break; }
         avrInstruction(this.cpu); this.cpu.tick();
       }
+      if (this.profile) this.profile.set(this.cpu.pc, (this.profile.get(this.cpu.pc) ?? 0) + 1);
     }
     return this.cpu.cycles;
   }

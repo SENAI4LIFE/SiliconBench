@@ -14,7 +14,9 @@ export const SERIAL_BAUD = 115200;
 /** ADEN with a /128 prescaler keeps the ADC clock at 125 kHz (datasheet §24.4). */
 const ADC_ENABLE = 0x87, ADC_START = 0xc7;
 
-export interface AvrImage { hex: string; bytes: Uint8Array; codeBytes: number; flashBytes: number; sramBytes: number; loop: number; inferStart: number; classRegister: number; inferEnd: number; buffers: { input: number; scores: number } }
+/** Word-address ranges of the generated code: setup, ADC reads, each layer and the class outputs. */
+export interface CodeRegion { kind: "setup" | "inputs" | "layer" | "classes"; index: number; start: number; end: number }
+export interface AvrImage { regions: CodeRegion[]; hex: string; bytes: Uint8Array; codeBytes: number; flashBytes: number; sramBytes: number; loop: number; inferStart: number; classRegister: number; inferEnd: number; buffers: { input: number; scores: number } }
 
 const port = (pin: string) => { const p = UNO_PINS[pin]; if (!p) throw new Error(`Unknown pin ${pin}`); return { ddr: IO[p[0]] + 1, port: IO[p[0]] + 2, bit: p[1] }; };
 
@@ -56,6 +58,7 @@ export function generateAvr(q: QuantModel): AvrImage {
   const tables: number[][] = [];
   layers.forEach((l, k) => {
     const input = k % 2 ? bufB : bufA, output = l.relu ? (k % 2 ? bufA : bufB) : scores, n = `L${k}`;
+    a.label(`${n}start`);
     const data: number[] = [];
     for (let j = 0; j < l.outputs; j++) {
       const b = l.bias[j];
@@ -128,7 +131,12 @@ export function generateAvr(q: QuantModel): AvrImage {
   a.sts(UDR0, 16); a.rjmp("print");
   a.label("printed"); a.rjmp("loop");
 
-  const code = a.words(), codeBytes = code.length * 2;
+  const code = a.words(), codeBytes = code.length * 2, at0 = (name: string) => a.address(name);
+  const regions: CodeRegion[] = [
+    { kind: "setup", index: 0, start: 0, end: at0("loop") }, { kind: "inputs", index: 0, start: at0("loop"), end: at0("inferStart") },
+    ...layers.map((_, k): CodeRegion => ({ kind: "layer", index: k, start: at0(`L${k}start`), end: k + 1 < layers.length ? at0(`L${k + 1}start`) : at0("inferEnd") })),
+    { kind: "classes", index: 0, start: at0("inferEnd"), end: code.length }
+  ];
   const blobs = [...tables, ...labels], offsets: number[] = [];
   let at = codeBytes;
   for (const b of blobs) { offsets.push(at); at += b.length; }
@@ -142,5 +150,5 @@ export function generateAvr(q: QuantModel): AvrImage {
   const bytes = new Uint8Array(at);
   code.forEach((w, i) => { bytes[2 * i] = w & 0xff; bytes[2 * i + 1] = w >> 8; });
   blobs.forEach((b, i) => bytes.set(b, offsets[i]));
-  return { hex: toIntelHex(bytes, bytes.length), bytes, codeBytes, flashBytes: at, sramBytes, loop: a.address("loop"), inferStart: a.address("inferStart"), classRegister: 24, inferEnd: a.address("inferEnd"), buffers: { input: bufA, scores } };
+  return { regions, hex: toIntelHex(bytes, bytes.length), bytes, codeBytes, flashBytes: at, sramBytes, loop: a.address("loop"), inferStart: a.address("inferStart"), classRegister: 24, inferEnd: a.address("inferEnd"), buffers: { input: bufA, scores } };
 }

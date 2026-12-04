@@ -9,7 +9,10 @@ export interface WireInst { id: string; a: string; b: string; color?: string; ro
 export type JointQuality = "good" | "cold" | "bridge";
 export interface Joint { at: string; quality: JointQuality; bridge?: string; peak?: number }
 export interface Damage { kind: "open" | "pin" | "polyfuse" | "vented" | "pad"; measured: number; limit: number; unit: "mA" | "W" | "V" | "s"; cause: "device" | "led" | "resistor" | "pin" | "mcu" | "polyfuse" | "reverse" | "pad" }
-export interface CircuitDoc { format: "siliconbench-circuit"; version: 3; parts: PartInst[]; wires: WireInst[]; joints: Joint[]; customParts?: PartDef[]; firmware?: Record<string, string>; legacySeating?: Record<string, string | null>; damage?: Record<string, Damage> }
+/** Source shown in the code view for an Arduino part: a sketch or a siliconbench-model file. */
+export interface CircuitCode { lang: "ino" | "model"; text: string }
+export const MAX_CODE = 512 * 1024;
+export interface CircuitDoc { format: "siliconbench-circuit"; version: 3; parts: PartInst[]; wires: WireInst[]; joints: Joint[]; customParts?: PartDef[]; firmware?: Record<string, string>; code?: Record<string, CircuitCode>; legacySeating?: Record<string, string | null>; damage?: Record<string, Damage> }
 
 export const emptyCircuit = (): CircuitDoc => ({ format: "siliconbench-circuit", version: 3, parts: [], wires: [], joints: [] });
 
@@ -179,6 +182,9 @@ export function readCircuit(raw: unknown, extra: PartDef[] = [], onMigration?: (
   if (devkitcMigrated) onMigration?.(DEVKITC_MIGRATION_WARNING);
   if (r.firmware && typeof r.firmware === "object") {
     for (const [id, hex] of Object.entries(r.firmware)) if (ids.has(id) && typeof hex === "string" && hex.length < 400_000 && /^[:0-9A-Fa-f\s]*$/.test(hex)) (doc.firmware ??= {})[id] = hex;
+  }
+  if (r.code && typeof r.code === "object" && !Array.isArray(r.code)) {
+    for (const [id, c] of Object.entries(r.code as Record<string, Partial<CircuitCode>>)) if (ids.has(id) && c && (c.lang === "ino" || c.lang === "model") && typeof c.text === "string" && c.text.length <= MAX_CODE) (doc.code ??= {})[id] = { lang: c.lang, text: c.text };
   }
   // Missing damage state defaults to undamaged for v2 compatibility.
   if (r.damage && typeof r.damage === "object" && !Array.isArray(r.damage)) for (const [key, value] of Object.entries(r.damage).slice(0, CIRCUIT_LIMITS.joints)) {

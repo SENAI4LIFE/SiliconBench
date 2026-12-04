@@ -18,6 +18,8 @@ export interface CircuitPacket {
   mcus: [string, McuSnapshot][];
   /** Packed 128×64 base64 frame. Null means dark or unpowered. */
   displays?: [string, string | null][];
+  /** Program-counter samples since the previous packet, as [word address, count] per sampled MCU. */
+  samples?: [string, [number, number][]][];
 }
 
 /** AVR instructions and their dependent electrical inputs execute on one thread. */
@@ -35,6 +37,7 @@ export class CircuitRuntime {
   private mappings: { id: string; role: string; pins: { id: string; name: string; fpga?: string }[] }[] = [];
   private readonly displays = new DisplayBus();
   private readonly unos = new Map<string, AvrUno>();
+  private readonly profiled = new Set<string>();
   configure(doc: CircuitDoc, extra: PartDef[] = []) {
     const previousDefs = this.nets?.defs;
     this.doc = doc; this.failures = new FailureTracker();
@@ -46,7 +49,7 @@ export class CircuitRuntime {
     for (const [id, m] of this.mcus) if (doc.firmware?.[id] !== m.hex || !doc.parts.some(p => p.id === id)) this.mcus.delete(id);
     for (const p of this.mappings) if (p.role === "avr" && doc.firmware?.[p.id] && !this.mcus.has(p.id)) {
       const hex = doc.firmware[p.id];
-      try { const uno = new AvrUno(hex); uno.onGPIOChange = () => this.gpio(p.id, uno); this.mcus.set(p.id, { hex, uno }); }
+      try { const uno = new AvrUno(hex); if (this.profiled.has(p.id)) uno.profile = new Map(); uno.onGPIOChange = () => this.gpio(p.id, uno); this.mcus.set(p.id, { hex, uno }); }
       catch (error) { this.mcus.set(p.id, { hex, uno: null, error: String(error) }); }
     }
     this.unos.clear(); for (const [k, m] of this.mcus) if (m.uno) this.unos.set(k, m.uno);
@@ -54,6 +57,16 @@ export class CircuitRuntime {
   }
   update(input: CircuitInputs) { this.inputs = input; if (!input.testing) this.resolve(); }
   reset(id: string) { this.mcus.get(id)?.uno?.reset(); this.resolve(); }
+  profile(id: string, on: boolean) {
+    if (on) this.profiled.add(id); else this.profiled.delete(id);
+    const uno = this.mcus.get(id)?.uno;
+    if (uno) uno.profile = on ? uno.profile ?? new Map() : null;
+  }
+  takeSamples(): [string, [number, number][]][] {
+    const out: [string, [number, number][]][] = [];
+    for (const id of this.profiled) { const uno = this.mcus.get(id)?.uno; if (uno?.profile?.size) { out.push([id, [...uno.profile]]); uno.profile.clear(); } }
+    return out;
+  }
   /** RXD (D0) input is paced at the AVR baud rate. */
   serial(id: string, bytes: ArrayLike<number>) { this.mcus.get(id)?.uno?.serialWrite(bytes); }
   advance(ms: number, budget = 12) {

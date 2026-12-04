@@ -28,13 +28,14 @@ import { icon, type IconName } from "./icons.ts";
 import { miniViewer } from "./models3d.ts";
 import { Notebook } from "./notebook.ts";
 import { TestsView } from "./tests-view.ts";
+import type { CodeView } from "./code-view.ts";
 import { HardwareView } from "./hardware-view.ts";
 import { loadThree, View3D, type BoardPoint } from "./view3d.ts";
 import { boardDiagram, componentDiagram, connectionsOf, groupTable } from "./wiring.ts";
 
-export type ViewId = "pcb" | "top" | "bottom" | "3d" | "wiring" | "components" | "electronics" | "analyser" | "layers" | "notes" | "tests" | "circuit" | "schematic" | "hardware";
+export type ViewId = "pcb" | "top" | "bottom" | "3d" | "wiring" | "components" | "electronics" | "analyser" | "layers" | "notes" | "tests" | "circuit" | "schematic" | "hardware" | "code";
 const VIEWS: [ViewId, string, IconName][] = [
-  ["pcb", "PCB", "layers"], ["top", "Top", "front"], ["bottom", "Bottom", "back"], ["3d", "3D", "cube"], ["wiring", "Wiring", "wiring"], ["circuit", "Circuit", "breadboard"], ["schematic", "Schematic", "wiring"],
+  ["pcb", "PCB", "layers"], ["top", "Top", "front"], ["bottom", "Bottom", "back"], ["3d", "3D", "cube"], ["wiring", "Wiring", "wiring"], ["circuit", "Circuit", "breadboard"], ["code", "Code", "code"], ["schematic", "Schematic", "wiring"],
   ["components", "Components", "list"], ["electronics", "Electronics", "chip"], ["analyser", "Logic analyser", "wave"], ["layers", "Layers", "layers"], ["tests", "Tests", "check"], ["notes", "Docs", "doc"], ["hardware", "Physical board", "usb"]
 ];
 export type ExportKind = "png" | "svg" | "pdf" | "pdf-physical" | "holes-csv" | "holes-tex" | "components" | "pins" | "layout" | "viewer";
@@ -86,6 +87,7 @@ export class Workbench {
   testsView: TestsView | null = null;
   hardware: HardwareView | null = null;
   circuit: CircuitView | null = null;
+  code: CodeView | null = null;
   readonly litState: Record<string, boolean> = {};
   testExecution = false;
   readonly externalTicks: (() => void)[] = [];
@@ -120,7 +122,7 @@ export class Workbench {
     this.viewer = VIEWER_BUILD || opt.viewer === true;
     // Validate untrusted embedded view and layout options.
     const known = (v: unknown): v is ViewId => typeof v === "string" && VIEWS.some((x) => x[0] === v) && (v !== "bottom" || !!board?.back);
-    const allowed = !board ? CIRCUIT_ONLY_VIEWS : Array.isArray(opt.views) ? opt.views.filter(known) : [];
+    const allowed = !board ? (this.viewer ? CIRCUIT_ONLY_VIEWS : [...CIRCUIT_ONLY_VIEWS, "code" as const]) : Array.isArray(opt.views) ? opt.views.filter(known) : [];
     if (allowed.length) this.allowed = new Set(allowed);
     const def = board?.def;
     try {
@@ -203,7 +205,7 @@ export class Workbench {
 
   get circuitOnly(): boolean { return !!this.allowed && !this.allowed.has("top") && !this.allowed.has("pcb"); }
 
-  private views(): ViewId[] { return VIEWS.map((v) => v[0]).filter((v) => (v !== "bottom" || !!this.back) && (!this.allowed || this.allowed.has(v))); }
+  private views(): ViewId[] { return VIEWS.map((v) => v[0]).filter((v) => (v !== "bottom" || !!this.back) && (!this.allowed || this.allowed.has(v)) && (v !== "code" || !this.viewer)); }
 
   private template(): string {
     const def = this.board?.def;
@@ -259,6 +261,7 @@ export class Workbench {
         </div>
       </div>
       <div class="sb-view" data-v="circuit"><div data-circuit class="cv-host"></div></div>
+      <div class="sb-view sb-scroll" data-v="code"><div data-code></div></div>
       <div class="sb-view sb-circuit-schematic" data-v="schematic"></div>
       <div class="sb-view sb-scroll" data-v="tests"><div data-tests></div></div>
       <div class="sb-view sb-scroll" data-v="hardware"><div data-hardware></div></div>
@@ -293,6 +296,11 @@ export class Workbench {
     this.testsView = new TestsView($(this.root, "[data-tests]"), this);
     this.circuit = new CircuitView($(this.root, "[data-circuit]"), this);
     this.hardware = new HardwareView($(this.root, "[data-hardware]"), this);
+    if (!(typeof __VIEWER_BUILD__ !== "undefined" && __VIEWER_BUILD__) && !this.viewer) void import("./code-view.ts").then(({ CodeView }) => {
+      if (this.disposer.signal.aborted) return;
+      this.code = new CodeView($(this.root, "[data-code]"), this);
+      if (this.mountedViews().includes("code")) this.code.setActive(true);
+    });
     this.circuit.restoreNav(this.savedCameras?.circuit);
     if (info && def) {
       this.buildNets();
@@ -352,6 +360,9 @@ export class Workbench {
       run.innerHTML = `${icon(running ? "pause" : "play")}<span>${label}</span>`;
     }
   }
+
+  simulationRunning(): boolean { return this.host ? !!this.frame?.running : this.circuitRunning; }
+  toggleRun() { this.toggleSimulation(); }
 
   private toggleSimulation() {
     if (this.host) { toggleRun({ frame: this.frame, host: this.host, interact: () => this.interact() }); return; }
@@ -713,6 +724,7 @@ export class Workbench {
     if (id === "circuit" && on) this.circuit?.shown();
     if (id === "schematic" && on) this.updateSchematic();
     if (id === "hardware" && on) this.hardware?.shown();
+    if (id === "code") this.code?.setActive(on);
     if (id === "analyser") { this.host?.send({ type: "trace", value: on }); this.analyser?.setActive(on); }
   }
 
@@ -815,6 +827,17 @@ export class Workbench {
     this.focus = k;
     if (this.maximised !== null && !this.singlePane()) this.maximised = k;
     this.mount();
+  }
+
+  /** Shows a view in a second pane next to the focused one; phones switch to it. */
+  showBeside(id: ViewId, part?: string) {
+    if (!this.views().includes(id)) return;
+    if (part) this.code?.select(part);
+    if (this.singlePane()) { this.showView(id); return; }
+    if (this.layout.layout === "1") this.layout.layout = "2v";
+    const total = leaves(LAYOUTS[this.layout.layout]), shown = this.layout.views.slice(0, total).indexOf(id);
+    if (shown < 0) this.choose(this.focus === 0 ? 1 : 0, id); else { this.maximised = null; this.mount(); }
+    this.save();
   }
 
   focusedView(): ViewId { return this.layout.views[this.focus]; }
@@ -1181,6 +1204,7 @@ export class Workbench {
     this.cancels.forEach((c) => c("The project was closed"));
     this.circuit?.dispose();
     this.hardware?.dispose();
+    this.code?.dispose();
     this.schematicView?.dispose();
     this.host?.close();
     this.mini?.close();

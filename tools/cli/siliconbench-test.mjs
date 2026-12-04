@@ -5,9 +5,11 @@ import { scenarioComplete } from "../../src/core/tests.ts";
 import { normalizeProject } from "../../src/core/project.ts";
 import { validateBoard } from "../../src/core/board.ts";
 import { runTests } from "../../src/engine/headless.ts";
+import { runCircuitTests, validateCircuitTests } from "../../src/circuit/scenario.ts";
+import { readCircuit } from "../../src/circuit/model.ts";
 import { getLang, setLang, t } from "../../src/ui/i18n.ts";
 
-const usage = "Usage: npm run test:project -- project.json [--board-dir public/boards] [--junit out.xml] [--json out.json]";
+const usage = "Usage: npm run test:project -- project.json [--board-dir public/boards] [--circuit-tests tests.json] [--junit out.xml] [--json out.json]";
 const xml = value => String(value).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]);
 const save = async (path, text) => { await mkdir(dirname(resolve(path)), { recursive: true }); await writeFile(path, text, "utf8"); };
 const load = async (path, message) => { try { return JSON.parse(await readFile(path, "utf8")); } catch { throw new Error(t(message)); } };
@@ -56,7 +58,7 @@ async function execute(args, cwd, log, logError) {
 
   try {
     const seen = new Set();
-    const flags = new Map([["--board-dir", "boardDir"], ["--junit", "junit"], ["--json", "json"]]);
+    const flags = new Map([["--board-dir", "boardDir"], ["--junit", "junit"], ["--json", "json"], ["--circuit-tests", "circuitTests"]]);
     if (args.length === 1 && args[0] === "--help") { log(t(usage)); return 0; }
     args.forEach((arg, i) => { if (!arg.startsWith("--") && !flags.has(args[i - 1])) inputs.add(resolve(cwd, arg)); });
     for (let i = 0; i < args.length; i++) {
@@ -79,9 +81,16 @@ async function execute(args, cwd, log, logError) {
       board = await load(boardPath, "Cannot read board JSON.");
       if (board.id !== project.board || validateBoard(board).length) throw new Error(t("Invalid board definition."));
     }
-    if (!project.tests?.length) throw new Error(t("Project has no test scenarios."));
+    if (options.circuitTests) inputs.add(options.circuitTests);
+    if (!await distinctReports(outputPaths, inputs)) { reportsAllowed = false; throw new Error(t("Report paths must be distinct from each other and the input files.")); }
+    if (!project.tests?.length && !options.circuitTests) throw new Error(t("Project has no test scenarios."));
     let budget = CYCLE_BUDGET;
-    for (const suite of project.tests) for (const scenario of suite.scenarios) {
+    if (options.circuitTests) {
+      const suite = validateCircuitTests(await load(options.circuitTests, "Cannot read circuit tests JSON."));
+      if (!project.circuit) throw new Error(t("Project has no circuit."));
+      for (const r of runCircuitTests(readCircuit(project.circuit), suite)) report.scenarios.push({ ...r, time: (r.wallMs / 1000).toFixed(6) });
+    }
+    for (const suite of project.tests ?? []) for (const scenario of suite.scenarios) {
       const scenarioStart = performance.now();
       try {
         const [result] = runTests(board, project, [{ ...suite, scenarios: [scenario] }], budget);
@@ -102,7 +111,7 @@ async function execute(args, cwd, log, logError) {
   const skipped = cases.filter(s => s.status === "not-applicable").length;
   const metadata = `tests="${cases.length}" failures="${failures}" errors="${errors}" skipped="${skipped}" time="${elapsed(started)}" timestamp="${timestamp}" hostname="localhost"`;
   const junit = `<?xml version="1.0" encoding="UTF-8"?>\n<testsuites ${metadata}><testsuite name="SiliconBench" ${metadata}>\n${cases.map(s => {
-    const detail = s.error ?? (s.status === "incomplete" ? t("Scenario has no complete checks.") : s.checks?.filter(c => !c.pass).flatMap(c => c.results.filter(r => !r.pass).map(r => `${c.label}: ${r.text}`)).join("\n")) ?? "";
+    const detail = s.error ?? s.detail ?? (s.status === "incomplete" ? t("Scenario has no complete checks.") : s.checks?.filter(c => !c.pass).flatMap(c => c.results.filter(r => !r.pass).map(r => `${c.label}: ${r.text}`)).join("\n")) ?? "";
     const tag = s.status === "error" ? "error" : "failure";
     const result = s.status === "not-applicable" ? `<skipped>${xml(t("Not applicable without an FPGA board."))}</skipped>`
       : s.status === "passed" ? "" : `<${tag} type="${s.status}" message="${xml(detail)}">${xml(detail)}</${tag}>`;

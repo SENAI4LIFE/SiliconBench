@@ -1,0 +1,39 @@
+{
+  "format": "siliconbench-circuit-test",
+  "version": 1,
+  "name": "Joystick classifier",
+  "cases": [
+    {
+      "name": "Centre",
+      "steps": [
+        { "set": "px", "prop": "position", "value": "50" },
+        { "set": "py", "prop": "position", "value": "50" },
+        { "waitSerial": "u", "line": "center", "timeout": 50 },
+        { "expect": "u:D2", "level": 1 },
+        { "expect": "u:A0", "volts": 2.5, "tolerance": 0.05 },
+        { "led": "d0", "lit": true },
+        { "led": "d4", "lit": false }
+      ]
+    },
+    {
+      "name": "Right",
+      "steps": [
+        { "set": "px", "prop": "position", "value": "95" },
+        { "set": "py", "prop": "position", "value": "50" },
+        { "waitSerial": "u", "line": "right", "timeout": 50 },
+        { "expect": "u:D6", "level": 1 },
+        { "expect": "u:D2", "level": 0 },
+        { "led": "d4", "lit": true }
+      ]
+    },
+    {
+      "name": "Up",
+      "steps": [
+        { "set": "px", "prop": "position", "value": "50" },
+        { "set": "py", "prop": "position", "value": "95" },
+        { "waitSerial": "u", "line": "up", "timeout": 50 },
+        { "led": "d1", "lit": true }
+      ]
+    }
+  ]
+}
