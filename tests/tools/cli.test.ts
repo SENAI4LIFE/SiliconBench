@@ -133,3 +133,14 @@ test("complete passing, failed, incomplete and error reports match the JUnit sch
     for (const duration of report.matchAll(/ time="([^"]*)"/g)) assert.ok(Number(duration[1]) >= 0);
   }
 });
+
+test("CLI never writes a report over a project named after an unknown flag", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "siliconbench-cli-"));
+  try {
+    const input = join(dir, "project.json"), text = JSON.stringify(quick());
+    writeFileSync(input, text);
+    const status = await main(["--junit", input, "--unknown", input], { cwd: dir, log: () => {}, error: () => {} });
+    assert.equal(status, 1);
+    assert.equal(readFileSync(input, "utf8"), text);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

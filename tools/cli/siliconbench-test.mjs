@@ -11,7 +11,8 @@ const usage = "Usage: npm run test:project -- project.json [--board-dir public/b
 const xml = value => String(value).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]);
 const save = async (path, text) => { await mkdir(dirname(resolve(path)), { recursive: true }); await writeFile(path, text, "utf8"); };
 const load = async (path, message) => { try { return JSON.parse(await readFile(path, "utf8")); } catch { throw new Error(t(message)); } };
-const pathKey = path => process.platform === "win32" ? path.toLowerCase() : path;
+const pathKey = path => process.platform === "win32" || process.platform === "darwin" ? path.toLowerCase() : path;
+export const CYCLE_BUDGET = 5_000_000_000;
 async function canonical(path) {
   try { return await realpath(path); }
   catch (error) {
@@ -57,6 +58,7 @@ async function execute(args, cwd, log, logError) {
     const seen = new Set();
     const flags = new Map([["--board-dir", "boardDir"], ["--junit", "junit"], ["--json", "json"]]);
     if (args.length === 1 && args[0] === "--help") { log(t(usage)); return 0; }
+    args.forEach((arg, i) => { if (!arg.startsWith("--") && !flags.has(args[i - 1])) inputs.add(resolve(cwd, arg)); });
     for (let i = 0; i < args.length; i++) {
       const arg = args[i], key = flags.get(arg);
       if (key) {
@@ -78,10 +80,12 @@ async function execute(args, cwd, log, logError) {
       if (board.id !== project.board || validateBoard(board).length) throw new Error(t("Invalid board definition."));
     }
     if (!project.tests?.length) throw new Error(t("Project has no test scenarios."));
+    let budget = CYCLE_BUDGET;
     for (const suite of project.tests) for (const scenario of suite.scenarios) {
       const scenarioStart = performance.now();
       try {
-        const [result] = runTests(board, project, [{ ...suite, scenarios: [scenario] }]);
+        const [result] = runTests(board, project, [{ ...suite, scenarios: [scenario] }], budget);
+        budget -= result.cycles;
         const complete = scenarioComplete(scenario, result.checks.map(c => c.results));
         const status = result.status ?? (!complete ? "incomplete" : result.passed === result.total ? "passed" : "failed");
         report.scenarios.push({ ...result, status, time: elapsed(scenarioStart) });
