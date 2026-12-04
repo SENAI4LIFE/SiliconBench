@@ -361,8 +361,8 @@ npm run desktop:build
 
 | Platform | Output |
 |---|---|
-| Windows | `SiliconBench.exe` and the installer `SiliconBench_<version>_x64-setup.exe` in the repository root (also in `src-tauri/target/release/`) |
-| Ubuntu / Debian | `SiliconBench` in the repository root, plus the `.deb` and AppImage in `src-tauri/target/release/bundle/` (see [Linux](#linux) for the libraries) |
+| Windows | `SiliconBench.exe` and the installer `SiliconBench_<version>_x64-setup.exe` in `release/` (also in `src-tauri/target/release/`) |
+| Ubuntu / Debian | `SiliconBench` in `release/`, plus the `.deb` and AppImage in `src-tauri/target/release/bundle/` (see [Linux](#linux) for the libraries) |
 | CI | The `Desktop builds` workflow (`.github/workflows/desktop.yml`) builds all three on a version tag or by hand |
 
 `npm run desktop:dev` opens the app on the Vite dev server. The window has a single native permission, opening validated `https` links in the system browser. **Save project** and the exports go to the Downloads folder.
@@ -597,6 +597,7 @@ SiliconBench/
 │   ├── helpers/            shared test surfaces
 │   ├── fixtures/           firmware and HDL inputs
 │   └── junit/              expected JUnit reports
+├── release/                desktop app copied by npm run desktop:build (not tracked)
 └── docs/readme-assets/     README screenshots
 ```
 
