@@ -70,7 +70,7 @@ function physicalGeometry(terminals: Terminal[]) {
     const edgeOf = (sign: number) => sign < 0 ? 0 : axis === 0 ? width : height;
     const obstructed = (sign: number) => contacts.some(peer => Math.abs(peer[tangent] - point[tangent]) < .35 * grid
       && (peer[axis] - point[axis]) * sign > 0 && (edgeOf(sign) + grid * sign - peer[axis]) * sign > 0);
-    // A contact behind another one in a dual-row header leaves through the opposite edge when that edge is near and clear.
+    // Inner contacts can exit through a clear opposite edge.
     if (obstructed(signOf(side)) && !obstructed(-signOf(side)) && Math.abs(edgeOf(-signOf(side)) - point[axis]) <= 8 * grid)
       side = flipped[side];
     const sign = signOf(side);
@@ -89,7 +89,7 @@ function physicalGeometry(terminals: Terminal[]) {
     }
     return { terminal, side, point, port, stem: [...stem, port] };
   });
-  // A name that would print over the opposite row of a header goes beside its own stem instead.
+  // Move labels onto their stems when they would overlap the opposite header row.
   for (const pin of pins) {
     const axis = axisOf(pin.side);
     pin.outward = pins.some(peer => peer.side === flipped[pin.side] && Math.abs(peer.point[1-axis] - pin.point[1-axis]) < 3.5
@@ -98,7 +98,7 @@ function physicalGeometry(terminals: Terminal[]) {
   return { outline: polygon, height, width, pins };
 }
 
-/** Where a pin's net label starts; `text` extends it over the label's name so routing keeps clear of it. */
+/** Routing uses the text extent to avoid labels. */
 function labelEnd(pin: SchematicPin, text = 0): Point {
   const end: Point = [...pin.port];
   end[axisOf(pin.side)] += signOf(pin.side) * ((physical(pin.terminal.def) ? grid : 2 * grid) + text);
@@ -248,7 +248,7 @@ function routeRow(nets: RoutedNet[], owners: Map<string, Symbol>, row: number, t
     && new Set(net.pins.map(pin => pin.terminal.part.id)).size > 1);
   const starts = new Map(nets.map(net => [net, segments(net.pins.filter(pin => owners.get(pin.terminal.part.id)!.row === row)
     .map(pin => [...(pin.stem ?? [pin.point]), net.labelled ? labelEnd(pin, 6 + 5.5 * net.name.length) : pin.port]))]));
-  // Channels run below the net labels that stay on the row, and no route may cross the text of another net's label.
+  // Routes must clear other nets’ label text.
   const low = roundGrid(Math.max(bottom, ...nets.filter(net => !local.includes(net)).flatMap(net => starts.get(net)!.flat().map(point => point[1]))));
   const names = new Map(nets.map(net => [net, net.labelled ? net.pins.map(pin => [labelEnd(pin), labelEnd(pin, 6 + 5.5 * net.name.length)] as Segment) : []]));
   let tracks = 0;
@@ -335,7 +335,6 @@ function drawSymbol(symbol: Symbol, labelled: Map<string, string>): string {
 }
 
 function drawPhysical({ x, y, width, outline, pins, terminals, title }: Symbol, labelled: Map<string, string>): string {
-  // The title clears the net labels printed on top-side pins.
   const raised = pins.flatMap(pin => pin.side === "top" ? labelled.get(pin.terminal.key)?.length ?? [] : []);
   const leads = pins.map(({ terminal, point, stem, side, outward }) => {
     const p: Point = [point[0]-x, point[1]-y];

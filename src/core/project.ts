@@ -17,7 +17,6 @@ export interface ProjectPackage {
   clockHz: number;
   netlist?: string;
   sources?: SourceFile[];
-  /** GHDL settings used when the sources are VHDL. */
   vhdl?: VhdlOptions;
   constraints?: { name: string; text: string };
   details?: [string, string][];

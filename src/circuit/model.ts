@@ -15,7 +15,7 @@ export const emptyCircuit = (): CircuitDoc => ({ format: "siliconbench-circuit",
 
 export const DEVKITC_MIGRATION_WARNING = "ESP32-DevKitC V4 header spacing corrected to 1.0 in. J2 stays in place; J3 moves one row. Existing connections are retained until the board or its host is moved.";
 
-// Version 1 pin-1 offsets and body dimensions, needed for rotated origins.
+// v1 migration needs the original pin-1 offsets and body sizes.
 const V1_FOOTPRINTS: Record<string, { x: number; y: number; w: number; h: number }> = {
   "arduino-nano": { x: 1, y: 1, w: 17, h: 8 },
   "arduino-uno-r3": { x: 8, y: 1, w: 27, h: 21 },
@@ -56,7 +56,6 @@ export const CIRCUIT_GRID = 10;
 export const CIRCUIT_LIMITS = { min: -1000, max: 5000, parts: 2000, wires: 5000, joints: 20000 };
 export const WIRE_ROUTE_LIMIT = 32;
 
-/** Snap the first physical header contact to the integer hole grid. */
 export function snapOrigin(def: PartDef, x: number, y: number, rot: Rot = 0): [number, number] {
   const [ax, ay] = (def.category === "boards" || def.physical) && def.pins.length ? rotate(def, def.pins[0], rot) : [0, 0];
   const snap = (v: number, a: number) => Math.max(CIRCUIT_LIMITS.min, Math.min(CIRCUIT_LIMITS.max, Math.round(v + a) - a));
@@ -80,7 +79,6 @@ export function assertCircuitLimits(raw: unknown) {
   }
 }
 
-/** Validates untrusted circuit JSON, dropping anything malformed. */
 export function readCircuit(raw: unknown, extra: PartDef[] = [], onMigration?: (warning: string) => void): CircuitDoc {
   const doc = emptyCircuit();
   if (!raw || typeof raw !== "object") return doc;
@@ -182,7 +180,7 @@ export function readCircuit(raw: unknown, extra: PartDef[] = [], onMigration?: (
   if (r.firmware && typeof r.firmware === "object") {
     for (const [id, hex] of Object.entries(r.firmware)) if (ids.has(id) && typeof hex === "string" && hex.length < 400_000 && /^[:0-9A-Fa-f\s]*$/.test(hex)) (doc.firmware ??= {})[id] = hex;
   }
-  // Optional v2 extension: older documents migrate to an undamaged circuit.
+  // Missing damage state defaults to undamaged for v2 compatibility.
   if (r.damage && typeof r.damage === "object" && !Array.isArray(r.damage)) for (const [key, value] of Object.entries(r.damage).slice(0, CIRCUIT_LIMITS.joints)) {
     if (!value || typeof value !== "object") continue;
     const v = value as Damage, [id, pin] = splitKey(key), part = doc.parts.find(p => p.id === (key.includes(":") ? id : key)), role = part && partDef(part.type, extra)?.role;
@@ -201,7 +199,6 @@ export function nextId(doc: CircuitDoc, prefix: string): string {
   for (let i = 1; ; i++) if (!used.has(`${prefix}${i}`)) return `${prefix}${i}`;
 }
 
-/** Moving a migrated board reconnects it using its current physical footprint. */
 export function releaseLegacySeating(doc: CircuitDoc, id: string) {
   const affected = new Set([id]);
   for (const key in doc.legacySeating) { const hole = doc.legacySeating[key]; if (hole && splitKey(hole)[0] === id) affected.add(splitKey(key)[0]); }

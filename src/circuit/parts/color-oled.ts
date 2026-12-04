@@ -1,23 +1,4 @@
-/**
- * Colour OLED controllers in 4-wire SPI (MSB first, latched on the rising SCLK edge, D/C# taken with the eighth bit).
- *
- * SSD1351 (Solomon Systech datasheet rev 1.3): 128 x 128 x 18-bit GDDRAM. Commands 15h/75h set the column and row
- * window, 5Ch starts a RAM write; A0h selects the address increment, column remap, colour order, COM scan, COM split
- * and the colour depth (A[7:6] 00/01 = 65k, two bytes per pixel C4-C0 B5-B3 | B2-B0 A4-A0; 10 = 262k, three bytes of
- * 6 bits). Argument bytes follow the command; drivers send them as data (D/C# high), and command-level arguments are
- * accepted too. A1h start line, A2h offset, A4h-A7h all off / all on / normal / inverse, AEh/AFh, CAh MUX ratio and
- * FDh command lock (16h locks, 12h unlocks) are modelled; timing, contrast and gamma bytes are accepted and stored.
- *
- * SSD1331 (datasheet rev 1.2): 96 x 64 x 16-bit GDDRAM. Every command argument is sent with D/C# low; data with D/C#
- * high goes to GDDRAM inside the 15h/75h window. A0h as above but A[7:6] 00 = 256 colours (one byte C2-C0 B2-B0 A1-A0),
- * 01 = 65k, 10 = 65k format 2 (three bytes). Display modes A4h normal, A5h all on, A6h all off, A7h inverse. The
- * graphic acceleration commands 21h line, 22h rectangle (with 26h fill), 23h copy, 24h dim and 25h clear are modelled.
- *
- * Colour channels: GDDRAM fields C (5 bits), B (6) and A (5) drive the panel's red, green and blue sub-pixels in the
- * order that the Adafruit and ESPHome drivers' initialisation (SSD1351 A0h = 74h, SSD1331 A0h = 72h) shows as RGB;
- * toggling the colour-order bit swaps red and blue, and toggling the column-remap or COM-scan bit mirrors the image,
- * as on the modules. Not modelled: scrolling, grey-scale tables, contrast as brightness, and reads.
- */
+/** SSD1351 rev 1.3 and SSD1331 rev 1.2 datasheets. SPI only. Scrolling, greyscale tables, brightness and reads are unmodelled. */
 export type ColorOledKind = "ssd1351" | "ssd1331";
 
 const ARGS: Record<ColorOledKind, Record<number, number>> = {
@@ -25,14 +6,14 @@ const ARGS: Record<ColorOledKind, Record<number, number>> = {
   ssd1331: { 0x15: 2, 0x75: 2, 0x81: 1, 0x82: 1, 0x83: 1, 0x87: 1, 0x8a: 1, 0x8b: 1, 0x8c: 1, 0xa0: 1, 0xa1: 1, 0xa2: 1, 0xa8: 1, 0xab: 5, 0xad: 1, 0xb0: 1, 0xb1: 1, 0xb3: 1, 0xb8: 32, 0xbb: 1, 0xbe: 1, 0xfd: 1, 0x12: 1,
     0x21: 7, 0x22: 10, 0x23: 6, 0x24: 4, 0x25: 4, 0x26: 1, 0x27: 5 },
 };
-/** A0h after reset and the value the reference drivers use for an upright, RGB-ordered image. */
+/** A0h reset and upright RGB settings (Adafruit and ESPHome). */
 const REMAP: Record<ColorOledKind, { reset: number; upright: number }> = { ssd1351: { reset: 0x00, upright: 0x74 }, ssd1331: { reset: 0x40, upright: 0x72 } };
 
 export class ColorOled {
   readonly kind: ColorOledKind;
   readonly width: number;
   readonly height: number;
-  /** 16-bit 5-6-5 cells, C in the high bits; 262k writes keep the top bits of each 6-bit field. */
+  /** RAM stores C:B:A 5:6:5. 262k writes truncate each 6-bit field. */
   readonly ram: Uint16Array;
   on = false; mode = 0; remap = 0; startLine = 0; offset = 0; mux = 0; locked = false; fill = false;
   colStart = 0; colEnd = 0; rowStart = 0; rowEnd = 0; col = 0; row = 0;
@@ -45,7 +26,7 @@ export class ColorOled {
     this.hardReset();
   }
 
-  /** RES# low: registers to their reset values; GDDRAM content is kept. */
+  /** RES# resets registers and preserves GDDRAM. */
   hardReset() {
     Object.assign(this, { on: false, mode: this.kind === "ssd1351" ? 0xa6 : 0xa4, remap: REMAP[this.kind].reset, startLine: 0, offset: 0, mux: this.height - 1, locked: false, fill: false,
       colStart: 0, colEnd: this.width - 1, rowStart: 0, rowEnd: this.height - 1, col: 0, row: 0, op: -1, args: [], need: 0, writing: false, part: [] });
@@ -138,7 +119,7 @@ export class ColorOled {
 
   private signature() { return [this.on, this.mode, this.remap, this.startLine, this.offset, this.mux].join(); }
 
-  /** Rendered panel as RGB565 (red in the high bits), row-major, after remap, scan, start line, offset, MUX and display mode. */
+  /** Row-major RGB565 with red in the high bits. */
   pixels(): Uint16Array {
     const out = new Uint16Array(this.width * this.height);
     if (!this.on) return out;
@@ -159,7 +140,7 @@ export class ColorOled {
     return out;
   }
 
-  /** Transport form: "rgb565:<width>:<height>:" followed by base64 of the little-endian pixel words. */
+  /** rgb565:<width>:<height>: followed by base64 of little-endian pixel words. */
   frame(): string {
     const px = this.pixels(), bytes = new Uint8Array(px.buffer);
     let s = "";

@@ -1,14 +1,14 @@
 import type { PartDef } from "../circuit/catalog.ts";
 import type { PartInst } from "../circuit/model.ts";
 
-/** OLED module drawings, front and back, in millimetres converted to grid units (2.54 mm). */
+/** One drawing grid unit is 2.54 mm. */
 interface ModuleSpec {
   board: [number, number]; pcb: string; holes: [number, number][]; hole: number; headerY: number;
   glass: [number, number, number, number]; active: [number, number, number, number]; px: [number, number]; fill: number;
   label: string; back: [string, number, number, number, number][];
 }
 const U = 2.54;
-// [label, x, y, w, h] in mm from the board's top-left corner, as seen from the back (mirrored left to right when drawn).
+// Back-view rectangles use [label, x, y, w, h] in mm from the top-left.
 const SPECS: Record<string, ModuleSpec> = {
   "oled-ssd1306": { board: [27.3, 27.8], pcb: "#1d4f91", holes: [[2, 2], [25.3, 2], [2, 25.8], [25.3, 25.8]], hole: 2, headerY: 1.6,
     glass: [0.3, 4.6, 26.7, 19.26], active: [2.78, 6.2, 21.74, 10.86], px: [128, 64], fill: 0.88, label: "SSD1306 128×64 I2C",
@@ -69,7 +69,7 @@ export function drawOledModule(def: PartDef, inst: PartInst): string {
 }
 
 const cache = new Map<string, string>();
-/** Transport frame to a PNG data URL: packed monochrome rows (SSD1306) in the panel colour, or "rgb565:w:h:" words. */
+/** Frames use packed SSD1306 rows or prefixed RGB565 words. */
 export function oledImage(frame: string | null, colour = "White"): string {
   if (frame === null) return "data:,";
   const key = frame.length > 64 ? `${colour}|${frame}` : frame, hit = cache.get(key); if (hit) return hit;

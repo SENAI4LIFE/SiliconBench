@@ -1,10 +1,7 @@
 #!/usr/bin/env node
 // Local bridge between SiliconBench and Espressif QEMU (qemu-system-xtensa, GPL-2.0, installed separately).
-// QEMU runs as its own process; SiliconBench only talks to it over a socket.
-// Espressif QEMU emulates the UART but exposes no GPIO interface, so the bridge relays the serial port only.
-//
+// Espressif QEMU exposes UART only.
 //   node tools/bridges/esp32-bridge.mjs [--port 8765] [--qemu path/to/qemu-system-xtensa]
-//
 // Install QEMU with ESP-IDF:  python $IDF_PATH/tools/idf_tools.py install qemu-xtensa
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";

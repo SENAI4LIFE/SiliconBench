@@ -279,7 +279,7 @@ export class Notebook {
     return el;
   }
 
-  /** Drives the board along a transition: switch positions first, then one press held past the input filter. */
+  /** Set switches before holding the press past the input filter. */
   private fire(tr: FsmTransition) {
     const b = this.bench();
     if (!b?.host) return;
@@ -324,7 +324,6 @@ export class Notebook {
 
 const NODE_H = 26;
 const halfWidth = (name: string) => Math.max(48, name.length * 3.6 + 12);
-/** State diagram: rounded boxes at the authored centres and clickable arrows, curved by `bend` pixels. */
 function fsmSvg(states: { code: number; name: string; x: number; y: number }[], transitions: FsmTransition[]): string {
   const at = new Map(states.map((x) => [x.code, x]));
   const w = Math.max(...states.map((x) => x.x + halfWidth(x.name))) + 16, hgt = Math.max(...states.map((x) => x.y)) + NODE_H + 16;
@@ -332,7 +331,6 @@ function fsmSvg(states: { code: number; name: string; x: number; y: number }[], 
     const a = at.get(tr.from)!, z = at.get(tr.to)!, dx = z.x - a.x, dy = z.y - a.y, len = Math.hypot(dx, dy) || 1;
     const nx = -dy / len, ny = dx / len, bend = tr.bend ?? 0;
     const cx = (a.x + z.x) / 2 + nx * bend * 2, cy = (a.y + z.y) / 2 + ny * bend * 2;
-    // Leaves and enters each box on its border, along the line to the curve's control point.
     const border = (p: { x: number; y: number; name: string }, gap: number) => {
       const ux = cx - p.x, uy = cy - p.y, k = Math.min(halfWidth(p.name) / Math.abs(ux || 1e-9), NODE_H / Math.abs(uy || 1e-9));
       const l = Math.hypot(ux, uy) || 1;

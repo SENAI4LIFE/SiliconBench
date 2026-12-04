@@ -13,8 +13,7 @@ export function strokePolygons(points:PcbPoint[],width:number):PcbPoint[][]{
   }
   return out;
 }
-/** Vertical decomposition of ordered, even-odd polygon paints. Intersections split
- * slabs before classification, so clears may disconnect an individual source. */
+/** Intersections split slabs before paint classification so clears can disconnect a source. */
 export function paintPolygons(shapes:PolygonPaint[],spend:(n?:number)=>void=(()=>{let work=0;return (n=1)=>{if((work+=n)>2_000_000)throw Error(POLYGON_LIMIT);};})()):PolygonCell[]{
   const edges:{a:PcbPoint;b:PcbPoint;shape:number}[]=[],xs:number[]=[];
   shapes.forEach((shape,index)=>shape.rings.forEach(ring=>{
@@ -25,7 +24,7 @@ export function paintPolygons(shapes:PolygonPaint[],spend:(n?:number)=>void=(()=
       if(a[0]!==b[0])edges.push({a,b,shape:index});
     }
   }));
-  // Bound before the pair scan, including pairs which do not intersect.
+  // Count even non-intersecting pairs against the scan budget.
   spend(edges.length*(edges.length-1)/2);
   for(let i=0;i<edges.length;i++)for(let j=i+1;j<edges.length;j++){
     const {a,b}=edges[i],{a:c,b:d}=edges[j],ux=b[0]-a[0],uy=b[1]-a[1],vx=d[0]-c[0],vy=d[1]-c[1],den=ux*vy-uy*vx;
@@ -51,7 +50,7 @@ export function paintPolygons(shapes:PolygonPaint[],spend:(n?:number)=>void=(()=
       if(top<0||shapes[top].clear||y(b,mid)-y(a,mid)<1e-10)continue;
       const id=cells.length,lo=y(a,left),hi=y(b,left),rlo=y(a,right),rhi=y(b,right);
       parent.push(id);cells.push({points:[[left,lo],[right,rlo],[right,rhi],[left,hi],[left,lo]],group:id});
-      // Consecutive cells within a slab share an edge, including an internal paint boundary.
+      // Adjacent cells share an edge even across a paint boundary.
       const last=current.at(-1);
       if(last&&Math.abs(last.high-rlo)<1e-9&&Math.abs(last.leftHigh-lo)<1e-9)parent[root(id)]=root(last.id);
       spend(previous.length);

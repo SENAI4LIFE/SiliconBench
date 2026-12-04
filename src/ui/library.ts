@@ -76,7 +76,7 @@ export function buildLibrary(root: HTMLElement, base: string) {
       svg.innerHTML = drawThumbnail(d);
       svg.setAttribute("viewBox", boardViewBox(d));
     }
-  }).catch(() => { /* The metadata drawing remains available offline. */ });
+  }).catch(() => { });
   root.querySelectorAll<HTMLElement>("[data-open-pcb]").forEach(button=>button.onclick=()=>document.dispatchEvent(new CustomEvent("siliconbench:open-pcb",{detail:button.dataset.openPcb})));
   const local = root.querySelector<HTMLElement>("[data-local]");
   if (local) fetch(base + "examples/counter/counter.json", { method: "HEAD" }).then((r) => { if (!r.ok) local.remove(); }, () => local.remove());

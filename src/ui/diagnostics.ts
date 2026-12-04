@@ -1,7 +1,6 @@
 import { addTranslations, t } from "./i18n.ts";
 
-// Workers and MCU snapshots carry English diagnostics. Match only complete known
-// templates at the display boundary, preserving identifiers and user-supplied values.
+// Match complete diagnostic templates so translation preserves identifiers and user values.
 const TEMPLATES: Record<string, string> = {
   "Sources must contain between 1 and 32 HDL files": "As fontes devem conter entre 1 e 32 arquivos HDL",
   "Each source needs a name and text": "Cada fonte precisa de um nome e de um texto",
@@ -162,7 +161,6 @@ const TEMPLATES: Record<string, string> = {
   "{where}: {output} has {count} LEDs": "{where}: {output} tem {count} LEDs",
   "{where}: expectation needs port, pin, display or leds": "{where}: a expectativa precisa de port, pin, display ou leds"
 };
-// GHDL editor diagnostics: the HTML viewer has no editor, so they stay out of its bundle.
 if (typeof __VIEWER_BUILD__ === "undefined" || !__VIEWER_BUILD__) Object.assign(TEMPLATES, {
   "Sources must be all Verilog or all VHDL": "As fontes devem ser todas Verilog ou todas VHDL",
   "VHDL sources are synthesised by GHDL, not Yosys": "Fontes VHDL são sintetizadas pelo GHDL, não pelo Yosys",

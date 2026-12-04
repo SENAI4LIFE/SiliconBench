@@ -42,7 +42,6 @@ export function generatePart(o: DesignOptions): PartDef {
   return readCustomParts([{ type: o.type, name: o.name, pins: positions.map(p => ({ id: p.id, number: p.id, label: p.id, kind: "passive" })), physical: { unit: "mm", body: o.body, origin: [bodyX + shiftX, bodyY + shiftY], pad: o.pad, pins: positions, ...(o.color ? { color: o.color } : {}), ...(o.label ? { label: o.label } : {}) } }])[0];
 }
 
-/** CSV with quoted fields (including escaped quotes) or TSV; optional header. */
 export function parsePinTable(text: string): { number: string; name: string; kind: PinType }[] {
   const separator = text.includes("\t") ? "\t" : ",", rows: string[][] = [];
   let row: string[] = [], field = "", quoted = false;

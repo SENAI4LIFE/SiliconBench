@@ -30,7 +30,6 @@ for (const common of ["cathode", "anode"] as const) {
   const rgb = base(`rgb-led-${common}`, `RGB LED (common ${common})`, "Indicators", inline(["R", "COM", "B", "G"]), 4, 3, "https://www.kingbrightusa.com/images/catalog/SPEC/WP154A4SUREQBFZGC.pdf", true);
   rgb.role = "indicator";
   rgb.diodes = ["R", "G", "B"].map((key, i) => ({ key, a: common === "cathode" ? ["1", "4", "3"][i] : "2", k: common === "cathode" ? "2" : ["1", "4", "3"][i], color: ["red", "green", "blue"][i],maxAmps:key==="G"?.025:.030,maxWatts:key==="R"?(common==="anode"?.084:.075):key==="G"?.1025:.120 }));
-  // The anode variant uses the corresponding common-anode family drawing.
   if (common === "anode") rgb.source = source("https://www.kingbrightusa.com/images/catalog/SPEC/WP154A4SEJ3VBDZGW-CA.pdf");
   indicators.push(rgb);
   const labels = ["e", "d", "dp", "c", "g", "D4", "b", "D3", "D2", "f", "a", "D1"];
@@ -141,28 +140,27 @@ const modules: PartDef[] = [
   ], 14, 13, "https://www.hadex.cz/spec/m513.pdf"),
     note: `${MODULE_NOTE} M513 top view: input header at left, power at bottom, keyed motor socket at top. IN1–IN4 are used for the motor; IN5–IN7 are spare. Motor power isolation jumper is omitted.` },
   { ...base("ds3231-module", "Adafruit DS3231 breakout (original)", "Modules", [
-    // Keep existing signal IDs when arranging the documented eight-pin header.
+    // Preserve saved signal IDs across header layouts.
     ...["VIN", "GND", "SCL", "SDA", "VBAT", "32K", "SQW", "RST"].map((label, i) => ({
       id: ["5", "6", "3", "4", "7", "1", "2", "8"][i], number: String(i + 1), label, x: i, y: 1
     }))
   ], 9, 6, "https://www.mouser.com/datasheet/2/737/adafruit_ds3231_precision_rtc_breakout-1396544.pdf"), note: MODULE_NOTE }
 ];
 {
-  // SSD1306 128x64 I2C module: controller simulated (circuit/parts/ssd1306.ts); typical modules carry 4.7 kOhm pull-ups on SCL/SDA.
+  // Typical SSD1306 I²C modules use 4.7 kΩ pull-ups.
   const oled = modules.find(p => p.type === "oled-ssd1306")!, pullup = { ohms: 4700, to: 1 as const, ref: "module SCL/SDA pull-up", source: "https://cdn-shop.adafruit.com/datasheets/SSD1306.pdf" };
   const view = { label: "Side", kind: "select" as const, options: ["Front", "Back"], default: "Front" };
   const colour = { label: "Panel colour", kind: "select" as const, options: ["White", "Blue", "Yellow/Blue"], default: "White" };
-  // Generic 0.96 in modules: 27.3 x 27.8 mm board, four 2 mm holes, header centred on the top edge, 26.70 x 19.26 mm glass,
-  // 21.74 x 10.86 mm active area, 0.17 mm pixel pitch (0.15 mm pixels). Yellow/Blue panels light rows 0-15 yellow.
+  // Typical 0.96 in OLEDs have a 0.17 mm pitch. Yellow/blue panels use yellow for rows 0–15.
   oled.w = 10; oled.h = 11; oled.simulation = "simulated"; oled.props = { colour, view };
   oled.pins = oled.pins.map((pin, i) => ({ ...pin, x: 3 + i, y: 0, ...(pin.label === "SCL" || pin.label === "SDA" ? { pull: pullup } : pin.label === "GND" ? { kind: "ground" as const } : pin.label === "VCC" ? { kind: "power" as const } : {}) }));
   oled.note = "0.96 in module; back side carries a 662K 3.3 V LDO, 4.7 kOhm pull-ups and address-select pads. Simulated SSD1306 at I2C 0x3C (TWI or bit-banged); lights with VCC > 3 V and the charge pump on. No scrolling, contrast or reads.";
-  // 7-pin SPI variant (GND VCC D0=SCLK D1=SDIN RES DC CS, as on the common 0.96 in modules); RES has the module's RC pull-up.
+  // Common 0.96 in SPI pinout: GND VCC D0=SCLK D1=SDIN RES DC CS, with an RC pull-up on RES.
   modules.push({ ...oled, type: "oled-ssd1306-spi", name: "SSD1306 7-pin SPI OLED", w: 11, h: 11, source: { ...oled.source!, url: "https://cdn-shop.adafruit.com/datasheets/SSD1306.pdf" },
     pins: ["GND", "VCC", "D0", "D1", "RES", "DC", "CS"].map((label, i) => ({ id: String(i + 1), number: String(i + 1), label, x: 2 + i, y: 0,
       ...(label === "GND" ? { kind: "ground" as const } : label === "VCC" ? { kind: "power" as const } : label === "RES" ? { pull: { ...pullup, ohms: 10000, ref: "module RES pull-up" } } : {}) })),
     note: "Board as the 4-pin module. Simulated SSD1306 in 4-wire SPI (mode 0 or 3, MSB first, up to 10 MHz): hardware SPI on D13/D11 or bit-banged pins, D/C# and CS# on any pin, RES# low resets. Lights with VCC > 3 V and the charge pump on." });
-  // Colour OLED modules, 7-pin header VCC GND DIN CLK CS DC RST (Waveshare RGB OLED order); onboard boost converter for the 13 V panel supply.
+  // Waveshare OLED pinout: VCC GND DIN CLK CS DC RST. Onboard boost supplies 13 V.
   const rgb = (type: string, name: string, w: number, h: number, url: string, note: string): PartDef => ({ ...oled, type, name, w, h, props: { view }, source: { ...oled.source!, url, label: "Controller datasheet" },
     pins: ["VCC", "GND", "DIN", "CLK", "CS", "DC", "RST"].map((label, i) => ({ id: String(i + 1), number: String(i + 1), label, x: (w - 7) / 2 + i, y: 0,
       ...(label === "GND" ? { kind: "ground" as const } : label === "VCC" ? { kind: "power" as const } : label === "RST" ? { pull: { ...pullup, ohms: 10000, ref: "module RST pull-up" } } : {}) })), note });

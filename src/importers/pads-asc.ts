@@ -71,7 +71,7 @@ export function parsePadsAsc(text: string, name = "PCB"): PcbDocument {
   const emit = (g:Graphic, transform:(p:PcbPoint)=>PcbPoint, mirror=false, decal=false, board=false, net?:string, component?:string) => {
     budget(1,g.points.length);
     const pts=g.points.map(transform), drawn=board?"Edge.Cuts":level(g.level,mirror,decal);
-    // Plain 2D lines on an electrical level are documentation (connector shells, keep-outs), not copper.
+    // On electrical levels, plain 2D lines are documentation.
     const l=!board&&decal&&!g.copper&&/\.Cu$/.test(drawn)?`${drawn.slice(0,-3)}.Doc`:drawn;
     if(g.closed && pts.length && (pts[0][0]!==pts.at(-1)![0]||pts[0][1]!==pts.at(-1)![1]))pts.push(pts[0]);
     layer(l).paths.push({id:id(),points:pts,width:g.width,closed:g.closed,filled:g.filled,net,...(component?{component}:{})});
@@ -138,7 +138,7 @@ export function parsePadsAsc(text: string, name = "PCB"): PcbDocument {
     } else if(section==="*PART*"){
       const ref=a[0],footprint=types.get(a[1])??a[1],decal=decals.get(footprint),position:PcbPoint=[mm(a[2]),mm(a[3])],rotation=number(a[4]),mirror=a[6]==="M",pins:string[]=[];
       if(!decal)throw Error(`Model limit: PADS missing decal ${footprint}`);
-      // PADS places a mirrored (bottom) decal by rotating it, then mirroring about the part's Y axis.
+      // PADS bottom decals rotate before the part-local Y reflection.
       const transform=(p:PcbPoint):PcbPoint=>{const q=rotate(p,rotation);return [position[0]+(mirror?-q[0]:q[0]),position[1]+q[1]];};
       const angle=(a:number)=>mirror?-(rotation+a):rotation+a;
       const part:typeof d.parts[number]={ref,value:a[1],footprint,position,rotation,side:mirror?"bottom":"top",pins};

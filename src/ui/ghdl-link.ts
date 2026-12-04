@@ -2,7 +2,7 @@ import type { VhdlBackend } from "../core/synth.ts";
 
 export const GHDL_BRIDGE_START = "Start the GHDL bridge with: node tools/bridges/ghdl-bridge.mjs";
 
-/** Only the loopback address that tools/bridges/ghdl-bridge.mjs prints, with its session token, is accepted. */
+/** Require a token-bearing loopback URL from the GHDL bridge. */
 export function validGhdlUrl(url: string): boolean {
   try {
     const u = new URL(url);
@@ -10,7 +10,6 @@ export function validGhdlUrl(url: string): boolean {
   } catch { return false; }
 }
 
-/** Client for tools/bridges/ghdl-bridge.mjs: one WebSocket per synthesis, closed when it ends or is aborted. */
 export function ghdlBridge(url: string, options: { signal?: AbortSignal; timeoutMs?: number; WebSocketImpl?: typeof WebSocket } = {}): VhdlBackend {
   return {
     run: (request) => new Promise((resolve, reject) => {
@@ -24,7 +23,7 @@ export function ghdlBridge(url: string, options: { signal?: AbortSignal; timeout
         done = true;
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", abort);
-        try { ws.close(); } catch { /* closed */ }
+        try { ws.close(); } catch { }
         if (error) reject(error); else resolve(value!);
       };
       const abort = () => finish(new Error("GHDL synthesis cancelled"));

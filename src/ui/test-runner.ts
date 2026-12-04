@@ -14,7 +14,7 @@ export class TestRunner {
   private cancelled = false;
   private wake: (() => void) | null = null;
   private resume: (() => void) | null = null;
-  /** Wall-clock pause after each step, and optionally a wait for Next; simulated time is unaffected. */
+  /** Pauses affect wall time only. */
   pace: Pace = { ms: 0, step: false };
   onWaiting: ((waiting: boolean) => void) | null = null;
   private readonly bench: Workbench;

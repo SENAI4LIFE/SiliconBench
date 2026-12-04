@@ -3,7 +3,6 @@ import { adcConfig, AVREEPROM, EEPROMMemoryBackend, AVRADC, avrInstruction, AVRI
 export const UNO_HZ = 16_000_000;
 const FLASH = 0x8000;
 
-/** Parses Intel HEX into a flash image. Throws on malformed records or a bad checksum. */
 export function parseHex(text: string, size = FLASH): Uint8Array {
   const out = new Uint8Array(size).fill(0xff);
   let base = 0, records = 0, ended = false;
@@ -33,12 +32,11 @@ export function parseHex(text: string, size = FLASH): Uint8Array {
 
 const reverseBits = (v: number) => { let r = 0; for (let i = 0; i < 8; i++) r |= ((v >> i) & 1) << (7 - i); return r; };
 
-/** An I2C target reachable from the TWI master; it answers each phase with ACK (true) or NACK. */
+/** Each I²C phase returns true for ACK. */
 export interface I2cTarget { start(): void; stop(): void; connect(address: number, write: boolean): boolean; write(byte: number): boolean }
 
 export type UnoPinState = "high" | "low" | "input" | "pullup";
 
-/** Arduino UNO pin name to [port, bit]. */
 export const UNO_PINS: Record<string, ["B" | "C" | "D", number]> = (() => {
   const m: Record<string, ["B" | "C" | "D", number]> = {};
   for (let i = 0; i < 8; i++) m[`D${i}`] = ["D", i];
@@ -47,8 +45,7 @@ export const UNO_PINS: Record<string, ["B" | "C" | "D", number]> = (() => {
   return m;
 })();
 
-/** An ATmega328P at 16 MHz running an Arduino UNO sketch. */
-/** Bytes the simulated host serial port may hold for an AVR: 16 MiB, enough for a few seconds of RGB565 video. */
+/** The host serial buffer fits a few seconds of RGB565 video. */
 export const SERIAL_QUEUE_LIMIT = 16 << 20;
 export class AvrUno {
   cpu!: CPU;
@@ -61,9 +58,9 @@ export class AvrUno {
 
   readonly eeprom = new EEPROMMemoryBackend(1024);
   onGPIOChange: (() => void) | null = null;
-  /** Devices on the SDA (A4) / SCL (A5) bus, resolved by the circuit; empty means every address NACKs. */
+  /** SDA=A4, SCL=A5. An empty bus NACKs all addresses. */
   i2c: I2cTarget[] = [];
-  /** SPI master transfer (D13 SCK, D11 MOSI, D12 MISO): receives the byte as the slaves latch it and returns MISO (0xFF when nothing answers). */
+  /** D13=SCK, D11=MOSI, D12=MISO. An undriven MISO reads 0xFF. */
   spi: ((latched: number) => number) | null = null;
   private usart!: AVRUSART;
   private rxQueue: Uint8Array[] = []; private rxHead = 0; private rxPending = 0;
@@ -90,8 +87,7 @@ export class AvrUno {
     new AVRTimer(this.cpu, timer1Config);
     new AVRTimer(this.cpu, timer2Config);
     this.adc = new AVRADC(this.cpu, adcConfig);
-    // SPI master (ATmega328P datasheet section 19). Slaves sample MOSI on the rising SCK edge (SSD1306 section 8.1.3):
-    // in modes 0 and 3 they latch the byte as sent; in modes 1 and 2 they latch one bit late, as on hardware.
+    // ATmega328P §19 and SSD1306 §8.1.3: rising-edge sampling shifts modes 1 and 2 one bit late.
     const spi = new AVRSPI(this.cpu, spiConfig, UNO_HZ);
     let previous = 0;
     spi.onByte = (value) => {
@@ -101,10 +97,9 @@ export class AvrUno {
       const back = this.spi?.(latched) ?? 0xff;
       this.cpu.addClockEvent(() => spi.completeTransfer(back), spi.transferCycles);
     };
-    // TWI master (Wire library). Bytes reach the targets the circuit connects to A4/A5; reads return 0xFF with NACK.
     const twi = new AVRTWI(this.cpu, twiConfig, UNO_HZ);
     let current: I2cTarget[] = [];
-    // Bus time follows SCL = F_CPU / (16 + 2 * TWBR * prescaler) (datasheet section 21.5.2): one SCL period for START, nine (eight bits and the acknowledge) for the address and each data byte.
+    // ATmega328P §21.5.2: SCL = F_CPU / (16 + 2 × TWBR × prescaler). START takes one clock and each byte takes nine.
     const after = (periods: number, done: () => void) => this.cpu.addClockEvent(done, Math.max(1, Math.round(periods * UNO_HZ / twi.sclFrequency)));
     twi.eventHandler = {
       start: () => { current = []; this.i2c.forEach(d => d.start()); after(1, () => twi.completeStart()); },
@@ -132,17 +127,14 @@ export class AvrUno {
     };
   }
 
-  /**
-   * Queues bytes for the USART receiver. Each byte arrives after one character time at the configured baud rate and
-   * frame format, back to back like a host serial port; bytes sent while the receiver is disabled are lost, as on hardware.
-   */
+  /** USART bytes arrive one configured frame time apart. A disabled receiver drops them. */
   serialWrite(bytes: ArrayLike<number>) {
     const room = Math.max(0, SERIAL_QUEUE_LIMIT - this.rxPending), chunk = Uint8Array.from({ length: Math.min(room, bytes.length) }, (_, i) => bytes[i] & 0xff);
     if (chunk.length) { this.rxQueue.push(chunk); this.rxPending += chunk.length; }
     this.pumpRx();
   }
   get serialPending() { return this.rxPending; }
-  /** DDR and PORT registers of ports B, C and D with the given pins masked out, plus RESET: equal values mean equal pin drive. */
+  /** Equal snapshots imply equal pin drive, including RESET. */
   driveSignature(mask: readonly [number, number, number]): string {
     const d = this.cpu.data;
     return `${this.resetHeld ? 1 : 0}.${(d[0x24] | d[0x25] << 8) & ~(mask[0] | mask[0] << 8)}.${(d[0x27] | d[0x28] << 8) & ~(mask[1] | mask[1] << 8)}.${(d[0x2a] | d[0x2b] << 8) & ~(mask[2] | mask[2] << 8)}`;
@@ -159,14 +151,14 @@ export class AvrUno {
     this.resetHeld = held;
   }
 
-  /** Runs for the given simulated time, stopping early when the wall-clock budget runs out. */
+  /** Wall-clock budget can stop a simulated interval early. */
   run(ms: number, budgetMs = 12): number {
     if (this.resetHeld) return this.cpu.cycles;
     this.targetCycles += UNO_HZ * Math.max(0, ms) / 1000;
     if (!(budgetMs > 0) || this.diagnostic) return this.cpu.cycles;
     const target = Math.floor(this.targetCycles);
     const stop = performance.now() + budgetMs;
-    // The clock is read once per batch: reading it per instruction costs more than the instruction itself.
+    // Read the clock in batches to avoid per-instruction overhead.
     while (!this.resetHeld && !this.diagnostic && this.cpu.cycles < target && performance.now() < stop) {
       for (let i = 0; i < 2000 && !this.resetHeld && !this.diagnostic && this.cpu.cycles < target; i++) {
         if (this.cpu.progMem[this.cpu.pc] === 0x9588 && (this.cpu.data[0x53] & 1)) { this.unsupported("AVR SLEEP"); break; }
@@ -184,7 +176,7 @@ export class AvrUno {
     return s === PinState.High ? "high" : s === PinState.Low ? "low" : s === PinState.InputPullUp ? "pullup" : "input";
   }
 
-  /** Drives an ADC-only input (A6 and A7 on the Nano) to the given voltage. */
+  /** Nano ADC-only inputs are A6 and A7. */
   setAnalog(channel: number, volts: number) { if (channel >= 0 && channel < 8) this.adc.channelValues[channel] = volts; }
 
   private unsupported(feature: string) { this.diagnostic ??= feature; }

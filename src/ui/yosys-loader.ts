@@ -22,8 +22,7 @@ interface YosysModule {
   }): Promise<Record<string, unknown>>;
 }
 
-// This function is serialised into a dedicated worker. It receives only verified
-// blobs, never remote URLs, and permits fetches only for its private asset URLs.
+// Serialized worker code receives verified blobs and fetches only their private URLs.
 function workerMain(importModule: (url: string) => Promise<YosysModule>) {
   const scope = globalThis as unknown as DedicatedWorkerGlobalScope;
   const post = scope.postMessage.bind(scope);
@@ -38,7 +37,7 @@ function workerMain(importModule: (url: string) => Promise<YosysModule>) {
   }
   if (scope.navigator) Object.defineProperty(scope.navigator, "storage", { value: undefined, configurable: false });
   scope.onmessage = async ({ data }: MessageEvent<unknown>) => {
-    // One request per worker prevents a later message replacing verified assets.
+    // A single request prevents replacement of verified assets.
     scope.onmessage = null;
     let stderr = "", stdout = "";
     const urls: string[] = [];
@@ -119,7 +118,7 @@ async function verifiedAssets(signal: AbortSignal, progress: (value: SynthProgre
   return blobs;
 }
 
-/** No requests occur until consent; every run owns its downloads and worker. */
+/** Consent precedes downloads. Each run owns its downloads and worker. */
 export async function loadYosys(onProgress: (value: SynthProgress) => void, options: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<SynthBackend> {
   options.signal?.throwIfAborted();
   if (storage.get("yosys-download-consent:verified:0.70.1258") !== "yes") {
@@ -149,7 +148,7 @@ export async function loadYosys(onProgress: (value: SynthProgress) => void, opti
           onProgress({ phase: "loading" });
           const blobs = await verifiedAssets(controller.signal, onProgress);
           if (settled) return;
-          // import() stays in the source string so bundlers cannot inject helpers.
+          // Stringify import() to prevent bundler helpers in worker code.
           workerUrl = URL.createObjectURL(new Blob([`(${workerMain.toString()})(url => import(url));`], { type: "text/javascript" }));
           worker = new Worker(workerUrl, { type: "module" });
           worker.onmessage = ({ data }: MessageEvent<unknown>) => {

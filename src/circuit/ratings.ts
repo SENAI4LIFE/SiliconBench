@@ -10,13 +10,13 @@ export const RATING_SOURCES = {
   uno: "https://docs.arduino.cc/resources/schematics/A000066-schematics.pdf"
 };
 export const RATINGS = {
-  ledRecommended: 0.020, // A: WP7113ID typical forward-voltage test current; recommended operating target for this model.
-  ledAbsolute: 0.030, // A continuous: Kingbright WP7113ID absolute maximum (not a safe operating current).
+  ledRecommended: 0.020, // Model target uses the WP7113ID forward-voltage test current (A).
+  ledAbsolute: 0.030, // Kingbright WP7113ID continuous absolute maximum (A).
   resistorWatts: 0.25, // W: Yageo CFR-25 carbon-film rating at specified ambient; no thermal derating model.
   pinAmps: 0.040, mcuAmps: 0.200, // ATmega328P absolute maximum, section 28.1 (40 mA I/O, 200 mA VCC/GND).
-  fuseAmps: 0.500, // UNO R3 schematic F1 MF-MSMF050-2 hold-current designation, not a guaranteed trip threshold.
-  capacitorReverse: 1, // V: heuristic reverse-voltage failure threshold, not a universal electrolytic rating.
-  dwellSeconds: 2, instantMultiple: 2, resetSeconds: 5, // Heuristics, NOT time-to-damage or PTC trip/reset specifications.
+  fuseAmps: 0.500, // UNO R3 F1 (MF-MSMF050-2) hold current (A).
+  capacitorReverse: 1, // Heuristic electrolytic reverse-voltage limit (V).
+  dwellSeconds: 2, instantMultiple: 2, resetSeconds: 5, // Heuristic damage and PTC response thresholds.
   glowStart: 0.8 // Visual heuristic: warm glow from 80% to 100% of absolute rating.
 };
 export interface Stress { key: string; damage: Damage; ratio: number }
@@ -38,7 +38,6 @@ function measure(doc: CircuitDoc, nets: Nets, dc: DCResult): Stress[] {
   for (const p of doc.parts) {
     const d = nets.defs.get(p.id), op = dc.parts[p.id];
     if (d?.role === "led" || d?.role === "seg7") {
-      // Each display segment has its own continuous LED current rating.
       const currents = Object.entries(dc.branchCurrents).filter(([k]) => k === p.id || k.startsWith(`${p.id}.`)).map(([, v]) => Math.abs(v ?? 0));
       add(p.id, "open", "led", currents.length ? Math.max(...currents) * 1000 : null, RATINGS.ledAbsolute * 1000, "mA");
     }
@@ -75,7 +74,7 @@ function measure(doc: CircuitDoc, nets: Nets, dc: DCResult): Stress[] {
         add(key, "pin", "pin", Math.abs(i) * 1000, RATINGS.pinAmps * 1000, "mA");
         if (i < 0) source -= i; else sink += i;
       }
-      // External output currents only: MCU core/quiescent current is not modelled.
+      // MCU core and quiescent currents are unmodelled.
       add(p.id, "open", "mcu", Math.max(source, sink) * 1000, RATINGS.mcuAmps * 1000, "mA");
     }
     if (p.type === "arduino-uno-r3") {
@@ -84,7 +83,7 @@ function measure(doc: CircuitDoc, nets: Nets, dc: DCResult): Stress[] {
         const i = dc.branchCurrents[`${p.id}:${pin.id}`]; if (i === null) known = false;
         supply += Math.max(0, -(i ?? 0));
       }
-      // Heuristic USB supply budget includes sourced output current; excludes the separately idealised 3.3 V rail.
+      // USB budget heuristic includes sourced pin current and excludes the ideal 3.3 V rail.
       for (const pin of d?.pins ?? []) if (pin.power === undefined) {
         const i = dc.branchCurrents[`${p.id}:${pin.id}`]; if (i === null) known = false;
         supply += Math.max(0, -(i ?? 0));
@@ -97,7 +96,7 @@ function measure(doc: CircuitDoc, nets: Nets, dc: DCResult): Stress[] {
   return [...worst.values()];
 }
 
-/** Continuous exposure uses observed circuit time in seconds. No thermal physics is implied. */
+/** Exposure uses simulated seconds as a thermal heuristic. */
 export class FailureTracker {
   private readonly exposure = new Map<string, number>();
   private readonly recovery = new Map<string, number>();
@@ -116,7 +115,7 @@ export class FailureTracker {
     for (const key of this.exposure.keys()) if (!live.has(key)) this.exposure.delete(key);
     for (const [key, damage] of Object.entries(doc.damage ?? {})) {
       if (damage.kind !== "polyfuse" || newlyFailed.has(key)) continue;
-      // Check prospective current with only this fuse restored: a remaining short prevents reset.
+      // A remaining short prevents reset, so simulate restoring this fuse alone.
       const trial = { ...doc, damage: { ...doc.damage } }; delete trial.damage[key];
       const prospective = stresses(trial, nets, solveDC(trial, nets, input)).find(s => s.key === key);
       const safe = prospective !== undefined && prospective.ratio <= 1;
@@ -129,7 +128,6 @@ export class FailureTracker {
   replace(doc: CircuitDoc, id: string) { replacePart(doc, id); for (const map of [this.exposure, this.recovery]) for (const key of map.keys()) if (key === id || splitKey(key)[0] === id) map.delete(key); }
 }
 
-/** Replacement clears this part's damage, including its pins or lifted pads. */
 export function replacePart(doc: CircuitDoc, id: string) {
   for (const key of Object.keys(doc.damage ?? {})) if (key === id || splitKey(key)[0] === id) delete doc.damage![key];
   if (doc.damage && !Object.keys(doc.damage).length) delete doc.damage;

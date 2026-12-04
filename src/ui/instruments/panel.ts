@@ -43,7 +43,7 @@ export class InstrumentPanel {
     this.board.onchange = () => this.update();
     root.querySelector<HTMLButtonElement>("[data-plot-pause]")!.onclick = () => {
       const plot = this.plots.get(this.board.value); if (!plot) return;
-      // Consume the monitor at the transition so paused samples are never replayed.
+      // Consume buffered input at pause transitions to prevent replay.
       this.consume(plot, this.snapshot(), this.board.value); plot.paused = !plot.paused; this.update();
     };
     this.observer = new ResizeObserver(() => { if (!root.hidden) this.update(); }); this.observer.observe(this.canvas);

@@ -6,29 +6,26 @@ const megaPcb = PCB_METADATA["arduino-mega-2560"];
 const icePcb = PCB_METADATA["icebreaker"];
 const s3Pcb = PCB_METADATA["esp32-s3-devkitc-1"];
 
-/** An on-board component drawn on a board, in the board's grid units (0.1 in). */
+/** Dimensions use 0.1 in hole pitches. */
 export interface BoardComponent {
   kind: "ic" | "module" | "crystal" | "oscillator" | "button" | "led" | "usb" | "jack" | "regulator" | "jumper" | "connector" | "inductor" | "passive";
   x: number; y: number; w: number; h: number;
   ref: string;
   name: string;
   detail: string;
-  /** For a LED: the pin label that lights it, for example D13. */
   pin?: string;
   package?: string;
   source?: string;
   layoutSource?: string;
   activeLow?: boolean;
-  /** PCB body rotation about its centre, and populated face. */
+  /** Body rotation is about its centre. */
   rot?: number; side?: "top" | "bottom";
-  /** Schematic/BOM value and package; unspecified packages are explicitly identified. */
   value?: string;
-  /** Header bars are drawn by BoardStyle.headers; bare copper has no populated body. */
+  /** Headers render separately. Unpopulated footprints have copper only. */
   headerIndex?: number; populated?: boolean;
   pads?: [number, number, number, number][];
-  /** LED rail or active-low GPIO, and momentary button signal. */
   power?: string; control?: { signal: string; action: "boot" | "reset" };
-  /** Published rating; output current refers to the regulator, not a USB host budget. */
+  /** Published regulator rating excludes the USB host budget. */
   dc?: { rail: string; maxAmps?: number; supplyRange?: [number, number]; source: string };
 }
 
@@ -37,9 +34,9 @@ export interface BoardSilk { x: number; y: number; text: string; size: number; r
 export interface BoardStyle {
   pcb?: BoardPcb;
   substrate?: import("../core/board-substrate.ts").BoardSubstrate;
-  /** Board outline as a polygon in grid units; a plain rectangle when absent. */
+  /** Defaults to a rectangle. */
   outline?: [number, number][];
-  /** Mounting holes: x, y, radius in grid units. */
+  /** Holes are [x, y, radius] in hole pitches. */
   holes?: [number, number, number][];
   silk?: BoardSilk[];
   finish?: "glossy" | "matte";
@@ -62,7 +59,7 @@ export function pcbSize(pcb: BoardPcb): { w: number; h: number } {
 }
 
 type ComponentInfo = Pick<BoardComponent, "kind" | "name" | "detail"> & Partial<Omit<BoardComponent, "x" | "y" | "w" | "h" | "rot" | "side" | "pads" | "layoutSource" | "source" | "headerIndex">>;
-/** `fitted` lists the populated designators from the official BOM; other CAD footprints stay as bare copper (not fitted). */
+/** With a BOM, unlisted footprints render as bare copper. */
 export function pcbStyle(pcb: BoardPcb, color: string, info: Record<string, ComponentInfo> = {}, fitted?: ReadonlySet<string>): BoardStyle {
   const components = pcb.parts.map(p => {
       const pkg = p.package.toUpperCase();
@@ -71,7 +68,6 @@ export function pcbStyle(pcb: BoardPcb, color: string, info: Record<string, Comp
         : /1117|2985/.test(p.value) ? "regulator" : /^U\d|^IC\d|^ZU\d/.test(p.ref) ? "ic"
         : /^Y\d/.test(p.ref) ? "crystal" : /HEADER|SOCKET|^1X|^2X|HEAD15/.test(pkg) ? "connector"
         : /JUMPER|^SJ$/.test(pkg) ? "jumper" : /^L\d/.test(p.ref) ? "inductor" : "passive";
-      // Test points, fiducials and solder jumpers have copper, but no populated body.
       const unfitted = !!fitted && !fitted.has(p.ref), bare = unfitted || /FID|^FD-|^TP|^SJ$|(?:^|:)J_|PKL_PADS:/.test(pkg);
       const w = bare ? 0 : p.w, h = bare ? 0 : p.h;
       return { ...(unfitted ? { kind, name: "Not fitted", detail: "Footprint not fitted; absent from the official BOM.", populated: false } : info[p.ref] ?? { kind, name: p.value, detail: `${p.ref}: ${p.package}.` }),
@@ -94,7 +90,7 @@ export function rotatedBox(x: number, y: number, w: number, h: number, angle = 0
   return [x + (w - rw) / 2, y + (h - rh) / 2, rw, rh];
 }
 export function labelBox(text: string, size: number, x: number, y: number, rotate = 0): LabelBox {
-  // Include ascenders, descenders and the silkscreen halo, not just the baseline.
+  // Estimated text bounds include ascenders, descenders and the silkscreen halo.
   const w = 0.6 * size * [...text].length, top = -size, bottom = size * 0.25;
   return rotate === -90 ? [x + top, y - w / 2, bottom - top, w] : [x - w / 2, y + top, w, bottom - top];
 }
@@ -103,7 +99,6 @@ const crosses = (a: LabelBox, b: LabelBox, gap = 0.1) => a[0] < b[0] + b[2] + ga
 const contains = (a: LabelBox, b: LabelBox, gap = 0) => b[0] >= a[0] + gap && b[1] >= a[1] + gap
   && b[0] + b[2] <= a[0] + a[2] - gap && b[1] + b[3] <= a[1] + a[3] - gap;
 
-/** Visible copper on both faces is reserved, including passive pads and mounting rings. */
 export function boardObstacles(def: PartDef): LabelObstacle[] {
   const st = def.style!, out: LabelObstacle[] = [];
   for (const c of st.components ?? []) for (const pad of c.pads ?? []) out.push({ box: pad, kind: "pad", id: c.ref, side: c.side });
@@ -126,7 +121,7 @@ export function boardObstacles(def: PartDef): LabelObstacle[] {
   return out;
 }
 
-/** Labels stay with their physical anchor; crowded package references remain in tooltips. */
+/** Keep labels at their anchors and hide crowded references in tooltips. */
 export function boardLabels(def: PartDef): BoardLabel[] {
   const st = def.style!, obstacles = boardObstacles(def), placed: BoardLabel[] = [];
   const outline = st.outline ?? [[-.5, -.5], [def.w-.5, -.5], [def.w-.5, def.h-.5], [-.5, def.h-.5]];
@@ -171,23 +166,21 @@ export function boardLabels(def: PartDef): BoardLabel[] {
     return {id:p.id,text,kind:"pin",x,y,size,rotate,box:labelBox(text,size,x,y,rotate)};
   };
   const GAPS=[.7,.85,1,1.15,1.3,1.45,1.6],SIZES=[.36,.32,MIN_BOARD_FONT];
-  // Labels may leave the outline only beside an edge header, and always stay within reach of their own pin.
+  // Only edge-header labels can extend past the outline.
   const near=(l:BoardLabel,p:PinDef)=>Math.hypot(Math.max(l.box[0]-p.x,0,p.x-l.box[0]-l.box[2]),Math.max(l.box[1]-p.y,0,p.y-l.box[1]-l.box[3]))<=1.75;
   const segDist=(x:number,y:number,o:number[][])=>Math.min(...o.map((a,i)=>{const b=o[(i+1)%o.length],dx=b[0]-a[0],dy=b[1]-a[1],t=Math.max(0,Math.min(1,((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy||1)));return Math.hypot(x-a[0]-t*dx,y-a[1]-t*dy);}));
   const edgePin=(p:PinDef)=>segDist(p.x,p.y,outline)<=1.8;
   const fits=(l:BoardLabel,p:PinDef)=>clear(l.box)&&near(l,p)&&(edgePin(p)||onBoard(l.box));
   for(const row of rows.values()) {
-    // Preferred: one aligned row beside the header, outward first, then inward, shrinking to the minimum legible size.
     let result:BoardLabel[]|undefined;
     search: for(const size of SIZES) for(const flip of [1,-1]) for(const gap of GAPS) {
       const labels=row.map(r=>pinLabel(r,r.direction*flip,gap,size));
       if(labels.every((l,i)=>fits(l,row[i].p))){result=labels;break search;}
     }
     if(result){placed.push(...result);continue;}
-    // A crowded header keeps every label beside its own pin; each one takes the nearest clear slot on either side.
     for(const r of row) {
       let best:BoardLabel|undefined;
-      // Half-pitch shifts let a label sit between the holes of a neighbouring connector.
+      // Half-pitch shifts fit labels between adjacent connector holes.
       const gaps = edgePin(r.p) ? GAPS : [...GAPS, .4];
       each: for(const shift of [0,-.5,.5]) for(const size of SIZES) for(const flip of [1,-1]) for(const gap of gaps) {
         const l=pinLabel(r,r.direction*flip,gap,size,shift);
@@ -212,19 +205,13 @@ export function boardLabels(def: PartDef): BoardLabel[] {
     if(!st.pcb)local(`ref-${c.ref}`, c.ref, "ref", cx, cy+.1, .3, c.ref);
     if (!st.pcb && ["module","ic","crystal","oscillator","regulator"].includes(c.kind))
       local(`name-${c.ref}`,c.name,"marking",cx,cy-.45,.4,c.ref);
-    // Large packages on CAD boards carry their part marking (e.g. the module name) on the body itself.
     else if (st.pcb && ["module","ic"].includes(c.kind) && Math.min(c.w,c.h) >= 1.5)
       local(`name-${c.ref}`,c.name,"marking",cx,cy+.15,.45,c.ref);
   }
   for(const [i,t] of (st.pcb?.texts??[]).entries()) {
     if(t.hidden||t.side==="bottom"||t.role==="value")continue;
-    // Unresolved CAD placeholders (">NAME") and test-point designators are not printed on the boards.
     if(t.text.startsWith(">")||t.role==="reference"&&/^TP/i.test(t.part??""))continue;
-    // Printed text keeps the manufacturer's position, size and footprint on the board. Text printed upside
-    // down (as read from the board's top view) is turned 180 degrees in place: the anchor swaps ends and
-    // the baseline moves across, so the text covers exactly the same area, now readable. Where the
-    // assembled board would cover it (a body, pad or via on top) it is nudged at most a quarter pitch,
-    // otherwise left to the component tooltip, exactly as it is hidden on the real board.
+    // Keep rotated silkscreen in place. Hide covered text unless a quarter-pitch nudge clears it.
     const size=Math.max(t.size,MIN_BOARD_FONT), w=.6*size*[...t.text].length;
     const raw=((t.rotation%360)+360)%360, flipped=raw>90+1e-9&&raw<=270+1e-9;
     const rotation=flipped?raw-180:raw>270?raw-360:raw, a=rotation*Math.PI/180;
@@ -233,7 +220,6 @@ export function boardLabels(def: PartDef): BoardLabel[] {
     const left=anchor==="start"?0:anchor==="end"?-w:-w/2;
     for(const [dx,dy] of [[0,0],[0,-.25],[0,.25],[-.25,0],[.25,0]]) {
       const x=t.at[0]+ox+dx,y=t.at[1]+oy+dy;
-      // Exact bounds of the rendered text, rotated about its anchor point as SVG does.
       const corners=[[left,-size],[left+w,-size],[left,size*.25],[left+w,size*.25]].map(([u,v])=>[x+u*Math.cos(a)-v*Math.sin(a),y+u*Math.sin(a)+v*Math.cos(a)]);
       const xs=corners.map(c=>c[0]),ys=corners.map(c=>c[1]),box:LabelBox=[Math.min(...xs),Math.min(...ys),Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys)];
       const owner=st.components?.find(c=>c.ref===t.part&&c.w&&c.h), body=owner&&[owner.x,owner.y,owner.w,owner.h];
@@ -261,7 +247,7 @@ const row = (names: string[], x0: number, y: number, ids?: (n: string, i: number
 const gnds = (pins: PinDef[]) => pins.filter((p) => p.power === 0).map((p) => p.id);
 const supplies = (pins: PinDef[], label: string) => pins.filter((p) => p.label === label).map((p) => p.id);
 
-// Arduino Nano: pins 1-15 on one side, 16-30 on the other, numbered as in the Arduino Nano documentation.
+// Arduino Nano documentation numbers the two sides 1–15 and 16–30.
 const NANO_A = ["D1", "D0", "RESET", "GND", "D2", "D3", "D4", "D5", "D6", "D7", "D8", "D9", "D10", "D11", "D12"];
 const NANO_B = ["D13", "3V3", "AREF", "A0", "A1", "A2", "A3", "A4", "A5", "A6", "A7", "5V", "RESET", "GND", "VIN"];
 const nanoPins = [...row(NANO_A, 1, 1, (n, i) => `P${i + 1}`), ...row([...NANO_B].reverse(), 1, 7, (n, i) => `P${30 - i}`)];
@@ -348,7 +334,6 @@ function pico2wTestPad(ref: string, x: number, y: number, detail: string): Board
       pads: [[picoAt(x - 0.75), picoAt(y - 0.75), picoUnits(1.5), picoUnits(1.5)]] });
 }
 
-/** Fitted references from the cited revision; unpopulated copper has populated: false. */
 export const BOARD_ASSEMBLIES: Record<string, { source: string; layout: string; bom?: string; parts: BoardComponent[] }> = {
   "esp32-s3-devkitc-1": {
     source: "https://dl.espressif.com/dl/schematics/SCH_ESP32-S3-DevKitC-1_V1.1_20220413.pdf",
@@ -869,7 +854,7 @@ export function boardRailPins(def: PartDef, rail: string): PinDef[] {
     : /^(5V|5V0|VBUS)$/.test(p.label ?? p.id));
 }
 
-/** GPIO LEDs follow logic; addressable LEDs indicate the data pin, not decoded RGB colour. */
+/** Addressable LEDs approximate activity from the data pin. */
 export function boardLedState(def: PartDef, component: BoardComponent,
   level: (pin: string) => 0 | 1 | null, voltage: (pin: string) => number | null): boolean | null {
   if (component.power) {
@@ -883,7 +868,7 @@ export function boardLedState(def: PartDef, component: BoardComponent,
   return value == null ? null : value === (component.activeLow ? 0 : 1);
 }
 
-/** The temporary contacts close to ground; they never enter the saved circuit document. */
+/** Temporary ground contacts are excluded from saved circuits. */
 export function boardButtonContacts(def: PartDef, refs: Iterable<string>): [string, string][] {
   const ground = def.pins.find(p => p.power === 0);
   if (!ground) return [];
@@ -894,7 +879,7 @@ export function boardButtonContacts(def: PartDef, refs: Iterable<string>): [stri
   });
 }
 
-/** Sourced power diagnostics over the existing DC rail branches. No internal load is invented. */
+/** DC diagnostics omit internal board loads. */
 export function boardDCReport(def: PartDef, branchCurrent: (pin: string) => number | null | undefined,
   voltage: (pin: string) => number | null) {
   return (def.style?.components ?? []).filter(c => c.dc).map(c => {
@@ -948,7 +933,7 @@ export function addBoardPinDetails(def: PartDef): void {
   }
 }
 
-// Raspberry Pi Pico: pins 1-20 down one side, 21-40 up the other (pin 40 opposite pin 1).
+// Pico pins 1–20 and 21–40 run in opposite directions, with 40 opposite 1.
 const PICO_A = ["GP0", "GP1", "GND", "GP2", "GP3", "GP4", "GP5", "GND", "GP6", "GP7", "GP8", "GP9", "GND", "GP10", "GP11", "GP12", "GP13", "GND", "GP14", "GP15"];
 const PICO_B = ["GP16", "GP17", "GND", "GP18", "GP19", "GP20", "GP21", "GND", "GP22", "RUN", "GP26", "GP27", "AGND", "GP28", "ADC_VREF", "3V3(OUT)", "3V3_EN", "GND", "VSYS", "VBUS"];
 const picoPins = [...row(PICO_A, 1.37 / 2.54 - 0.5, 19.39 / 2.54 - 0.5, (n, i) => `P${i + 1}`), ...row([...PICO_B].reverse(), 1.37 / 2.54 - 0.5, 1.61 / 2.54 - 0.5, (n, i) => `P${40 - i}`)];
@@ -957,7 +942,6 @@ export const raspberryPico: PartDef & { style: BoardStyle } = {
   groups: [gnds(picoPins)],
   style: {
     color: "#1f7a3e", finish: "matte",
-    // The main header edges are castellated; shallow polygonal scallops show those cutouts.
     outline: [
       [51 / 2.54 - 0.5, -0.5],
       ...Array.from({ length: 20 }, (_, i): [number, number][] => {
@@ -1137,8 +1121,7 @@ export const iceBreaker: PartDef & { style: BoardStyle } = {
   note: "v1.0e layout with Micro-B USB and the detachable PMOD section."
 };
 
-// Viewed with the antenna at the left: pin 1 is at the left of both rows,
-// except DevKitM's single perimeter-numbered table (P18 faces P17).
+// With the antenna left, both rows start at the left except on DevKitM, where P18 faces P17.
 const S3_J1 = ["3V3", "3V3", "RST", "4", "5", "6", "7", "15", "16", "17", "18", "8", "3", "46", "9", "10", "11", "12", "13", "14", "5V", "G"];
 const S3_J3 = ["G", "TX", "RX", "1", "2", "42", "41", "40", "39", "38", "37", "36", "35", "0", "45", "48", "47", "21", "20", "19", "G", "G"];
 const C3_J1 = ["GND", "3V3", "3V3", "IO2", "IO3", "GND", "RST", "GND", "IO0", "IO1", "IO10", "GND", "5V", "5V", "GND"];
@@ -1148,8 +1131,7 @@ const C6_J3 = ["G", "TX", "RX", "15", "23", "22", "21", "20", "19", "18", "9", "
 const M_PINS = ["GND", "3V3", "I36", "I37", "I38", "I39", "RST", "I34", "I35", "IO32", "IO33", "IO25", "IO26", "IO27", "IO14", "5V", "GND",
   "IO12", "IO13", "IO15", "IO2", "IO0", "IO4", "IO9", "IO10", "IO5", "IO18", "IO23", "IO19", "IO22", "IO21", "RXD0", "TXD0", "GND"];
 const S2_J2 = ["3V3", "IO0", "IO1", "IO2", "IO3", "IO4", "IO5", "IO6", "IO7", "IO8", "IO9", "IO10", "IO11", "IO12", "IO13", "IO14", "IO15", "IO16", "IO17", "5V0", "GND"];
-// The guide has a numbering typo at IO34/IO33 (16/17/17); these are
-// consecutive physical contacts 15/16/17 in the linked schematic and J3 signal order.
+// J3 schematic order resolves the guide's repeated pin 17: contacts are 15/16/17.
 const S2_J3 = ["GND", "RST", "IO46", "IO45", "IO44", "IO43", "IO42", "IO41", "IO40", "IO39", "IO38", "IO37", "IO36", "IO35", "IO34", "IO33", "IO26", "IO21", "IO20", "IO19", "IO18"];
 const espPins = (a: string[], b: string[], gap: number, first = "J1"): PinDef[] => [
   ...row(a, 0, gap, (_, i) => `${first}_${i + 1}`), ...row(b, 0, 0, (_, i) => `J3_${i + 1}`)
@@ -1165,7 +1147,6 @@ const espDocs = (guide: string, schematic: string, dimensions: string) => [
 const pinoutOnly = "Pinout and wiring only. This chip is not emulated.";
 const espLicence = "Espressif reference design; no explicit hardware licence stated in the user guide.";
 export const espCadLicence = "Espressif reference design package (schematic, PADS layout, Gerber, BOM); no licence file is included in the package.";
-// Bodies use the published component-layout regions; header/pin geometry is unchanged.
 const espStyle = (type: string, w: number, gap: number, count: number): BoardStyle => ({
   color: "#202326", finish: "matte", outline: rectangularOutline(w, gap + 1), holes: [],
   headers: [[-0.5, -0.5, count, 1], [-0.5, gap - 0.5, count, 1]],

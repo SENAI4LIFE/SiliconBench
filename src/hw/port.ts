@@ -3,7 +3,7 @@ export interface Signals { dtr?: boolean; rts?: boolean }
 
 export interface BytePort {
   write(data: Uint8Array): Promise<void>;
-  /** Next chunk of received bytes, or an empty array when nothing arrives within the timeout. */
+  /** Timeout returns an empty array. */
   read(timeoutMs: number): Promise<Uint8Array>;
   signals(s: Signals): Promise<void>;
   close(): Promise<void>;
@@ -69,7 +69,7 @@ export class ByteReader {
     return this.take(n);
   }
 
-  /** Reads until the byte sequence ends the buffer; returns the bytes before it. */
+  /** Returns bytes before the terminator. */
   async until(marker: Uint8Array, timeoutMs: number, limit = 1 << 20): Promise<Uint8Array> {
     const end = Date.now() + timeoutMs;
     let from = 0;

@@ -49,7 +49,6 @@ const LAYERS: [string, string, boolean][] = [
   ["layer-nets", "Nets with live logic levels", false], ["layer-used", "Highlight parts used by the project", false], ["layer-cover", "Acrylic cover (3D)", true]
 ];
 
-/** A saved pane arrangement; exported viewers open with the author's arrangement. */
 export interface ViewerLayout { layout: string; views: ViewId[]; focus?: number; maximised?: number | null; ratios?: Record<string, number>; layers?: Record<string, boolean>; cameras?: Partial<Record<ViewId, unknown>> }
 export interface WorkbenchOptions {
   viewer?: boolean;
@@ -119,7 +118,7 @@ export class Workbench {
     this.board = board;
     this.project = project;
     this.viewer = VIEWER_BUILD || opt.viewer === true;
-    // Options embedded in an exported page are untrusted: keep only known views and a valid arrangement.
+    // Validate untrusted embedded view and layout options.
     const known = (v: unknown): v is ViewId => typeof v === "string" && VIEWS.some((x) => x[0] === v) && (v !== "bottom" || !!board?.back);
     const allowed = !board ? CIRCUIT_ONLY_VIEWS : Array.isArray(opt.views) ? opt.views.filter(known) : [];
     if (allowed.length) this.allowed = new Set(allowed);
@@ -156,7 +155,6 @@ export class Workbench {
       if (given) { const panes = leaves(LAYOUTS[given.layout]); this.maximised = index(raw!.maximised, panes); this.focus = this.maximised ?? index(raw!.focus, panes) ?? 0; }
       while (this.layout.views.length < 4) this.layout.views.push(this.views()[this.layout.views.length % this.views().length]);
       this.layout.layers ??= {};
-      // With fewer views than panes some panes would stay empty: offer only arrangements the views can fill.
       if (this.allowed) {
         const count = this.allowed.size;
         for (const o of root.querySelectorAll<HTMLOptionElement>("[data-act=layout] option")) if (leaves(LAYOUTS[o.value]) > count) o.remove();
@@ -572,7 +570,7 @@ export class Workbench {
     }
     if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || !this.root.offsetParent) return;
     const active = document.activeElement as HTMLElement | null;
-    // Hidden FPGA controls must not react to their keys in a circuit-only viewer (Space still runs or pauses).
+    // Suppress hidden FPGA shortcuts in circuit-only viewers.
     if (this.circuitOnly && e.key !== " ") return;
     if (active && active !== document.body && active.closest("input, select, textarea, button, a, [role=button], [role=switch], [role=menuitem], [contenteditable], [data-v=schematic]")) return;
     if (k === " ") { e.preventDefault(); this.toggleSimulation(); return; }
@@ -1086,7 +1084,7 @@ export class Workbench {
     if (discard && this.recorder) { this.recorder.ondataavailable = null; this.recorder.onstop = null; this.recorder.onerror = null; }
     if (this.recordTimer) clearInterval(this.recordTimer);
     this.recordTimer = 0;
-    try { if (this.recorder && this.recorder.state !== "inactive") this.recorder.stop(); } catch { /* already stopped */ }
+    try { if (this.recorder && this.recorder.state !== "inactive") this.recorder.stop(); } catch { }
     if (this.releaseRecording) this.releaseRecording();
     else this.captureStream?.getTracks().forEach(track => track.stop());
     this.releaseRecording = null;
@@ -1138,8 +1136,6 @@ export class Workbench {
       const { viewerTemplate, buildViewer, isCircuitOnly } = await import("./viewer-export.ts");
       const template = await viewerTemplate(import.meta.env.BASE_URL);
       const project = this.projectFile();
-      // A circuit that does not place the FPGA board exports as a circuit-only viewer; otherwise the
-      // viewer opens with the panes the author has open now, not a fixed FPGA board view.
       const circuitOnly = isCircuitOnly(project);
       const title = document.querySelector("[data-title]")?.textContent?.trim(), subtitle = document.querySelector("[data-subtitle]")?.textContent?.trim();
       const layout: ViewerLayout = circuitOnly && !this.circuitOnly

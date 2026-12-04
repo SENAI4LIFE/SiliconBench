@@ -1,4 +1,3 @@
-// Copies the built desktop app and its installer to release/.
 import { copyFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 

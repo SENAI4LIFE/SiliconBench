@@ -103,7 +103,7 @@ export function usedLength(image: Uint8Array): number {
 
 const VECTORS = ["RESET", "INT0", "INT1", "PCINT0", "PCINT1", "PCINT2", "WDT", "TIMER2_COMPA", "TIMER2_COMPB", "TIMER2_OVF", "TIMER1_CAPT", "TIMER1_COMPA", "TIMER1_COMPB", "TIMER1_OVF", "TIMER0_COMPA", "TIMER0_COMPB", "TIMER0_OVF", "SPI_STC", "USART_RX", "USART_UDRE", "USART_TX", "ADC", "EE_READY", "ANALOG_COMP", "TWI", "SPM_READY"];
 
-/** The ATmega328P interrupt vector table (datasheet table 12-6), decoded from JMP and RJMP words. */
+/** ATmega328P datasheet table 12-6. Vectors can use JMP or RJMP. */
 export function vectorTable(flash: Uint8Array): { name: string; address: number; text: string }[] {
   const word = (a: number) => flash[a] | (flash[a + 1] << 8);
   return VECTORS.map((name, i) => {

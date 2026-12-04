@@ -55,7 +55,7 @@ export function createEvaluator(doc: CircuitDoc, nets: Nets, memory: LogicMemory
   }
   let previous: SimInput | undefined;
   let dc: DCResult | undefined;
-  // A pin that keeps toggling alternates between a few electrical states: their solutions are kept for this topology.
+  // Cache recurring driver states until topology changes.
   const solved = new Map<string, DCResult>();
   const entries = (m?: Map<string, unknown>) => m ? [...m].map(([k, v]) => `${k}=${v}`).join(",") : "";
   const signature = (input: SimInput) => `${entries(input.drive)}|${entries(input.weak)}|${entries(input.voltages)}|${[...input.unpowered ?? []].join(",")}|${Object.keys(doc.damage ?? {}).join(",")}`;
@@ -86,7 +86,6 @@ export function createEvaluator(doc: CircuitDoc, nets: Nets, memory: LogicMemory
         for (const id of new Set([...(previous.unpowered ?? []), ...(input.unpowered ?? [])])) if (previous.unpowered?.has(id) !== input.unpowered?.has(id)) for (const g of groups.values()) if (g.parts.has(id)) dirty.add(g);
       }
       for (const g of dirty) {
-        // Each partition consumes only its drivers, never all board pins.
         const select = <T>(map?: Map<string, T>) => new Map([...(map ?? [])].filter(([k]) => byPin.get(k) === g));
         g.state = evaluate(g.doc, g.nets, { ...input, drive: select(input.drive), weak: select(input.weak), voltages: select(input.voltages) });
         for (const [id, value] of g.state.leds) leds.set(id, value);
@@ -98,7 +97,7 @@ export function createEvaluator(doc: CircuitDoc, nets: Nets, memory: LogicMemory
         else { dc = solveDC(doc, nets, input); solved.set(key, dc); if (solved.size > 64) solved.delete(solved.keys().next().value!); }
         for (const p of doc.parts) {
           const role = nets.defs.get(p.id)?.role;
-          // Visual threshold is a heuristic (1 µA), not a photometric LED model.
+          // LED visibility uses a 1 µA heuristic.
           if (role === "led") leds.set(p.id, doc.damage?.[p.id] ? false : dc.branchCurrents[p.id] == null ? null : dc.branchCurrents[p.id]! > 1e-6);
           if (role === "seg7") segments.set(p.id, Object.fromEntries(SEGMENTS.map(s => [s, doc.damage?.[p.id] ? false : dc!.branchCurrents[`${p.id}.${s}`] == null ? null : dc!.branchCurrents[`${p.id}.${s}`]! > 1e-6])));
         }

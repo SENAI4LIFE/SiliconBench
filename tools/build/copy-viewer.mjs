@@ -1,4 +1,3 @@
-// Copies the empty single-file viewer template into dist so the app can export HTML viewers.
 import { copyFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 

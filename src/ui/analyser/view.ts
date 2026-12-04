@@ -214,7 +214,7 @@ export class LogicAnalyser {
         try {
           const cycle = decimalCycles(read(key), this.hz);
           if (Number.isFinite(cycle) && cycle >= 0 && cycle <= Number.MAX_SAFE_INTEGER) this.cursors[i] = cycle;
-        } catch { /* Keep the cursor when the input is invalid. */ }
+        } catch { }
         this.syncCursors(); this.draw(true);
       };
     });
@@ -342,7 +342,7 @@ export class LogicAnalyser {
 
   private updateTable(comparisons: Map<string, TimeRange[]>, range: TimeRange) {
     const table = $(this.root, "[data-an=table]");
-    // Keep mapping controls mounted while values update so keyboard focus survives live capture.
+    // Keep controls mounted to preserve focus during capture.
     const key = JSON.stringify([this.reference?.signals ?? [], this.ports]);
     if (key !== this.tableKey) {
       this.tableKey = key;

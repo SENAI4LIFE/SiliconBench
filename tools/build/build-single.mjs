@@ -32,7 +32,6 @@ Builds one self-contained HTML file from dist-single (run "npm run build:single"
   process.exit(0);
 }
 
-// A page with a preloaded project is a finished-project viewer (read-only, lean runtime) unless --editor asks for the full app.
 const viewerPage = !!(a.template || (a.project && !a.editor && !a["legacy-api"]));
 const dist = join(root, viewerPage ? "dist-viewer" : "dist-single");
 const entry = join(dist, viewerPage ? "viewer.html" : "index.html");
@@ -71,7 +70,7 @@ if (a.title) html = html.replace(/<title>[^<]*<\/title>/, () => `<title>${escAtt
 
 const boot = `<script id="siliconbench-boot">(function(){var el=document.getElementById("siliconbench-app");if(typeof DecompressionStream==="undefined"){document.body.insertAdjacentHTML("beforeend","<p style=\\"font:16px sans-serif;margin:2em\\">This page needs a newer browser: Chrome or Edge 80, Firefox 113 or Safari 16.4.</p>");return}function unpack(carrier){var bin=Uint8Array.from(atob(carrier.textContent),function(c){return c.charCodeAt(0)});return new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream("gzip"))).text()}var css=document.getElementById("siliconbench-css");Promise.all([unpack(el),css?unpack(css):null]).then(function(parts){if(css)document.getElementById("siliconbench-style").textContent=parts[1];var s=document.createElement("script");s.textContent=parts[0];document.body.appendChild(s)})})();</script>`;
 const extension = a.extension ? `<script type="application/octet-stream" id="siliconbench-extension">${Buffer.from(readFileSync(a.extension, "utf8"), "utf8").toString("base64")}</script>\n` : "";
-// Full single-file pages carry the separate viewer runtime for smaller offline exports.
+// Embed the smaller viewer runtime for offline exports.
 const viewerFile = join(root, "dist-viewer", "template.html");
 const viewer = !viewerPage && existsSync(viewerFile) ? `<script type="application/gzip+base64" id="siliconbench-viewer-template">${pack(readFileSync(viewerFile, "utf8"))}</script>\n` : "";
 const body = `${extension}${viewer}<script type="application/gzip+base64" id="siliconbench-data">${a.template ? "" : pack(JSON.stringify(data))}</script>

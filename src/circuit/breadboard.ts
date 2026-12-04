@@ -7,7 +7,7 @@ import { chipTable } from "./parts/logic.ts";
 
 // Common 14-size pre-formed kits, measured between the bent legs in hole pitches.
 export const KIT_LENGTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 20, 30, 40, 50] as const;
-// User-editable palette; kit manufacturers do not share a length/colour standard.
+// Kit colours have no standard length mapping.
 export const KIT_COLOURS = ["#d93636", "#e87822", "#e8c400", "#65a833", "#168f78", "#2563eb", "#9333ea", "#a34c91", "#884b2e", "#777777", "#ffffff", "#1f2937", "#cf718c", "#38bdf8"];
 export interface Hole { key: string; id: string; board: string; point: Point; strip: string[]; rail: boolean }
 export interface AssemblyIndex { holes: Map<string, Hole>; at: Map<string, Hole>; occupied: Map<string, string[]>; hosts: { part: PartInst; def: PartDef }[] }
@@ -54,7 +54,7 @@ function railPathFree(doc: CircuitDoc, index: AssemblyIndex, a: Hole, b: Hole, e
   return true;
 }
 
-/** Construct once per gesture. Candidate seating only visits the moving pins. */
+/** Build once per gesture to query only moving pins. */
 export function assemblyIndex(doc: CircuitDoc, extra: PartDef[] = [], exclude = new Set<string>()): AssemblyIndex {
   const defs = [...doc.customParts ?? [], ...extra], holes = new Map<string, Hole>(), at = new Map<string, Hole>(), occupied = new Map<string, string[]>();
   const hosts = doc.parts.flatMap(part => { const def = partDef(part.type, defs); return def && isHost(def) ? [{ part, def }] : []; });
@@ -154,12 +154,11 @@ export function connectRails(doc: CircuitDoc, board: string, mode: "top-bottom" 
     const nets = buildNets(result, extra);
     if (nets.net(a[0].key) === nets.net(b[0].key)) continue;
     let wire: WireInst | undefined;
-    // Bridge near the split, using the shortest free aligned pair of holes.
     const candidates = a.filter(h => !index.occupied.has(h.key)).flatMap(ah => b.filter(bh => !index.occupied.has(bh.key) && (Math.abs(ah.point[0] - bh.point[0]) < 1e-6 || Math.abs(ah.point[1] - bh.point[1]) < 1e-6)).map(bh => ({ ah, bh, length: Math.hypot(ah.point[0] - bh.point[0], ah.point[1] - bh.point[1]) }))).sort((a, b) => a.length - b.length);
     for (const { ah, bh } of candidates) {
       if (!railPathFree(result, index, ah, bh, extra)) continue;
       try { wire = makeBreadboardJumper(result, ah.key, bh.key, extra, /^.p/.test(ah.id) ? "#d93636" : "#1f2937"); break; }
-      catch { /* Try another free aligned pair. */ }
+      catch { }
     }
     if (!wire) throw new Error("No free holes for rail jumpers"); result.wires.push(wire);
     index.occupied.set(wire.a, [wire.id]); index.occupied.set(wire.b, [wire.id]);
@@ -167,7 +166,7 @@ export function connectRails(doc: CircuitDoc, board: string, mode: "top-bottom" 
   return result;
 }
 
-/** Compare electrical partitions rather than UnionFind's arbitrary representative names. */
+/** Net representatives can differ between equivalent partitions. */
 export function sameConnections(a: CircuitDoc, b: CircuitDoc, keys: string[], extra: PartDef[] = []): boolean {
   const an = buildNets(a, extra), bn = buildNets(b, extra), forward = new Map<string, string>(), reverse = new Map<string, string>();
   for (const key of keys) { const x = an.net(key), y = bn.net(key); if (forward.has(x) && forward.get(x) !== y || reverse.has(y) && reverse.get(y) !== x) return false; forward.set(x, y); reverse.set(y, x); } return true;
@@ -180,9 +179,9 @@ export function autoArrange(doc: CircuitDoc, board: string, selected: ReadonlySe
   const moving = result.parts.filter(p => selected.has(p.id) && !isHost(partDef(p.type, defs)!)).sort((a, b) => a.id.localeCompare(b.id, "en"));
   if (!moving.length) throw new Error("Select a breadboard and parts");
   const keys = doc.parts.flatMap(p => { const d = partDef(p.type, defs)!; return isHost(d) ? [] : d.pins.map(pin => pinKey(p.id, pin.id)); });
-  // Each destination strip is reserved for one original net, including unselected residents and wires.
+  // Reserve each strip for a single original net, including unselected residents.
   const base = assemblyIndex(result, extra, new Set(moving.map(p => p.id))), ownership = new Map<string, string>();
-  // Power rails remain physical connection points even if no component uses them yet.
+  // Unused power rails still count as connection points.
   for (const { part } of base.hosts) for (const rail of railGroups(base, part.id)) keys.push(rail[0].key);
   for (const hole of base.holes.values()) if (base.occupied.has(hole.key)) ownership.set(hole.strip[0], original.net(hole.key));
   const reserved = new Map<string, string>(); let column = 1;
@@ -210,7 +209,6 @@ export function autoArrange(doc: CircuitDoc, board: string, selected: ReadonlySe
     }
     if (!placed) throw new Error("No space preserving connectivity");
   }
-  // Board wire ends follow their original net into a free hole of a destination strip.
   const destinations = new Map<string, Hole[]>();
   for (const [key, holeKey] of reserved) { const net = original.net(key), hole = base.holes.get(holeKey)!; destinations.set(net, [...destinations.get(net) ?? [], ...hole.strip.map(k => base.holes.get(k)!)]); }
   const current = assemblyIndex(result, extra);
@@ -223,7 +221,7 @@ export function autoArrange(doc: CircuitDoc, board: string, selected: ReadonlySe
     wire[end] = free.key; current.occupied.set(free.key, [wire.id]); delete wire.route;
     if (wire.style === "breadboard") { try { const checked = makeBreadboardJumper({ ...result, wires: result.wires.filter(w => w.id !== wire.id) }, wire.a, wire.b, extra, wire.color); wire.color = checked.color; } catch { wire.style = "flexible"; } }
   }
-  // Retain every original component connection, including connections through unselected parts.
+  // Preserve connections through unselected parts.
   const byNet = new Map<string, string[]>();
   for (const key of keys) { const net = original.net(key); byNet.set(net, [...byNet.get(net) ?? [], key]); }
   for (const group of byNet.values()) for (const key of group.slice(1)) {

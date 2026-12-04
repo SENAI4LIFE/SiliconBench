@@ -1,9 +1,6 @@
 #!/usr/bin/env node
 // Local bridge between SiliconBench and GHDL (GPL-2.0, installed separately).
-// The HDL editor sends VHDL sources; the bridge runs `ghdl -a` on each file in order and
-// `ghdl --synth --out=verilog` on the top entity, then returns the structural Verilog netlist,
-// the same flow as tools/cli/package_project.py. Sources stay on this computer.
-//
+// Analyse VHDL in source order and keep it on the local machine.
 //   node tools/bridges/ghdl-bridge.mjs [--port 8767] [--ghdl path/to/ghdl]
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -23,7 +20,7 @@ const GENERIC = /^[A-Za-z][A-Za-z0-9_]{0,63}=[A-Za-z0-9_.'"+-]{1,64}$/;
 const STANDARDS = new Set(["08", "93c", "87"]);
 const children = new Set();
 
-/** Mirrors validateSources and validateVhdlOptions in src/core/synth.ts; the bridge never trusts the page. */
+/** Validate again at the bridge trust boundary. */
 function checkRequest(m) {
   if (!Array.isArray(m.files) || m.files.length < 1 || m.files.length > LIMITS.count) return "Send between 1 and 32 VHDL files";
   const names = new Set();
@@ -87,7 +84,7 @@ function session(conn) {
       send({ type: "error", id: m.id, message: e instanceof Error ? e.message : String(e), log: log.slice(-LIMITS.log) });
     } finally {
       busy = false; current = null;
-      if (dir) try { rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch { /* left for the OS temp cleanup */ }
+      if (dir) try { rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch { }
     }
   };
   conn.onMessage = (m) => { onMessage(m); };

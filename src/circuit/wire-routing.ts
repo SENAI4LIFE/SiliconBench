@@ -23,7 +23,6 @@ export function crossesBody(p: Point, q: Point, r: Body): boolean {
   return t1 - t0 > 1e-9;
 }
 
-/** Waypoints that lead a flexible jumper out from under part bodies and around them. */
 export function avoidBodies(a: Point, b: Point, bodies: readonly Body[], clearance = BODY_CLEARANCE, limit = 48): Point[] {
   if (Math.hypot(b[0] - a[0], b[1] - a[1]) < EPS) return [];
   const grown = bodies.map(o => ({ x: o.x - clearance, y: o.y - clearance, w: o.w + 2 * clearance, h: o.h + 2 * clearance }));
@@ -84,7 +83,7 @@ function rounded(points: Point[]): Point[] {
   return out.filter((p, i) => !i || Math.hypot(p[0] - out[i - 1][0], p[1] - out[i - 1][1]) > EPS);
 }
 
-/** All geometry uses board units: one unit is a 0.1 inch hole pitch. Unrouted flexible jumpers go around the given part bodies, each lane a little farther out. */
+/** One board unit is a 0.1 in hole pitch. */
 export function wireGeometry(wire: WireInst, a: Point, b: Point, bodies?: readonly Body[], lane = 0): WireGeometry {
   if (bodies?.length && (wire.style ?? "flexible") === "flexible" && !wire.route?.length) {
     const plain = wireGeometry(wire, a, b), xs = plain.points.map(p => p[0]), ys = plain.points.map(p => p[1]);
@@ -116,7 +115,7 @@ export function wireGeometry(wire: WireInst, a: Point, b: Point, bodies?: readon
   return { wire, points, insertAt };
 }
 
-/** Unique corridor rows and columns; terminal escapes stop before adjacent contacts. */
+/** Terminal escapes stop before adjacent contacts. */
 export function tidyWires(wires: WireInst[], endpoints: ReadonlyMap<string, Point>): WireInst[] {
   const contacts = new Map<string, Point>();
   for (const w of wires) for (const key of [w.a, w.b]) { const p = endpoints.get(key); if (p) contacts.set(key, p); }
@@ -179,7 +178,7 @@ export function tidyWires(wires: WireInst[], endpoints: ReadonlyMap<string, Poin
 
 interface Segment { wire: number; index: number; a: Point; b: Point }
 const cross = (a: Point, b: Point) => a[0] * b[1] - a[1] * b[0];
-/** Walk cells along the segment, avoiding the quadratic area of diagonal bounds. */
+/** Segment traversal avoids scanning the entire diagonal bounding box. */
 function cells(a: Point, b: Point): string[] {
   const size = 8, dx = b[0] - a[0], dy = b[1] - a[1], sx = Math.sign(dx), sy = Math.sign(dy);
   let x = Math.floor(a[0] / size), y = Math.floor(a[1] / size);

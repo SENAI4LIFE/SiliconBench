@@ -1,21 +1,10 @@
-/**
- * SSD1306 128 x 64 OLED controller, I2C interface (Solomon Systech SSD1306 datasheet rev 1.1).
- * Modelled: the command set of section 9 (fundamental, scrolling setup, addressing, hardware
- * configuration, timing and charge pump), the three GDDRAM addressing modes of section 10.1.3,
- * segment remap, COM scan direction, display offset, start line, multiplex ratio, inversion,
- * entire-display-on and display on/off. The I2C framing follows section 8.1.5: a control byte
- * (Co, D/C#) precedes each command or data stream.
- * 4-wire SPI (section 8.1.3): SDIN is shifted in MSB first on each rising SCLK edge while CS# is low, and D/C# is
- * sampled with the eighth bit. RES# low returns the registers to their reset values (section 8.9); GDDRAM is kept.
- * Not modelled: scrolling motion (the setup bytes are accepted and ignored), contrast and
- * pre-charge levels (stored, not rendered as brightness), fade/blink, reads, and 3-wire SPI/8080/6800 modes.
- */
+/** SSD1306 rev 1.1 §§8.1.3, 8.1.5, 8.9, 9, 10.1.3. I²C and 4-wire SPI only. Scrolling motion, brightness, fade/blink and reads are unmodelled. */
 import type { I2cTarget } from "../../mcu/avr.ts";
 
 export const SSD1306_WIDTH = 128;
 export const SSD1306_HEIGHT = 64;
 
-/** Bytes that follow each command opcode, from the command table (section 9). */
+/** Command argument counts from datasheet §9. */
 function argCount(op: number): number {
   if ([0x81, 0x20, 0xa8, 0xd3, 0xd5, 0xd9, 0xda, 0xdb, 0x8d, 0xa3].includes(op)) return 1;
   if (op === 0x21 || op === 0x22) return 2;
@@ -31,19 +20,17 @@ export class Ssd1306 {
   colStart = 0; colEnd = 127; pageStart = 0; pageEnd = 7;
   col = 0; page = 0;
   segRemap = false; comReverse = false; offset = 0; startLine = 0; multiplex = 63; chargePump = false;
-  /** Bumped on every change that affects the rendered image. */
   revision = 0;
   private pending: number[] = [];
   private need = 0;
-  /** RES# (section 8.9): registers back to their reset values; GDDRAM content is not cleared. */
+  /** RES# preserves GDDRAM (datasheet §8.9). */
   hardReset() {
     Object.assign(this, { on: false, invert: false, entireOn: false, contrast: 0x7f, mode: 2, colStart: 0, colEnd: 127, pageStart: 0, pageEnd: 7, col: 0, page: 0,
       segRemap: false, comReverse: false, offset: 0, startLine: 0, multiplex: 63, chargePump: false, pending: [], need: 0, addressed: false, control: "control" });
     this.revision++;
   }
-  /** One SPI byte with the D/C# level sampled at its eighth bit (1 = display data). */
+  /** Sample D/C# with SPI bit eight. High means display data. */
   spiByte(byte: number, dc: 0 | 1) { if (dc) this.data(byte); else this.command(byte); }
-  // I2C transaction state
   private addressed = false;
   private control: "control" | "command" | "data" = "control";
   private continuation = false;
@@ -51,16 +38,14 @@ export class Ssd1306 {
   readonly address: number;
   constructor(address = 0x3c) { this.address = address; }
 
-  /** I2C START or repeated START. */
   start() { this.addressed = false; this.control = "control"; }
   stop() { this.addressed = false; }
-  /** Address phase; returns ACK. Reads (R/W# = 1) are not supported and are NACKed. */
+  /** Reads (R/W# = 1) receive NACK. */
   connect(address: number, write: boolean): boolean {
     this.addressed = write && address === this.address;
     this.control = "control";
     return this.addressed;
   }
-  /** One byte after the address; returns ACK. */
   write(byte: number): boolean {
     if (!this.addressed) return false;
     if (this.control === "control") {
@@ -123,17 +108,16 @@ export class Ssd1306 {
     }
   }
 
-  /** Whether the panel emits light at all: display ON and the charge pump enabled (section 2.1, application note). */
+  /** Display and charge pump must both be on (application note §2.1). */
   get lit() { return this.on && this.chargePump; }
 
-  /** Rendered panel, row-major, 1 = pixel lit, after remap, scan direction, offset, start line and multiplex. */
+  /** Row-major pixels, with 1 for lit. */
   pixels(): Uint8Array {
     const out = new Uint8Array(SSD1306_WIDTH * SSD1306_HEIGHT);
     if (!this.lit) return out;
     const rows = this.multiplex + 1;
     for (let y = 0; y < SSD1306_HEIGHT; y++) {
-      // Modules mount the panel so that SEG127/COM63 face the top-left corner: the Adafruit and U8g2 initialisation
-      // (A1h segment remap, C8h COM scan decrement) shows an upright image; A0h/C0h show it rotated by 180 degrees.
+      // SEG127/COM63 face top-left, so Adafruit and U8g2 use A1h/C8h for upright output.
       const com = this.comReverse ? y : SSD1306_HEIGHT - 1 - y;
       if (com >= rows) continue;
       const line = (com + this.offset + this.startLine) % 64;
@@ -147,7 +131,7 @@ export class Ssd1306 {
     return out;
   }
 
-  /** Compact transport form: 1024 bytes of packed rows (MSB = leftmost pixel), base64. */
+  /** Base64 of 1024 packed row bytes, MSB leftmost. */
   frame(): string {
     const px = this.pixels(), packed = new Uint8Array(px.length / 8);
     for (let i = 0; i < px.length; i++) if (px[i]) packed[i >> 3] |= 0x80 >> (i & 7);
@@ -157,11 +141,7 @@ export class Ssd1306 {
   }
 }
 
-/**
- * Bit-level I2C receiver for software (bit-banged) masters, fed with the SCL/SDA levels after each
- * electrical update. START/STOP follow the I2C-bus specification (UM10204) section 3.1.4; data is
- * sampled on SCL rising edges, MSB first, with the ninth clock as the acknowledge slot.
- */
+/** START/STOP follow UM10204 §3.1.4. The receiver samples on rising SCL, with ACK on clock nine. */
 export class I2cBitDecoder {
   private scl: 0 | 1 | null = null;
   private sda: 0 | 1 | null = null;
@@ -189,7 +169,7 @@ export class I2cBitDecoder {
   }
 }
 
-/** Bit-level 4-wire SPI receiver for software (shiftOut) masters: SSD1306 datasheet section 8.1.3, figure 8-5. */
+/** 4-wire SPI follows the SSD1306 datasheet §8.1.3, fig. 8-5. */
 export interface SpiTarget { spiByte(byte: number, dc: 0 | 1): void }
 export class SpiBitDecoder {
   private sck: 0 | 1 | null = null;

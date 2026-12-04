@@ -15,17 +15,13 @@ class UnionFind {
 }
 
 export interface Nets {
-  /** Net id of each pin key. */
   net: (key: string) => string;
-  /** Pin keys of each part that sit on a hole, with that hole's key. */
   seated: Map<string, string>;
-  /** Holes with parts in them that still need soldering. */
   unsoldered: string[];
   joints: Map<string, Joint>;
   defs: Map<string, PartDef>;
 }
 
-/** Builds the electrical nets: board strips, wires, parts seated in holes and solder joints. */
 export function buildNets(doc: CircuitDoc, extra: PartDef[] = []): Nets {
   const uf = new UnionFind();
   const defs = new Map<string, PartDef>();

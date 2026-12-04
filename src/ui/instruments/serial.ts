@@ -10,7 +10,7 @@ export function parseSerialLine(line: string): SerialValue[] {
   return [...values].map(([name, value]) => ({ name, value }));
 }
 
-/** Bounded history; only complete lines become samples. Pause discards incoming data. */
+/** Only complete lines become samples. Pause discards input. */
 export class SerialPlot {
   readonly names: string[] = [];
   readonly rows: Map<string, number>[] = [];
@@ -43,14 +43,14 @@ export class SerialPlot {
       added = text.slice(this.previous.length);
     }
     else {
-      // The monitor retains its last 8000 characters. Recover the overlapping suffix.
+      // Recover overlap with the monitor's 8000-character window.
       let overlap = Math.min(this.previous.length, text.length);
       while (overlap && !text.startsWith(this.previous.slice(-overlap))) overlap--;
       if (overlap) added = text.slice(overlap);
       else {
         if (!this.paused) this.clear();
         else { this.pending = ""; this.skipLine = false; }
-        // Without producer offsets a full retained buffer may begin mid-record.
+        // Without offsets, a full buffer may begin mid-record.
         this.skipLine = text.length >= 8000;
         added = text;
       }
@@ -84,6 +84,6 @@ export function plotRange(rows: Map<string, number>[]): [number, number] {
   for (const row of rows) for (const value of row.values()) { lo = Math.min(lo, value); hi = Math.max(hi, value); }
   if (!Number.isFinite(lo)) return [0, 1];
   const pad = hi === lo ? Math.max(1, Math.abs(lo) * 0.05) : (hi - lo) * 0.05;
-  // Avoid overflowing when valid serial numbers approach Number.MAX_VALUE.
+  // Avoid overflow near Number.MAX_VALUE.
   return [Math.max(-Number.MAX_VALUE, lo - pad), Math.min(Number.MAX_VALUE, hi + pad)];
 }

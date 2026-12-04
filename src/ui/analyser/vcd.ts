@@ -46,14 +46,13 @@ export function exportVcd(wave: Waveform, hz: number): string {
     }
   });
   lines.push("$upscope $end", "$enddefinitions $end");
-  // Unknown before the retained capture, rather than extending its initial value back to zero.
+  // Values before the retained capture are unknown.
   lines.push("#0", "$dumpvars", ...wave.signals.map((p, i) => p.width === 1 ? `x${identifier(i)}` : `bx ${identifier(i)}`), "$end");
   for (const [time, changes] of [...events].sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)) lines.push(`#${time}`, ...changes);
   lines.push(`#${ticks(wave.end)}`);
   return lines.join("\n") + "\n";
 }
 
-/** Token based parsing accepts GHDL scopes, aliases, dump directives and multiline headers. */
 export function importVcd(source: string, hz: number): Waveform {
   vcdTimescale(hz);
   if (source.length > MAX_VCD_BYTES) throw new Error("VCD file is too large");

@@ -1,5 +1,5 @@
 // Usage: node tools/pcb/pcb-convert.mjs <directory containing the four official CAD files>
-// Only derived geometry and attribution notices are written; CAD files remain outside the repository.
+// Keep source CAD outside the repository.
 import { readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
 import { join, basename, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -35,7 +35,7 @@ const k = (n, tag) => ks(n, tag)[0];
 const xy = n => point(n[1], n[2]);
 const rotate = (p, angle) => [p[0] * Math.cos(angle * rad) - p[1] * Math.sin(angle * rad), p[0] * Math.sin(angle * rad) + p[1] * Math.cos(angle * rad)];
 
-// Circular curves remain SVG arcs. Polygonal outlines sample arcs at <= 2 degrees.
+// SVG keeps exact arcs. Outlines approximate them at ≤2° steps.
 function curved(a, b, degrees) {
   if (!degrees) return { a, b };
   const theta = degrees * rad, dx = b[0] - a[0], dy = b[1] - a[1];
@@ -92,7 +92,6 @@ export function parseKicad(text) {
       padBounds.push([pos[0] - size[0] / 2, pos[1] - size[1] / 2], [pos[0] + size[0] / 2, pos[1] + size[1] / 2]);
     }
     if (!body.length || Math.min(...body.map(p => p[0])) === Math.max(...body.map(p => p[0])) || Math.min(...body.map(p => p[1])) === Math.max(...body.map(p => p[1]))) body = padBounds;
-    // Logos are silkscreen, not populated components. Mechanical footprints were retained as holes.
     if (/logos:/i.test(fp[1])) { out.omitted.push('silkscreen logo'); continue; }
     if (!body.length) { out.omitted.push(`${ref} (${fp[1]}: documentation only)`); continue; }
     const xs = body.map(p => p[0]), ys = body.map(p => p[1]);
@@ -108,7 +107,6 @@ export function parseKicad(text) {
   return out;
 }
 
-/** Adapts a PcbDocument (PADS importer) to the converter's raw shape: part bodies from their own decal outlines. */
 export function rawFromDocument(doc) {
   const out = { tracks: [], fills: [], vias: [], pads: [], parts: [], edges: [], silk: [], holes: [], texts: [], omitted: [...doc.warnings] };
   const side = l => /^B\./.test(l) ? 'bottom' : /^F\./.test(l) ? 'top' : l;
@@ -136,9 +134,9 @@ export function rawFromDocument(doc) {
   const graphics = new Map();
   for (const layer of doc.layers) if (layer.kind === 'silk' || layer.kind === 'other') for (const path of layer.paths) if (path.component) { const list = graphics.get(path.component) ?? []; list.push(...path.points); graphics.set(path.component, list); }
   for (const part of doc.parts) {
-    // Body extent in the part's own frame, so the rendered body rotates about its real centre.
+    // Measure in the part's local frame to preserve its rotation centre.
     const inverse = q => { const dx = q[0] - part.position[0], dy = q[1] - part.position[1], x = part.side === 'bottom' ? -dx : dx; return rotate([x, dy], -part.rotation); };
-    // Module antennas and connector shells genuinely overhang the PCB edge, so the outline is not clipped.
+    // Preserve overhanging antennas and connector shells.
     let local = (graphics.get(part.ref) ?? []).map(inverse);
     const padLocal = doc.pads.filter(q => q.part === part.ref).flatMap(q => { const c = inverse(q.at), h = Math.max(q.size[0], q.size[1]) / 2; return [[c[0] - h, c[1] - h], [c[0] + h, c[1] + h]]; });
     if (!local.length || Math.min(...local.map(q => q[0])) === Math.max(...local.map(q => q[0]))) local = padLocal;
@@ -163,7 +161,7 @@ function polygon(edges) {
     }
     loops.push(loop);
   }
-  // Edge.Cuts also contains closed internal cutouts: the largest loop is the perimeter.
+  // The largest Edge.Cuts loop encloses internal cutouts.
   const area = p => Math.abs(p.reduce((a, q, i) => { const r = p[(i + 1) % p.length]; return a + q[0] * r[1] - r[0] * q[1]; }, 0));
   return loops.sort((a, b) => area(b) - area(a));
 }
@@ -302,7 +300,6 @@ function correspondences(type) {
   return pairs;
 }
 
-// Enumerate orthogonal rotations/reflections with a fixed 1/2.54 scale, and fit translation.
 export function fitHeaders(pairs) {
   let best;
   for (const swap of [false, true]) for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
@@ -317,11 +314,10 @@ export function fitHeaders(pairs) {
 }
 
 export function convert(type, raw, source) {
-  // KiCad uses a Y-down frame; Eagle and PADS use Y-up. A top view must never mirror the board.
+  // KiCad is Y-down, Eagle and PADS are Y-up. Preserve top-view handedness.
   const yUp = type !== 'icebreaker';
   const loops = polygon(raw.edges), perimeter = loops[0];
   // Non-collinear reference header positions, in the real outline's (-.5,-.5) frame.
-  // Unlike the previous illustration these preserve the actual pitch and row spacing.
   const anchors = {
     'arduino-nano': [['P1', [15, 0]], ['P15', [1, 0]], ['P30', [15, 6]]],
     'arduino-uno-r3': [['SCL', [18.796 / grid - 0.5, 0.5]], ['D0', [24.5, 0.5]], ['NC', [10.5, 19.5]]],
@@ -336,15 +332,13 @@ export function convert(type, raw, source) {
   const m = fit.matrix, det = m[0] * m[3] - m[1] * m[2], flip = det;
   if (fit.error > 1e-10 || det !== (yUp ? -1 : 1)) throw Error(`Unexpected header orientation or pitch for ${type}`);
   let [ox, oy] = fit.offset;
-  // PADS boards plug into breadboards: anchors fix orientation and pitch, then whole-pitch shifts bring the
-  // outline's top-left to about (-0.5, -0.5) while header pins stay exactly on the 0.1 in grid.
+  // Shift PADS outlines by whole pitches to keep headers on the 0.1 in breadboard grid.
   if (type.startsWith('esp32')) {
     const pts = perimeter.map(p => [(m[0] * p[0] + m[1] * p[1]) / grid + ox, (m[2] * p[0] + m[3] * p[1]) / grid + oy]);
     ox += Math.round(-0.5 - Math.min(...pts.map(p => p[0]))); oy += Math.round(-0.5 - Math.min(...pts.map(p => p[1])));
   }
   const exact = p => [(m[0] * p[0] + m[1] * p[1]) / grid + ox, (m[2] * p[0] + m[3] * p[1]) / grid + oy];
   const map = p => exact(p).map(round);
-  // Source angles are counter-clockwise in the source frame; rendered angles follow the mapped direction.
   const textAngle = a => { const c = Math.cos(a * rad), s = Math.sin(a * rad), r = Math.atan2(m[2] * c + m[3] * s, m[0] * c + m[1] * s) / rad; return Math.abs(r) < 1e-9 ? 0 : r; };
   const key = p => `${p[0]},${p[1]}`;
   const path = edges => {
@@ -402,12 +396,11 @@ export function convert(type, raw, source) {
     })),
     parts: raw.parts.map(p => { const [x, y] = map(p.at); return { ref: p.ref, value: p.value, package: p.package, x, y, w: round(p.w / grid), h: round(p.h / grid), rot: round(textAngle(p.rot)), side: p.side }; }),
     silk: (() => {
-      // Dense bottom artwork (logos, hatching) is faint in the top view; it is dropped when it would dominate the module.
+      // Drop dense bottom artwork when it obscures the module from above.
       const top = path(raw.silk.filter(e => e.side === 'top')), bottom = path(raw.silk.filter(e => e.side === 'bottom'));
       if (bottom.length > 40_000) omittedSilk.push(`bottom silkscreen artwork (${bottom.length} path bytes)`);
       return { top, bottom: bottom.length > 40_000 ? '' : bottom };
     })(),
-    // Printed silkscreen text only (designators and board markings), compacted to the fields the renderer reads.
     texts: (raw.texts??[]).filter(t=>/SilkS|silk|tPlace|bPlace|tNames|bNames|Names/i.test(t.layer??'silk')&&String(t.text??'').trim()).map(t=>Object.fromEntries(Object.entries({at:map(t.at),text:t.text,size:round(t.size/grid),rotation:round(textAngle(t.rotation)),side:t.side,hidden:t.hidden||undefined,anchor:t.anchor==='middle'?undefined:t.anchor,part:t.part,role:t.role}).filter(([,v])=>v!==undefined))),
     holes: raw.holes.map(([x, y, r]) => [...map([x, y]), round(r / grid)]), pinPads
   };

@@ -97,7 +97,7 @@ function numberValue(tok: { w: number; base: string; d: string }): bigint {
   // High impedance cannot be modelled by a two-state simulator.
   if (/[z?]/i.test(tok.d)) throw new NetlistError("Model limit: high-impedance (Z) literals are not supported");
   if (tok.d.length > MAX_LITERAL_DIGITS) throw new NetlistError(`Model limit: literals may contain at most ${MAX_LITERAL_DIGITS} digits`);
-  // X is a synthesis don't-care (GHDL emits it for unused case defaults); the tool may pick any value, so it is taken as 0.
+  // Synthesis don't-cares resolve to 0, including GHDL's unused case defaults.
   const digits = tok.d.toLowerCase().replace(/x/g, "0"), mask = (1n << BigInt(tok.w)) - 1n;
   let v = 0n;
   for (const ch of digits) {
@@ -372,7 +372,6 @@ export function compile(text: string, options: CompileOptions = {}): Simulation 
   const names = Object.keys(d.signals);
   const index = dict<number>();
   names.forEach((n, i) => { index[n] = i; });
-  // A full-width copy between equal-width signals shares one slot instead of running as a statement.
   const fixed = new Set(d.ports.filter((x) => x.dir === "input").map((x) => x.name));
   for (const s of d.seq) targetsOf(s.c, fixed);
   for (const i of d.init) targetsOf(i, fixed);
@@ -571,7 +570,7 @@ export function compile(text: string, options: CompileOptions = {}): Simulation 
     return list;
   };
   const overlaps = (x: Range, y: Range) => x[0] === y[0] && x[1] <= y[2] && y[1] <= x[2];
-  // Reads after a blocking write depend on the newly assigned value, not the prior settle.
+  // Reads after a blocking write see the written value.
   const uncovered = (reads: Range[], written: Range[]) => written.reduce((rs, w) => rs.flatMap((r): Range[] => {
     if (!overlaps(r, w)) return [r];
     return [...(r[1] < w[1] ? [[r[0], r[1], w[1] - 1] as Range] : []), ...(r[2] > w[2] ? [[r[0], w[2] + 1, r[2]] as Range] : [])];
@@ -700,7 +699,7 @@ export function compile(text: string, options: CompileOptions = {}): Simulation 
         else { const bit = 2 ** clockBit, value = v[at] as number, set = Math.floor(value / bit) % 2 === 1; v[at] = high ? (set ? value : value + bit) : (set ? value - bit : value); }
       };
       if (!settled) { clock(false); f.comb(); settled = true; }
-      // When no register reads a signal derived from the clock, the clock-high settle cannot change any register update.
+      // Clock-high settle is needed only if a register reads clock-derived data.
       if (phaseFree) { for (let i = 0; i < cycles; i++) { f.edge(); f.comb(); } return; }
       for (let i = 0; i < cycles; i++) { clock(true); f.comb(); f.edge(); f.comb(); clock(false); f.comb(); }
     },

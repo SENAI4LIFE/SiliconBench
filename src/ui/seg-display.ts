@@ -20,7 +20,6 @@ function digit(ch: string, i: number, name: string): string {
     <span class="sb-seg7-pos">${esc(name)}</span></button>`;
 }
 
-/** A row of seven-segment digits that steps through readings; hovering or focusing a digit explains it. */
 export function renderDisplay(el: HTMLElement, title: string | undefined, positions: string[], cases: DisplayCase[]) {
   let current = 0, focused = -1;
   const id = `sb-seg7-${Math.random().toString(36).slice(2, 8)}`;

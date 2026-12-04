@@ -72,7 +72,7 @@ const decode = (s: string) => s.replace(/&(?:quot|apos|lt|gt|amp|#\d+|#x[\da-f]+
     '&quot;':'"','&apos;':"'",'&lt;':'<','&gt;':'>','&amp;':'&'
   }
   [entity]!);
-});// Eagle's XML contains no mixed-content geometry. Ignore the DTD and never resolve entities.
+});// Skip the DTD and forbid entity resolution.
 export function xml(text: string): XmlNode {
   checkPcbText(text);
   let count = 0;
@@ -380,7 +380,7 @@ export function parseEagleDocument(text: string, name = "PCB"): PcbDocument {
   const copperStack=layerSetup ? new Set((layerSetup.match(/\d+/g)??[]).map(Number)) : undefined;
   for(const n of descendants(tree,"layer")) {
     const number=+n.a.number;
-    // The layer table includes unused routing layers; only the design-rule stack is physical copper.
+    // Only design-rule stack layers represent physical copper.
     if(number>=1&&number<=16&&(copperStack ? !copperStack.has(number) : n.a.active==="no"))continue;
     const l=pcbLayer(d,layerName(n.a.number));
     l.name=n.a.name || l.id;
@@ -479,7 +479,7 @@ export function parseEagleDocument(text: string, name = "PCB"): PcbDocument {
   for(const t of raw.texts)pcbLayer(d,t.layer).texts.push(t);
   if(d.drills.length)pcbLayer(d,"Drill","drill");
   d.outline=stitchPcbOutline(d.outline);
-  // Keep physical copper even without tracks: pads and vias still reference these layers.
+  // Pads and vias can reference layers with no tracks.
   d.layers=d.layers.filter(l=>l.kind==="copper"||l.kind==="drill"||l.paths.length>0||l.texts.length>0);
   indexPcbNets(d);
   return assertPcb(d);

@@ -36,12 +36,9 @@ export interface PartDef {
   props?: Record<string, PropDef>;
   source?: { label: string; url: string };
   note?: string;
-  /** Processor or FPGA. */
   mcu?: string;
-  /** What the simulator does with this board. */
   run?: string;
   licence?: string;
-  /** Schematics, datasheets and design files. */
   docs?: { label: string; url: string }[];
   style?: BoardStyle;
   family?: string;

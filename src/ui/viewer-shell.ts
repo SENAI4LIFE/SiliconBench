@@ -3,7 +3,6 @@ import { esc } from "./dom.ts";
 import { t } from "./i18n.ts";
 import { icon } from "./icons.ts";
 
-/** The exported page offers only actions on the finished project. */
 export function viewerShellMarkup(embedded: Embedded): string {
   return `<header class="sb-topbar">
     <div class="sb-brand"><b data-title>${esc(embedded.options?.title ?? "SiliconBench")}</b><span class="sb-sep">/</span><span data-subtitle>${esc(embedded.options?.subtitle ?? t("Project viewer"))}</span></div>

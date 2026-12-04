@@ -26,7 +26,6 @@ export function imageDimensions(bytes: Uint8Array): [number, number] {
 /** Validate every allocation source before passing untrusted input to Three.js. */
 export function validateGltfAllocations(data: ArrayBuffer): void {
   if (data.byteLength > GLTF_LIMITS.bytes) fail();
-  // glTF is a schema-based interchange document; validate collections before use.
   const { json: parsed, binary } = readGltfJson(data);
   const json = parsed as unknown as Record<string, any>;
   const list = (key: string): any[] => { const v = json[key]; if (v === undefined) return []; if (!Array.isArray(v) || v.length > 10000) return fail(); return v; };

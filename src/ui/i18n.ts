@@ -767,7 +767,7 @@ export function setLang(l: Lang) {
   if (typeof document !== "undefined") { document.documentElement.lang = l === "pt" ? "pt-BR" : "en"; translateDocument(document.body); }
 }
 
-/** Translate existing interface nodes in place, preserving active sessions and listeners. */
+/** Translate in place to preserve sessions and listeners. */
 export function translateDocument(root: Element) {
   const reverse = new Map(Object.entries(dictionaries.pt).map(([en, pt]) => [pt, en]));
   const rendered = [...renderedTranslations].sort((a,b) => b[0].length - a[0].length);
@@ -800,7 +800,7 @@ export function translateDocument(root: Element) {
   walk(root);
 }
 
-// Importer names and notes, needed before the PCB view module loads.
+// Register importer strings before loading the PCB view.
 addTranslations("pt", {
   "SMD; size not specified in source": "SMD; tamanho não especificado na fonte",
   "Package not specified in source": "Encapsulamento não especificado na fonte",
@@ -1011,7 +1011,6 @@ addTranslations("pt", {
   "What the right digit means": "O que o dígito da direita significa"
 });
 
-// HDL editor strings: the HTML viewer has no editor, so they stay out of its bundle.
 if (typeof __VIEWER_BUILD__ === "undefined" || !__VIEWER_BUILD__) addTranslations("pt", {
   "Up to 32 .v/.sv or .vhd/.vhdl files, 1 MiB per file and 4 MiB total. File order is compilation order.": "Até 32 arquivos .v/.sv ou .vhd/.vhdl, com 1 MiB por arquivo e 4 MiB no total. A ordem dos arquivos é a ordem de compilação.",
   "VHDL with GHDL": "VHDL com GHDL",

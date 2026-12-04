@@ -10,12 +10,11 @@ export type DocBlock =
   | { type: "display"; title?: string; positions: string[]; cases: DisplayCase[] }
   | { type: "fsm"; title?: string; port: string; lsb?: number; width?: number; states: FsmState[]; transitions: FsmTransition[] };
 
-/** A state drawn at (x, y); it is current while the port bits [lsb, lsb + width) equal its code. */
+/** Active when port bits [lsb, lsb + width) equal the state code. */
 export interface FsmState { code: number; name: string; x: number; y: number; detail?: string }
-/** An arrow between two state codes. Clicking it applies `set` to the board inputs, then presses `press`. */
+/** Clicking the arrow applies `set` before `press`. */
 export interface FsmTransition { from: number; to: number; label: string; set?: [input: string, index: number, value: number][]; press?: [input: string, index: number]; bend?: number }
 
-/** One reading of a row of seven-segment digits, with what each digit means. */
 export interface DisplayCase { label: string; value: string; notes: string[]; summary?: string }
 
 export const DISPLAY_CHARS = /^[0-9A-Fa-f -]+$/;

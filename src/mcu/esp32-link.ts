@@ -1,4 +1,3 @@
-/** Client for tools/bridges/esp32-bridge.mjs, which runs the firmware in Espressif QEMU and relays its UART. */
 export class Esp32Link {
   serial = "";
   state: "idle" | "connecting" | "running" | "stopped" | "error" = "idle";
@@ -52,7 +51,7 @@ export class Esp32Link {
     this.clearStartup();
     const ws = this.ws;
     this.ws = null;
-    if (ws) { ws.onmessage = ws.onerror = ws.onclose = null; try { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "stop" })); ws.close(); } catch { /* closed */ } }
+    if (ws) { ws.onmessage = ws.onerror = ws.onclose = null; try { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "stop" })); ws.close(); } catch { } }
     if (this.state === "running" || this.state === "connecting") this.state = "stopped";
   }
 

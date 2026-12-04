@@ -73,7 +73,6 @@ export interface CableDef {
   heightMm: number;
   color?: string;
   name?: string;
-  /** What the cable carries, so a connection to the real board can show whether it is plugged in. */
   link?: CableLink;
 }
 
@@ -126,8 +125,7 @@ export function inputCount(i: InputDef): number {
 }
 
 export function safeFilter(filter: unknown): filter is string {
-  // Fixed-width atoms and alternatives only: no quantifiers, backreferences or
-  // nested groups. A single leading negative lookahead supports board exclusions.
+  // Fixed-width atoms and alternatives only, with one optional leading negative lookahead.
   if (typeof filter !== "string" || filter.length > 80) return false;
   const atom = String.raw`(?:[A-Za-z0-9_ .,:/-]|\\[.\[\]$^|/-]|\[[A-Za-z0-9_ -]+\])`;
   const body = `(?:${atom}+)(?:\\|${atom}+)*`;

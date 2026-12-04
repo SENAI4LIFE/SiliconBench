@@ -15,7 +15,7 @@ const pick = <T extends object>(value: T, keys: readonly (keyof T)[]): T =>
   Object.fromEntries(keys.filter(key => value[key] !== undefined).map(key => [key, value[key]])) as T;
 const localPath = /(?:(?:^|[\s"'(=])[A-Za-z]:[\\/]|\\\\[^\\\s]+\\|file:\/\/|(?:^|[\s"'(=])\/(?:[^/\s]+\/)+)/;
 
-/** Board art and geometry stay intact; editor metadata and machine-local references do not travel. */
+/** Strip machine-local references from exports. */
 export function viewerBoard(board: BoardPackage): BoardPackage {
   const clean = (value: unknown): unknown => {
     if (typeof value === "string") return localPath.test(value) ? "" : value;
@@ -29,7 +29,6 @@ export function viewerBoard(board: BoardPackage): BoardPackage {
   return { def: clean(def) as BoardPackage["def"], front: art(board.front), ...(board.back ? { back: art(board.back) } : {}), ...(board.pcbDocument ? { pcbDocument: clean(board.pcbDocument) as BoardPackage["pcbDocument"] } : {}) };
 }
 
-/** Keep only runtime and presentation data; reconstruct constraints without build-machine metadata. */
 export function viewerProject(project: ProjectPackage): ProjectPackage {
   const p = structuredClone(pick(project, ["format", "formatVersion", "name", "board", "clockHz", "netlist", "top", "roles", "roleLabel"]));
   if (project.board && project.constraints) {
@@ -37,7 +36,7 @@ export function viewerProject(project: ProjectPackage): ProjectPackage {
     p.top ||= constraints.top ?? undefined;
     p.constraints = { name: "project.pcf", text: Object.entries(constraints.pins).map(([pin, port]) => `set_io ${port.port}${port.bit === null ? "" : `[${port.bit}]`} ${pin}`).join("\n") };
   }
-  // Match escaped identifiers first: slash characters inside those identifiers are significant.
+  // Match escaped identifiers first so embedded slashes survive.
   if (p.netlist) p.netlist = p.netlist.replace(/\\[^\s]+|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g, text => text.startsWith("\\") ? text : " ");
   if (project.details) p.details = structuredClone(project.details.filter(row => !row.some(value => localPath.test(value))));
   if (project.docs) p.docs = project.docs.map(page => ({ id: page.id, title: page.title, blocks: page.blocks.map(block => {

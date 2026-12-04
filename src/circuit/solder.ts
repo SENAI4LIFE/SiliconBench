@@ -8,28 +8,27 @@ export const ALLOYS = {
 } as const;
 export type Alloy = keyof typeof ALLOYS;
 
-export const AMBIENT = 25; // Heuristic room ambient (°C), not a measured board temperature.
-/** Heuristic thermal time constant of a through-hole pad and lead heated by the iron tip (s). */
+export const AMBIENT = 25; // Heuristic ambient temperature (°C).
+/** Heuristic pad-and-lead thermal time constant (s). */
 export const TAU = 1.0;
-/** Teaching heuristic: the joint is taken as wetted once it passes the liquidus by this margin. Real wetting depends on flux and dwell. */
+/** Wetting uses a liquidus margin heuristic. Actual wetting depends on flux and dwell. */
 export const WETTING_MARGIN = 40;
-/** Teaching heuristic: after this many seconds molten the flux is taken as spent, and solder can run to a neighbouring joint. */
+/** Heuristic molten dwell before flux depletion and solder bridging. */
 export const MAX_MOLTEN = 2.5;
 
-// Heuristic pad damage: continuous time strictly above 400 °C exceeding 5 s lifts copper.
+// Pad lift uses a time-above-temperature heuristic.
 export const PAD_LIFT_C = 400, PAD_LIFT_SECONDS = 5;
 export interface SolderState { t: number; temp: number; neighbour: number; molten: boolean; wetted: boolean; moltenFor: number; quality: JointQuality; above400For: number; lifted: boolean }
 
 const heat = (tip: number, t: number, tau: number) => AMBIENT + (tip - AMBIENT) * (1 - Math.exp(-t / tau));
 
-/** Time (s) at which a pad heated by the tip reaches the given temperature, or Infinity. */
+/** Returns Infinity if the pad cannot reach the target temperature. */
 export function timeTo(target: number, tip: number, tau = TAU): number {
   if (target <= AMBIENT) return 0;
   if (target >= tip) return Infinity;
   return -tau * Math.log(1 - (target - AMBIENT) / (tip - AMBIENT));
 }
 
-/** Joint and neighbouring-pad temperatures after holding the iron for t seconds. */
 export function solderAt(t: number, tip: number, alloy: Alloy): SolderState {
   const a = ALLOYS[alloy];
   const temp = heat(tip, t, TAU), neighbour = heat(AMBIENT + (tip - AMBIENT) * 0.45, t, TAU * 2.2); // Heuristic neighbouring thermal coupling and time-constant ratio.
@@ -40,7 +39,6 @@ export function solderAt(t: number, tip: number, alloy: Alloy): SolderState {
   return { t, temp, neighbour, molten, wetted, moltenFor, quality, above400For, lifted: above400For > PAD_LIFT_SECONDS };
 }
 
-/** Heat-map colour for a temperature, as a thermal camera shows it. */
 export function heatColor(temp: number): string {
   // Thermal-camera ("ironbow") palette.
   const stops: [number, [number, number, number]][] = [[25, [20, 24, 82]], [90, [110, 30, 140]], [183, [200, 40, 70]], [250, [240, 110, 20]], [330, [250, 200, 40]], [420, [255, 250, 220]]];

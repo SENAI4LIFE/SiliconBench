@@ -1,4 +1,4 @@
-/** Shared toolbar/keyboard action so automated runs see either interaction. */
+/** Route toolbar and keyboard actions through the automation hooks. */
 export function toggleRun(target: { frame: { running: boolean } | null; interact(): void; host: { send(command: { type: "running"; value: boolean }): void } }) {
   target.interact();
   target.host.send({ type: "running", value: !(target.frame?.running ?? true) });

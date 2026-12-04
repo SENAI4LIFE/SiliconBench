@@ -8,15 +8,15 @@ import { evaluate, supplyVoltage, SEGMENTS, type SimInput } from "./sim.ts";
  * Every approximation below is a heuristic, including colour substitutions, not a device specification.
  */
 export const DC_MODEL = {
-  railOhms: 0.5, // Heuristic board/USB path resistance; nominal rails are 5 V and 3.3 V.
+  railOhms: 0.5, // Heuristic board and USB path resistance.
   avrOhms: 25, // Heuristic linear fit to typical 5 V ATmega328P VOH/IOL curves, both polarities.
-  fpgaOhms: 50, // Heuristic 3.3 V LVTTL Thevenin model; no particular FPGA drive setting implied.
+  fpgaOhms: 50, // Heuristic 3.3 V LVTTL Thevenin resistance.
   pullupOhms: 30000, // Heuristic within ATmega328P's 20–50 kΩ pull-up range (datasheet DC characteristics).
-  ledOhms: 15, // Heuristic piecewise-linear slope, not a specified dynamic resistance.
-  vf: { red: 2, yellow: 2.1, green: 2.2, blue: 3.2, white: 3.2 } as Record<string, number>, // Heuristic typical colour defaults (V), not guaranteed WP7113 bin values.
-  offSiemens: 1e-12, // Numerical heuristic: off-diode leakage regularises dangling diode terminals.
-  shortOhms: 1e-6, // Numerical heuristic for a user-entered zero-ohm resistor.
-  iterations: 100, tolerance: 1e-8, maxUnknowns: 512 // Numerical heuristics: iteration, V tolerance and dense MNA budget per connected island.
+  ledOhms: 15, // Heuristic piecewise-linear LED slope.
+  vf: { red: 2, yellow: 2.1, green: 2.2, blue: 3.2, white: 3.2 } as Record<string, number>, // Typical colour defaults approximate WP7113 bins.
+  offSiemens: 1e-12, // Heuristic leakage regularises dangling diode terminals.
+  shortOhms: 1e-6, // Numerical substitute for an ideal short.
+  iterations: 100, tolerance: 1e-8, maxUnknowns: 512 // Numerical limits per connected island.
 };
 export interface PartOperatingPoint { voltage: number | null; current: number | null; power: number | null }
 export interface DCResult {
@@ -35,7 +35,7 @@ export function parseResistance(value: string): number | null {
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
-/** Partial-pivot Gaussian elimination; a singular island never receives invented voltages. */
+/** Singular islands have unknown voltages. */
 function linear(a: Float64Array[], z: Float64Array): Float64Array | null {
   for (let k = 0; k < z.length; k++) {
     let pivot = k;
@@ -56,10 +56,7 @@ function linear(a: Float64Array[], z: Float64Array): Float64Array | null {
   return x;
 }
 
-/** DC modified nodal analysis. Source branches satisfy Va − Vb − R I = E.
- * Ground pins define the common reference. Floating islands stay unknown.
- * Signed currents follow pin 1→2, A→K, or output→board ground; source delivery is negative.
- */
+/** Va − Vb − R I = E, ground-referenced. Floating voltages are unknown. Current follows pin 1→2, A→K or output→ground, with negative source delivery. */
 export function solveDC(doc: CircuitDoc, nets: Nets, input: SimInput = {}, maxIterations = DC_MODEL.iterations): DCResult {
   if (!input.logicResolved && doc.parts.some(p => { const d = nets.defs.get(p.id); return d?.logic || d?.truthTable; })) { const state = evaluate(doc, nets, input); input = { ...input, drive: state.drive, voltages: state.driveVoltages }; }
   const nodeVoltages: DCResult["nodeVoltages"] = Object.create(null), branchCurrents: DCResult["branchCurrents"] = Object.create(null), parts: DCResult["parts"] = Object.create(null);
@@ -94,13 +91,11 @@ export function solveDC(doc: CircuitDoc, nets: Nets, input: SimInput = {}, maxIt
     if (["led", "resistor", "capacitor", "seg7"].includes(d.role) && dead) parts[p.id] = { voltage: null, current: 0, power: 0 };
     const ground = d.pins.find(pin => pin.power === 0);
     const b = ground ? net(p.id, ground.id) : null;
-    // Fitted board pulls use their schematic resistance and the actual 3.3 V rail.
     if (!off) for (const pin of d.pins) if (pin.pull && !damaged(pinKey(p.id,pin.id))) {
       const rail = pin.pull.to ? d.pins.find(q=>/^(3V3|3V3\(OUT\))$/.test(q.label??q.id)) : ground;
       if (rail) add({key:`${p.id}.${pin.pull.ref}`,part:p.id,a:net(p.id,pin.id),b:net(p.id,rail.id),r:pin.pull.ohms,e:0});
     }
     const supplies = new Set<string>();
-    // Prefer the actual 5V contact over its IOREF alias for branch naming.
     if (!off) for (const pin of [...d.pins].sort((a, b) => Number((a.label ?? a.id) === "IOREF") - Number((b.label ?? b.id) === "IOREF"))) {
       const v = supplyVoltage(pin), a = net(p.id, pin.id);
       if (pin.power !== 1 || v === null || supplies.has(`${a}:${v}`)) continue;
@@ -121,7 +116,7 @@ export function solveDC(doc: CircuitDoc, nets: Nets, input: SimInput = {}, maxIt
       r: isWeak ? DC_MODEL.pullupOhms : fpga ? DC_MODEL.fpgaOhms : DC_MODEL.avrOhms,
       e: input.voltages?.get(key) ?? (level ? fpga ? 3.3 : 5 : 0) });
   }
-  // Partition before allocating dense matrices, avoiding quadratic storage for breadboard holes.
+  // Partition before allocation to bound dense matrices by island size.
   const adjacency = new Map<string, Set<string>>(), anchored = new Set(grounds);
   for (const b of branches) {
     if (!adjacency.has(b.a)) adjacency.set(b.a, new Set());
@@ -168,7 +163,7 @@ export function solveDC(doc: CircuitDoc, nets: Nets, input: SimInput = {}, maxIt
   for (const [id, total] of totals) if (!branches.some(b => b.key === id)) parts[id] = total;
   for (const p of doc.parts) if (nets.defs.get(p.id)?.role === "capacitor") {
     const a = nodeVoltages[net(p.id, "+")], b = nodeVoltages[net(p.id, "-")];
-    parts[p.id] = { voltage: a == null || b == null ? null : a - b, current: 0, power: 0 }; // Ideal DC open circuit; no capacitance/transient model.
+    parts[p.id] = { voltage: a == null || b == null ? null : a - b, current: 0, power: 0 }; // Capacitors are open circuits in the DC model.
   }
   return { nodeVoltages, branchCurrents, parts, warnings, converged };
 }

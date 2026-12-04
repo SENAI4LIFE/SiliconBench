@@ -50,7 +50,7 @@ function localTemplate(doc: Document): { html?: string; packed?: string } {
   return /^[A-Za-z0-9+/=\s]+$/.test(packed) ? { packed } : {};
 }
 
-// Captured before application content is mounted; later DOM changes cannot alter it.
+// Capture executable template text before mounting app content.
 const initialTemplate = typeof document === "undefined" ? {} : localTemplate(document);
 export async function viewerTemplate(base: string, doc: Document = document): Promise<string> {
   const local = doc === globalThis.document ? initialTemplate : localTemplate(doc);

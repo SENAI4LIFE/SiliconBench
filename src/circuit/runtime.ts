@@ -16,7 +16,7 @@ export interface CircuitPacket {
   levels: [string, 0 | 1 | null][]; voltages: [string, number | null][];
   leds: [string, boolean | null][]; segments: [string, Record<string, boolean | null>][]; warnings: string[];
   mcus: [string, McuSnapshot][];
-  /** SSD1306 panels: packed 128x64 frame (base64), or null while dark or unpowered. */
+  /** Packed 128×64 base64 frame. Null means dark or unpowered. */
   displays?: [string, string | null][];
 }
 
@@ -54,7 +54,7 @@ export class CircuitRuntime {
   }
   update(input: CircuitInputs) { this.inputs = input; if (!input.testing) this.resolve(); }
   reset(id: string) { this.mcus.get(id)?.uno?.reset(); this.resolve(); }
-  /** Bytes for an AVR's USART receiver (RXD, D0), paced at its baud rate. */
+  /** RXD (D0) input is paced at the AVR baud rate. */
   serial(id: string, bytes: ArrayLike<number>) { this.mcus.get(id)?.uno?.serialWrite(bytes); }
   advance(ms: number, budget = 12) {
     if (this.inputs.testing) return false;
@@ -91,8 +91,7 @@ export class CircuitRuntime {
       }
       this.electricalInput = { drive, weak, voltages, unpowered };
       let st = this.evaluator.update(this.electricalInput).state;
-      // Observe every GPIO transition: a safe interval breaks continuous exposure,
-      // and the heuristic catastrophic threshold acts without waiting for a frame.
+      // Sample every GPIO edge because a safe interval breaks continuous overload.
       if (st.dc && this.failures.update(this.doc, this.nets, st.dc, 0, this.electricalInput)) {
         this.evaluator = createEvaluator(this.doc, this.nets, this.logicState); st = this.evaluator.update(this.electricalInput).state;
       }
@@ -118,7 +117,6 @@ export class CircuitRuntime {
       this.serviceDisplays(st);
     } finally { this.resolving = false; }
   }
-  /** GPIO edges confined to display bus nets take the display fast path; anything else re-evaluates the circuit. */
   private gpio(id: string, uno: AvrUno) {
     if (this.resolving || this.inputs.testing) return;
     if (this.displays.size) {

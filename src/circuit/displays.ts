@@ -5,7 +5,7 @@ import { ColorOled, type ColorOledKind } from "./parts/color-oled.ts";
 import { UNO_PINS, type AvrUno } from "../mcu/avr.ts";
 
 type Level = 0 | 1 | null;
-/** Signal role -> module pin label. SPI roles: D0 = SCLK, D1 = SDIN (MOSI), CS = CS#, DC = D/C#, RES = RES#. */
+/** SPI module pins: D0=SCLK, D1=SDIN, CS=CS#, DC=D/C#, RES=RES#. */
 const SPI_7 = { D0: "D0", D1: "D1", CS: "CS", DC: "DC", RES: "RES" }, SPI_RGB = { D0: "CLK", D1: "DIN", CS: "CS", DC: "DC", RES: "RST" };
 const SIGNALS: Record<string, { pins: Record<string, string>; controller: "ssd1306" | ColorOledKind }> = {
   "oled-ssd1306": { pins: { SCL: "SCL", SDA: "SDA" }, controller: "ssd1306" },
@@ -24,12 +24,7 @@ interface Display {
 }
 interface FastNet { avr: { mcu: string; name: string }[]; pulled: boolean }
 
-/**
- * SSD1306 panels in a circuit: power gating, the hardware TWI/SPI buses of each AVR and bit-level decoding of
- * software buses. A net qualifies for the fast path when only AVR GPIO pins, display signal pins and breadboard
- * or perfboard contacts touch it: a GPIO change confined to such nets is resolved here, without a full circuit
- * evaluation, so bit-banged buses run at the AVR's own pace.
- */
+/** Nets limited to AVR GPIO, display signals and passive carrier contacts resolve at GPIO speed. */
 export class DisplayBus {
   private displays = new Map<string, Display>();
   private fastNets = new Map<string, FastNet>();
@@ -82,7 +77,6 @@ export class DisplayBus {
     }
   }
 
-  /** After a full evaluation: power, levels, software buses and the hardware bus targets of every AVR. */
   service(level: (key: string) => Level, voltage: (key: string) => number | null, damaged: (id: string) => boolean, mcus: Map<string, AvrUno>, avrPins: Map<string, { name: string; key: string }[]>) {
     if (!this.displays.size) return;
     for (const d of this.displays.values()) {
@@ -106,7 +100,7 @@ export class DisplayBus {
     }
   }
 
-  /** A GPIO change on `mcu`. Returns true when it only touched fast nets and was fully handled here. */
+  /** True means the GPIO change was fully resolved on fast nets. */
   fast(mcu: string, uno: AvrUno, mcus: Map<string, AvrUno>): boolean {
     if (!this.fastNets.size || this.signature(mcu, uno) !== this.signatures.get(mcu)) return false;
     for (const f of this.fastNets.values()) {

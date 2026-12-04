@@ -16,7 +16,7 @@ import { CIRCUIT_GRID as G, CIRCUIT_LIMITS, releaseLegacySeating, rotate, assemb
 import { circuitArtwork } from "./drawing-export.ts";
 import { buildNets, type Nets } from "../circuit/nets.ts";
 import { assemblyIndex, assemblyChecks, autoArrange, connectRails, makeBreadboardJumper, previewSeating, railGroups, snapHole, KIT_LENGTHS, KIT_COLOURS, type AssemblyIndex, type Seating } from "../circuit/breadboard.ts";
-// Part and designer strings are registered eagerly: part names appear in the viewer too, in both languages.
+// Register part names eagerly for viewer translations.
 import "./part-translations.ts";
 import { ribbonWires, type RouteObstacle } from "../circuit/ribbon-routing.ts";
 import { OLED_MODULES, drawOledModule, oledImage } from "./oled-drawing.ts";
@@ -84,7 +84,7 @@ addTranslations("pt", {
   "Colour": "Cor", "Label": "Rótulo", "Common": "Comum", "anode": "ânodo", "cathode": "cátodo"
 });
 
-// Increment when drawing or artwork styles change; board data forms the other revision key.
+// Bump when artwork changes to invalidate cached drawings.
 const THUMBNAIL_REVISION = 2;
 const thumbnails = new Map<string, { revision: string; drawing: string; raster?: Promise<string | null> }>();
 function thumbnail(def: PartDef) {
@@ -146,7 +146,7 @@ const pads = (pins: PinDef[], r: number) => pins.map((p) => `M${p.x - r} ${p.y}a
 const fitSize = (s: string, max: number) => Math.min(max, 0.92 / Math.max(1, s.length * 0.58));
 const label = (x: number, y: number, s: string, size = 0.55, cls = "") => `<text x="${x}" y="${y}" font-size="${size}" class="${cls}" text-anchor="middle">${esc(s)}</text>`;
 
-/** Component bodies only; shared board layout places all markings afterwards. */
+/** Place component markings in the shared layout pass. */
 function componentTooltip(c: BoardComponent): string {
   return `${c.ref} · ${t(c.name)}: ${t(c.detail)}`
     + (c.package ? ` · ${t(c.package)}` : "")
@@ -200,7 +200,6 @@ function drawBoardLabel(l: BoardLabel, dark = false): string {
   return leader + `<text data-board-label="${esc(l.id)}"${l.owner ? ` data-label-owner="${esc(l.owner)}"` : ""} x="${l.x}" y="${l.y}" font-size="${l.size}" style="font-family:Arial,sans-serif;stroke:none${dark ? ";fill:#182126" : ""}" text-anchor="${l.anchor??"middle"}" class="cv-silk"${l.rotate ? ` transform="rotate(${l.rotate} ${l.x} ${l.y})"` : ""}>${esc(l.text)}</text>`;
 }
 
-/** Include protruding connectors and outside callouts in every preview surface. */
 export function boardViewBox(def: PartDef): string {
   const boxes = def.style ? [...(def.style.outline ?? []).map(([x,y]) => [x,y,0,0]), ...boardObstacles(def).map(o => o.box), ...boardLabels(def).map(l => l.box)] : [];
   const x = Math.min(-0.5, ...boxes.map(b => b[0])) - 0.3, y = Math.min(-0.5, ...boxes.map(b => b[1])) - 0.3;
@@ -266,7 +265,6 @@ export function drawBoard(def: PartDef): string {
     const cx = c.x + c.w / 2, cy = c.y + c.h / 2;
     const metal = ["usb", "crystal", "oscillator"].includes(c.kind);
     const fill = c.kind === "led" ? "#c3d987" : c.kind === "passive" ? "#9b8a6c" : metal ? "#b8bec3" : "#23282d";
-    // Exact PCB pads provide the leads; bodies rotate at their real package centres.
     s += `<g class="cv-onboard" data-ref="${esc(c.ref)}" data-side="${c.side}"${c.control ? ` data-board-button="${esc(c.ref)}"` : ""} transform="rotate(${c.rot ?? 0} ${cx} ${cy})"${c.side === "bottom" ? ' opacity=".24"' : ""}><title>${esc(componentTooltip(c))}</title>`;
     s += `<rect x="${c.x}" y="${c.y}" width="${c.w}" height="${c.h}" rx=".04" fill="${fill}"${c.kind === "led" ? ' class="cv-smd-led"' : ""}${c.pin ? ` data-led="${esc(c.pin)}"` : ""}/>`;
     if (c.kind === "button") s += `<circle cx="${cx}" cy="${cy}" r="${Math.min(c.w, c.h) * 0.28}" class="cv-btn-cap" fill="#8b9093"/>`;
@@ -540,7 +538,7 @@ export class CircuitView {
 
   private async mountThumbnails() {
     await Promise.all([...this.extra, ...CATALOG, ...(this.doc.customParts ?? [])].map(async def => {
-      if (def.category === "boards") try { await loadBoardGeometry(def.type); } catch { /* Retain the available board drawing. */ }
+      if (def.category === "boards") try { await loadBoardGeometry(def.type); } catch { }
       if (this.disposed) return;
       const button = [...this.root.querySelectorAll<HTMLElement>("[data-place]")].find(b => b.dataset.place === def.type);
       const svg = button?.querySelector("svg"); if (!svg) return;
@@ -835,7 +833,7 @@ export class CircuitView {
     const [id, pin] = splitKey(key), part = this.doc.parts.find(p => p.id === id), d = part && this.def(part);
     return `${id}:${d?.pins.find(q => q.id === pin)?.label ?? pin}`;
   }
-  /** Part bodies the ribbons go around; breadboards and perfboards only mildly, since jumpers lie on them. */
+  /** Ribbons only weakly avoid breadboards and perfboards. */
   private routeObstacles(): RouteObstacle[] {
     return this.doc.parts.flatMap(p => {
       const d = this.def(p); if (!d) return [];
@@ -844,7 +842,7 @@ export class CircuitView {
     });
   }
 
-  /** Raised parts that flexible jumpers go around and pass under; carriers lie below the jumpers. */
+  /** Raised bodies obstruct jumpers. Carriers sit below them. */
   private partLayer(p: PartInst): 0 | 1 | 2 {
     const r = this.def(p)?.role;
     return r === "breadboard" || r === "perfboard" ? 0 : r === "fpga" || r === "avr" || r === "board" || r === "esp32-devkitc" ? 1 : 2;
@@ -866,7 +864,7 @@ export class CircuitView {
     this.crossingCount = this.wireCrossings.length;
   }
 
-  /** Preview only affected paths; recompute intersections when the gesture finishes. */
+  /** Defer crossing recomputation until the gesture ends. */
   private previewWire(id: string) {
     if (!this.world.classList.contains("cv-routing-preview")) {
       this.world.classList.add("cv-routing-preview");
@@ -945,7 +943,7 @@ export class CircuitView {
       flat += `<g class="cv-wire${selected ? " cv-sel" : ""}" data-wire="${esc(w.id)}" data-net="${esc(this.nets?.net(w.a) ?? "")}"${hops.has(w.id) ? ` data-hops data-base="${wirePath(g)}"` : ""} tabindex="0" role="button" aria-label="${t("Jumper")} ${esc(w.id)}" aria-pressed="${selected}"><title>${esc(this.endpointName(w.a))} → ${esc(this.endpointName(w.b))}</title><path d="${d}" class="cv-wire-hit"/>${hops.has(w.id) ? `<path d="${d}" class="cv-wire-halo"/>` : ""}<path d="${d}" class="cv-wire-line" stroke="${color}"/><circle data-end="a" cx="${a[0] * G}" cy="${a[1] * G}" r="1.8" fill="${color}"/><circle data-end="b" cx="${b[0] * G}" cy="${b[1] * G}" r="1.8" fill="${color}"/>${selected ? (w.route ?? []).map((p, i) => `<circle class="cv-wire-bend" data-bend="${i}" cx="${p[0] * G}" cy="${p[1] * G}" r="4" tabindex="0" role="button" aria-label="${t("Bend")} ${i + 1}"/>`).join("") : ""}</g>`;
     }
     s += flat + raised + (caps ? `<g class="cv-wire-caps">${caps}</g>` : "");
-    // Reconcile direct children so existing board nodes and geometry survive movement.
+    // Preserve board nodes and geometry during movement.
     const fragment = document.createElementNS("http://www.w3.org/2000/svg", "g");
     fragment.innerHTML = s;
     const retained = new Map([...this.world.children].filter(e => e.hasAttribute("data-part")).map(e => [e.getAttribute("data-part"), e]));
@@ -1243,7 +1241,7 @@ export class CircuitView {
         + ` <a href="${esc(r.source)}" target="_blank" rel="noopener noreferrer">${t("Datasheet")}</a></p>`).join("");
   }
 
-  /** Update only effect layers; CSS owns the brief smoke animation. */
+  /** CSS controls the smoke animation. */
   private paintElectrical(st: CircuitState) {
     const stress = st.dc && this.nets ? stresses(this.doc, this.nets, st.dc) : [];
     const parts = new Map(this.doc.parts.map(p => [p.id, p])), ratios = new Map<string, number>(), damages = new Map<string, [string, Damage][]>();
@@ -1253,7 +1251,7 @@ export class CircuitView {
       const id = group.dataset.part!, part = parts.get(id), def = part && this.def(part);
       const layer = group.querySelector<SVGGElement>("[data-dc-effects]"); if (!def || !layer) continue;
       const damage = damages.get(id) ?? [], ratio = ratios.get(id) ?? 0;
-      // Visual heuristics only: opacity and geometry do not imply a temperature.
+      // Smoke opacity and shape are visual heuristics.
       layer.style.setProperty("--dc-warm", String(damage.length ? 0 : Math.max(0, Math.min(1, (ratio - RATINGS.glowStart) / (1 - RATINGS.glowStart))) * 0.35));
       const signature = JSON.stringify(damage.map(([key, d]) => [key, damageLabel(key, d)]));
       if (layer.dataset.effect === signature) continue;
@@ -1367,7 +1365,7 @@ export class CircuitView {
       };
       el.querySelectorAll<HTMLButtonElement>("[data-wire-order]").forEach(button => { button.onclick = () => {
         this.snapshot();
-        // Normalize the ranks so repeatedly moving wires cannot exhaust numeric precision.
+        // Renumber wire ranks before numeric precision runs out.
         const ordered = [...this.doc.wires].sort((a, b) => (a.z ?? 0) - (b.z ?? 0)).filter(w => w !== wire);
         if (button.dataset.wireOrder === "front") ordered.push(wire); else ordered.unshift(wire);
         ordered.forEach((w, i) => { w.z = i; }); this.changed(); el.querySelector<HTMLButtonElement>(`[data-wire-order="${button.dataset.wireOrder}"]`)?.focus();
@@ -1831,7 +1829,7 @@ export class CircuitView {
       if (pointers.size >= 2) { pendingTouch = null; const [a, b] = [...pointers.values()]; pinch = { d: Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1])), k: this.view.k }; cancel(); return; }
       if (e.pointerType === "touch") {
         pendingTouch = e; canvas.setPointerCapture(e.pointerId); pan = { x: e.clientX, y: e.clientY, vx: this.view.x, vy: this.view.y };
-        // Solder heating is a preview; only releasing a single touch writes a joint.
+        // Commit joints only on single-touch release.
         const touchedWire = (e.target as Element).closest<SVGElement>("[data-wire]")?.dataset.wire;
         if (!this.placing && (this.tool === "solder" || this.tool === "select" && touchedWire && (touchedWire === this.selected || this.selectedWires.has(touchedWire)))) { pendingTouch = null; pan = null; act(e); }
         return;

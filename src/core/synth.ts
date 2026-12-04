@@ -34,7 +34,7 @@ export function validateSources(raw: unknown): SourceFile[] {
 
 export const isVhdl = (name: string) => /\.vhdl?$/i.test(name);
 
-/** GHDL options for VHDL sources. Standards follow tools/cli/package_project.py. */
+/** VHDL standards must match tools/cli/package_project.py. */
 export interface VhdlOptions { std: "87" | "93c" | "08"; generics: string[] }
 export interface VhdlBackend {
   run(request: { files: SourceFile[]; top: string } & VhdlOptions): Promise<{ netlist: string; log: string }>;
@@ -50,7 +50,6 @@ export function validateVhdlOptions(raw: unknown): VhdlOptions {
   return { std: o.std!, generics: [...o.generics] };
 }
 
-/** Synthesise VHDL with GHDL (ghdl --synth --out=verilog) through a backend such as the local bridge. */
 export async function synthesizeVhdl(sources: SourceFile[], top: string, options: VhdlOptions, backend: VhdlBackend): Promise<{ netlist: string; log: string }> {
   const files = validateSources(sources);
   if (!files.every(f => isVhdl(f.name))) throw new Error("GHDL synthesis needs .vhd or .vhdl sources");

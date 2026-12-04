@@ -116,7 +116,7 @@ export class View3D {
   private readonly blocks: THREE_NS.Object3D[] = [];
   private cables: THREE_NS.Group | null = null;
 
-  // three.js keeps its shared empty textures bound to the first GL context; aborting the canvas listeners stops that from retaining the workbench.
+  // Abort canvas listeners so three.js's shared textures cannot retain the workbench.
   private readonly events = new AbortController();
   constructor(THREE: Three, host: HTMLElement, def: BoardDef, front: BoardView, back: BoardView | null, opt: View3DOptions) {
     const W = def.units.width, H = def.units.height, MM = def.units.mmPerUnit;
@@ -284,7 +284,6 @@ export class View3D {
       holder.rotation.y = yaw;
       cables.add(holder);
       const out = (d: number, h: number) => new THREE.Vector3(x0 + ux * d, h, z0 + uz * d);
-      // The cable rests on the ground plane: its axis sits one radius above it, so the tube neither sinks into nor floats over its shadow.
       const radius = mm(c.kind === "dc" ? 2.4 : 2), start = plugLen + mm(10), floor = ground.position.y + radius;
       const curve = new THREE.CatmullRomCurve3([out(start, y0), out(start + mm(25), y0 - mm(1)), out(start + mm(60), (y0 + floor) / 2), out(start + mm(95), floor), out(start + mm(220), floor)]);
       const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, radius, 10), sleeve);
@@ -295,7 +294,6 @@ export class View3D {
     }
     scene.add(cables);
     this.cables = cables;
-    // The sun's shadow frustum covers the board and every cable, so cable shadows are not cut at a fixed ±8 square.
     const lit = new THREE.Box3().setFromObject(cables).union(new THREE.Box3().setFromObject(pcb)), forward = sun.target.position.clone().sub(sun.position).normalize();
     const right = forward.clone().cross(new THREE.Vector3(0, 1, 0)).normalize(), up = right.clone().cross(forward);
     let reach = 8;

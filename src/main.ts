@@ -181,7 +181,6 @@ async function start() {
       const { Workbench } = await import("./ui/workbench.ts");
       if (!opens.current(generation)) return false;
       mount.appendChild(candidateRoot);
-      // Only the embedded project of an exported viewer carries a fixed arrangement and view set.
       const fixed = embedded?.project && !editing ? { views: embedded.options?.views, layout: embedded.options?.layout } : {};
       candidate = new Workbench(candidateRoot, board, project, { mainThread: !!embedded?.options?.mainThread || !!embedded?.options?.legacyApi, onError: editing ? undefined : error, onEditHdl: () => showEditor(bench!.projectFile()), ...fixed });
       await candidate.ready;
@@ -376,8 +375,8 @@ function rememberProject(project: ProjectPackage) {
     while (list.length > 1 && JSON.stringify(list).length > RECENT_BYTES) list = list.slice(0, -1);
     if (JSON.stringify(list).length > RECENT_BYTES) return;
     localStorage.setItem(RECENT_KEY, JSON.stringify(list));
-  } catch { /* Storage unavailable or full: the list is a convenience only. */ }
+  } catch { /* Recent projects are optional when storage fails. */ }
 }
 function forgetProject(i: number) {
-  try { const list = recentProjects(); list.splice(i, 1); localStorage.setItem(RECENT_KEY, JSON.stringify(list)); } catch { /* ignore */ }
+  try { const list = recentProjects(); list.splice(i, 1); localStorage.setItem(RECENT_KEY, JSON.stringify(list)); } catch { }
 }

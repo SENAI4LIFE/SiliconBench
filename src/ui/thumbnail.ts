@@ -3,7 +3,6 @@ export function fitThumbnail(svg: SVGSVGElement) {
   if (bounds.width > 0 && bounds.height > 0) svg.setAttribute("viewBox", `${bounds.x - 0.3} ${bounds.y - 0.3} ${bounds.width + 0.6} ${bounds.height + 0.6}`);
 }
 
-/** Rasterize local SVG artwork at twice the library's display resolution. */
 export async function svgThumbnail(source: string): Promise<string> {
   const holder = document.createElement("div");
   holder.style.cssText = "position:fixed;left:-10000px;top:0;width:88px;height:60px;pointer-events:none";

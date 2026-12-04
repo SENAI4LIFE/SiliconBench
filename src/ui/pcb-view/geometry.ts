@@ -122,7 +122,7 @@ export class SpatialIndex {
     return out;
   }
 }
-/** Preserve one connectivity ID per surviving fragment, rather than per paint object. */
+/** Each surviving fragment needs its own connectivity ID. */
 function subtractClears(all:Primitive[],spend:(n?:number)=>void):Primitive[]{
   const clears=all.filter(p=>p.clear);if(!clears.length)return all;
   const order=new WeakMap(all.map((p,i)=>[p,i] as const)),index=new SpatialIndex(clears),out:Primitive[]=[];
@@ -166,7 +166,6 @@ function crossing(a:PcbPoint,b:PcbPoint,c:PcbPoint,d:PcbPoint):PcbPoint|undefine
 }
 export function inferCopperConnectivity(doc:PcbDocument):Record<string,string>{
   const copper=new Set(doc.layers.filter(l=>l.kind==="copper").map(l=>l.id)),all=pcbPrimitives(doc).filter(p=>copper.has(p.layer)&&!p.nonImaging),items:Primitive[]=[],aliases=new Map<string,string>(),geometry=new Map<string,Primitive>();
-  // Collapse exact duplicates before spatial queries. Distinct nets remain distinct.
   for(const p of all){const key=JSON.stringify([p.layer,p.net,p.width,p.filled,p.points,p.holes]),same=geometry.get(key);if(same){aliases.set(p.id,same.id);}else{geometry.set(key,p);items.push(p);}}
   const index=new SpatialIndex(items),parent=new Map(all.map(p=>[p.id,p.id]));
   let comparisons=0;

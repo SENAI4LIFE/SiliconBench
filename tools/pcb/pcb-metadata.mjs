@@ -1,7 +1,5 @@
 // Usage: node tools/pcb/pcb-metadata.mjs
-// Rebuilds src/circuit/pcb-metadata.ts from the generated board modules in src/circuit/pcb/.
-// The metadata keeps outlines, parts, holes and header pads so boards list and place without
-// loading copper; the full module replaces it when a board is drawn.
+// Metadata defers copper loading until boards are drawn.
 import { readdirSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';

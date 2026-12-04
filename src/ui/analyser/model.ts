@@ -7,7 +7,7 @@ export interface Waveform { signals: Signal[]; history: Record<string, Sample[]>
 export interface Trigger { port: string; condition: "rising" | "falling" | "equals"; value: string; pre: number }
 export interface TimeRange { start: number; end: number }
 
-/** VCD vectors and equivalence comparisons use zero padding, including X/Z extension. */
+/** VCD and equivalence vectors zero-extend X/Z values too. */
 export function bits(value: string, width: number): string {
   const v = value.toLowerCase();
   if (!/^[01xz]+$/.test(v) || v.length > width) throw new Error("Invalid signal value");
@@ -41,7 +41,7 @@ export function cursorValues(wave: Waveform, cycle: number): Record<string, stri
   return Object.fromEntries(wave.signals.map((p) => [p.name, cycle < wave.start || cycle > wave.end ? undefined : valueAt(wave.history[p.name] ?? [], cycle)]));
 }
 
-/** Compare every constant interval, rather than sampling only at UI refreshes. */
+/** Compare every constant interval to catch changes between UI refreshes. */
 export function mismatches(actual: Sample[], reference: Sample[], range: TimeRange): TimeRange[] {
   const start = Math.max(range.start, actual[0]?.[0] ?? Infinity, reference[0]?.[0] ?? Infinity), end = range.end;
   if (end < start) return [];
@@ -63,7 +63,7 @@ export function mismatches(actual: Sample[], reference: Sample[], range: TimeRan
   return result;
 }
 
-/** Only unique, width-compatible names are mapped automatically; hierarchy can be chosen in the UI. */
+/** Auto-mapping requires a unique, width-compatible name. */
 export function matchSignal(port: Signal, signals: Signal[]): string | undefined {
   const compatible = signals.filter((s) => s.width === port.width);
   const exact = compatible.find((s) => s.name === port.name);
@@ -154,7 +154,7 @@ export class Capture implements Waveform {
       const tr = this.trigger, port = this.signals.find((p) => p.name === tr.port)!;
       let previous = valueAt(this.history[tr.port], this.end);
       const target = triggerValue(tr.value, port.width);
-      // An equals trigger also fires on a stable value present when it is armed.
+      // An equals trigger can fire immediately on arming.
       if (tr.condition === "equals" && previous === target) hit = this.end;
       for (const [c, v] of converted[tr.port]) {
         if (c < this.end || c > cycle) continue;
@@ -176,7 +176,7 @@ export class Capture implements Waveform {
       this.frozen = cycle >= stop;
       for (const p of this.signals) this.history[p.name] = clip(this.history[p.name], this.start, this.end);
     }
-    // A bounded transition buffer may have lost its oldest value. Never compare or export invented data.
+    // The transition buffer may have discarded its oldest value.
     this.start = Math.max(this.start, ...this.signals.map((p) => this.history[p.name][0]?.[0] ?? this.end));
   }
 }
