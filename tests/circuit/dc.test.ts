@@ -252,3 +252,13 @@ test("DC UI strings and computed failure labels translate to Brazilian Portugues
   const source = readFileSync(new URL("../../src/ui/circuit-view.ts", import.meta.url), "utf8");
   assert.match(source, /prefers-reduced-motion:reduce/); assert.match(source, /layer\.innerHTML = html/); assert.match(source, /data-dc-effects/);
 });
+
+test("repeated pin states reuse their DC solution until damage changes", () => {
+  const doc = circuit([p("r", "resistor", { value: "100" })], [["u:D2", "r:1"], ["r:2", "u:GND_5"]]), ev = createEvaluator(doc, buildNets(doc));
+  const high = { drive: new Map<string, 0 | 1>([["u:D2", 1]]) }, low = { drive: new Map<string, 0 | 1>([["u:D2", 0]]) };
+  const first = ev.update(high).state.dc; near(first?.branchCurrents.r, 5 / 125);
+  near(ev.update(low).state.dc?.branchCurrents.r, 0);
+  assert.equal(ev.update(high).state.dc, first);
+  ev.update(low); doc.damage = { "u:D2": { kind: "pin", cause: "pin", measured: 50, limit: 40, unit: "mA" } };
+  const broken = ev.update(high).state.dc; assert.notEqual(broken, first); assert.equal(broken?.branchCurrents["u:D2"], undefined);
+});

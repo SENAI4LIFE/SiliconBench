@@ -55,6 +55,10 @@ export function createEvaluator(doc: CircuitDoc, nets: Nets, memory: LogicMemory
   }
   let previous: SimInput | undefined;
   let dc: DCResult | undefined;
+  // A pin that keeps toggling alternates between a few electrical states: their solutions are kept for this topology.
+  const solved = new Map<string, DCResult>();
+  const entries = (m?: Map<string, unknown>) => m ? [...m].map(([k, v]) => `${k}=${v}`).join(",") : "";
+  const signature = (input: SimInput) => `${entries(input.drive)}|${entries(input.weak)}|${entries(input.voltages)}|${[...input.unpowered ?? []].join(",")}|${Object.keys(doc.damage ?? {}).join(",")}`;
   const leds = new Map<string, boolean | null>(), segments = new Map<string, Record<string, boolean | null>>();
   const state: CircuitState = {
     level: key => byPin.get(key)?.state?.level(key) ?? null,
@@ -89,7 +93,9 @@ export function createEvaluator(doc: CircuitDoc, nets: Nets, memory: LogicMemory
         for (const [id, value] of g.state.segments) segments.set(id, value);
       }
       if (dirty.size || !dc) {
-        dc = solveDC(doc, nets, input);
+        const key = signature(input), known = solved.get(key);
+        if (known) { solved.delete(key); solved.set(key, known); dc = known; }
+        else { dc = solveDC(doc, nets, input); solved.set(key, dc); if (solved.size > 64) solved.delete(solved.keys().next().value!); }
         for (const p of doc.parts) {
           const role = nets.defs.get(p.id)?.role;
           // Visual threshold is a heuristic (1 µA), not a photometric LED model.

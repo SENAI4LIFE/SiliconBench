@@ -21,7 +21,16 @@ export const RATINGS = {
 };
 export interface Stress { key: string; damage: Damage; ratio: number }
 
+const computed = new WeakMap<DCResult, { doc: CircuitDoc; nets: Nets; damage: string; result: Stress[] }>();
 export function stresses(doc: CircuitDoc, nets: Nets, dc: DCResult): Stress[] {
+  const damage = Object.keys(doc.damage ?? {}).join(","), known = computed.get(dc);
+  if (known && known.doc === doc && known.nets === nets && known.damage === damage) return known.result;
+  const result = measure(doc, nets, dc);
+  computed.set(dc, { doc, nets, damage, result });
+  return result;
+}
+
+function measure(doc: CircuitDoc, nets: Nets, dc: DCResult): Stress[] {
   const out: Stress[] = [];
   const add = (key: string, kind: Damage["kind"], cause: Damage["cause"], value: number | null | undefined, limit: number, unit: Damage["unit"]) => {
     if (value != null && Number.isFinite(value)) out.push({ key, ratio: value / limit, damage: { kind, cause, measured: value, limit, unit } });
@@ -101,7 +110,7 @@ export class FailureTracker {
       if (doc.damage?.[key]) { this.exposure.delete(key); continue; }
       const duration = ratio > 1 ? (this.exposure.get(key) ?? 0) + dt : 0; this.exposure.set(key, duration);
       if (ratio > RATINGS.instantMultiple || ratio > 1 && duration >= RATINGS.dwellSeconds) {
-        (doc.damage ??= {})[key] = damage; this.exposure.delete(key); newlyFailed.add(key); changed = true;
+        (doc.damage ??= {})[key] = { ...damage }; this.exposure.delete(key); newlyFailed.add(key); changed = true;
       }
     }
     for (const key of this.exposure.keys()) if (!live.has(key)) this.exposure.delete(key);
