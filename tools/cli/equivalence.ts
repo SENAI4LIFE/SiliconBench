@@ -10,11 +10,15 @@ if (!mapFile) {
 const map = JSON.parse(readFileSync(mapFile, "utf8")) as { period_fs: number; inputs: Record<string, string>; outputs: Record<string, string>; top?: string };
 const sim = compile(readFileSync(netlistFile, "utf8"), map.top ? { top: map.top } : {});
 const ids: Record<string, string> = {}, events: [number, string, string][] = [];
+const UNITS: Record<string, number> = { s: 1e15, ms: 1e12, us: 1e9, ns: 1e6, ps: 1e3, fs: 1 };
+const text = readFileSync(vcdFile, "utf8");
+const scale = /\$timescale\s+(1|10|100)\s*(s|ms|us|ns|ps|fs)\s+\$end/.exec(text);
+const fsPerTick = scale ? Number(scale[1]) * UNITS[scale[2]] : 1;
 let time = 0;
-for (const line of readFileSync(vcdFile, "utf8").split(/\r?\n/)) {
+for (const line of text.split(/\r?\n/)) {
   const p = line.trim().split(/\s+/);
   if (p[0] === "$var") ids[p[3]] = p[4].split("[")[0];
-  else if (p[0]?.[0] === "#") time = Number(p[0].slice(1));
+  else if (p[0]?.[0] === "#") time = Number(p[0].slice(1)) * fsPerTick;
   else if (p[0]?.[0] === "b" && ids[p[1]]) events.push([time / map.period_fs, ids[p[1]], p[0].slice(1)]);
   else if (/^[01]\S+$/.test(p[0] ?? "") && ids[p[0].slice(1)]) events.push([time / map.period_fs, ids[p[0].slice(1)], p[0][0]]);
 }
