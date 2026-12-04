@@ -372,6 +372,18 @@ export function compile(text: string, options: CompileOptions = {}): Simulation 
   const names = Object.keys(d.signals);
   const index = dict<number>();
   names.forEach((n, i) => { index[n] = i; });
+  // A full-width copy between equal-width signals shares one slot instead of running as a statement.
+  const fixed = new Set(d.ports.filter((x) => x.dir === "input").map((x) => x.name));
+  for (const s of d.seq) targetsOf(s.c, fixed);
+  for (const i of d.init) targetsOf(i, fixed);
+  const sourceOf = dict<string>(), copies = new Set<{ target: Node; v: Node }>();
+  for (const a of d.assigns) {
+    const t = a.target.n, src = a.v.n;
+    if (a.target.t !== "id" || a.v.t !== "id" || t === src || !(t in d.signals) || !(src in d.signals) || fixed.has(t) || t in sourceOf || d.signals[t].w !== d.signals[src].w) continue;
+    sourceOf[t] = src; copies.add(a);
+  }
+  const rootOf = (n: string) => { const seen = new Set<string>(); let r = n; while (r in sourceOf && !seen.has(r)) { seen.add(r); r = sourceOf[r]; } return r in sourceOf ? null : r; };
+  for (const t in sourceOf) { const r = rootOf(t); if (r === null) copies.forEach((a) => { if (a.target.n === t) copies.delete(a); }); else index[t] = index[r]; }
   const wOf = (n: string) => { if (!(n in d.signals)) throw new NetlistError(`Undeclared signal: ${n}`); return d.signals[n].w; };
   let big = names.some((n) => d.signals[n].w > 32);
   const L = (w: number) => (big ? `${((1n << BigInt(w)) - 1n)}n` : w >= 32 ? null : String(2 ** w - 1));
@@ -575,7 +587,7 @@ export function compile(text: string, options: CompileOptions = {}): Simulation 
   };
   interface CombNode { targets: Set<string>; writes: Range[]; reads: Range[]; block: boolean; code: string }
   const nodes: CombNode[] = [];
-  for (const a of d.assigns) { const c = { t: "assign", target: a.target, v: a.v }; nodes.push({ targets: targetsOf(c, new Set()), writes: writeRanges(c, []), reads: readRanges(c, []), block: false, code: write(a.target, gen(a.v, width(a.target)), ref) }); }
+  for (const a of d.assigns) { const c = { t: "assign", target: a.target, v: a.v }; nodes.push({ targets: targetsOf(c, new Set()), writes: writeRanges(c, []), reads: readRanges(c, []), block: false, code: copies.has(a) ? "" : write(a.target, gen(a.v, width(a.target)), ref) }); }
   for (const c of d.comb) { const reads: Range[] = []; blockReads(c, [], reads); nodes.push({ targets: targetsOf(c, new Set()), writes: writeRanges(c, []), reads, block: true, code: statementJs(c, ref) }); }
   const drivers = dict<{ process: number; range: Range }[]>();
   [...nodes.map((n) => n.writes), ...d.seq.map((s) => writeRanges(s.c, []))].forEach((ranges, process) => {
@@ -634,6 +646,10 @@ export function compile(text: string, options: CompileOptions = {}): Simulation 
   if (options.clock && topClock && topClock !== options.clock) throw new NetlistError(`Registers use ${topClock}, not the clock ${options.clock}`);
   if (d.seq.some((s) => s.edge !== "posedge")) throw new NetlistError("Falling-edge registers are not supported");
 
+  const clocked: Range[] = topClock === null || clockBit === null ? [] : [[topClock, clockBit, clockBit]];
+  for (const i of order) if (clocked.length && nodes[i].reads.some((r) => clocked.some((x) => overlaps(r, x)))) clocked.push(...nodes[i].writes);
+  const phaseFree = clocked.length > 0 && !d.seq.some((s) => readRanges(s.c, []).some((r) => clocked.some((x) => overlaps(r, x))));
+
   let initCode = "";
   for (const i of d.init) initCode += statementJs(i, ref);
   const combCode = order.map((i) => nodes[i].code).join("\n");
@@ -650,6 +666,7 @@ export function compile(text: string, options: CompileOptions = {}): Simulation 
   const f = factory(v, p);
   f.init();
   f.comb();
+  let settled = true;
   const byName = dict<Port>();
   d.ports.forEach((x) => { byName[x.name] = x; });
   return {
@@ -664,26 +681,28 @@ export function compile(text: string, options: CompileOptions = {}): Simulation 
       if (!byName[name] || byName[name].dir !== "input") throw new NetlistError(`No such input: ${name}`);
       const w = byName[name].width;
       v[index[name]] = big ? BigInt(value) & ((1n << BigInt(w)) - 1n) : w >= 32 ? Number(value) >>> 0 : Number(value) % 2 ** w;
+      settled = false;
     },
     read(name) { return v[index[name]]; },
-    settle() { f.comb(); },
+    settle() { f.comb(); settled = true; },
     reset() {
       const inputs = d.ports.filter((x) => x.dir === "input").map((x) => [index[x.name], v[index[x.name]]] as const);
       v.fill(big ? 0n : 0); p.fill(big ? 0n : 0); f.init();
       for (const [i, x] of inputs) v[i] = x;
       f.comb();
+      settled = true;
     },
     step(cycles = 1) {
-      const phase = (high: boolean) => {
-        if (topClock !== null && clockBit !== null) {
-          const bit = 1n << BigInt(clockBit), value = BigInt(v[index[topClock]]);
-          const next = high ? value | bit : value & ~bit;
-          v[index[topClock]] = big ? next : Number(next);
-        }
-        f.comb();
+      const at = topClock === null ? -1 : index[topClock];
+      const clock = (high: boolean) => {
+        if (at < 0 || clockBit === null) return;
+        if (big) { const bit = 1n << BigInt(clockBit), value = v[at] as bigint; v[at] = high ? value | bit : value & ~bit; }
+        else { const bit = 2 ** clockBit, value = v[at] as number, set = Math.floor(value / bit) % 2 === 1; v[at] = high ? (set ? value : value + bit) : (set ? value - bit : value); }
       };
-      for (let i = 0; i < cycles; i++) { phase(false); phase(true); f.edge(); f.comb(); phase(false); }
-      f.comb();
+      if (!settled) { clock(false); f.comb(); settled = true; }
+      // When no register reads a signal derived from the clock, the clock-high settle cannot change any register update.
+      if (phaseFree) { for (let i = 0; i < cycles; i++) { f.edge(); f.comb(); } return; }
+      for (let i = 0; i < cycles; i++) { clock(true); f.comb(); f.edge(); f.comb(); clock(false); f.comb(); }
     },
     signal(name) { return name in index ? v[index[name]] : undefined; }
   };

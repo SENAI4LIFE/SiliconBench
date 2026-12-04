@@ -52,6 +52,8 @@ export class Engine {
   private readonly minHold: number;
   private trace: Record<string, Ring<[number, string]>> = Object.create(null) as Record<string, Ring<[number, string]>>;
   private sent: Record<string, number> = Object.create(null) as Record<string, number>;
+  private traced: Port[] = [];
+  private tracedLast: (number | bigint)[] = [];
   private lastLit: Record<string, boolean> = {};
   private external: Record<string, number> = Object.create(null) as Record<string, number>;
   watch: string[] = [];
@@ -222,14 +224,19 @@ export class Engine {
   resetTrace() {
     this.trace = Object.create(null) as Record<string, Ring<[number, string]>>;
     this.sent = Object.create(null) as Record<string, number>;
+    this.traced = this.tracedPorts();
+    this.tracedLast = this.traced.map((p) => this.sim.read(p.name));
     if (!this.tracing) return;
-    for (const p of this.tracedPorts()) { this.trace[p.name] = new Ring(MAX_TRACE_SAMPLES); this.trace[p.name].push([this.cycles, String(this.sim.read(p.name))]); this.sent[p.name] = 0; }
+    for (const p of this.traced) { this.trace[p.name] = new Ring(MAX_TRACE_SAMPLES); this.trace[p.name].push([this.cycles, String(this.sim.read(p.name))]); this.sent[p.name] = 0; }
   }
 
   private sample() {
     if (!this.tracing) return;
-    for (const p of this.tracedPorts()) {
-      const v = String(this.sim.read(p.name)), h = this.trace[p.name] ??= new Ring(MAX_TRACE_SAMPLES);
+    for (let i = 0; i < this.traced.length; i++) {
+      const p = this.traced[i], raw = this.sim.read(p.name);
+      if (raw === this.tracedLast[i] && this.trace[p.name]) continue;
+      this.tracedLast[i] = raw;
+      const v = String(raw), h = this.trace[p.name] ??= new Ring(MAX_TRACE_SAMPLES);
       if (h.last?.[1] !== v) { if (h.length === MAX_TRACE_SAMPLES) this.sent[p.name] = Math.max(0, (this.sent[p.name] ?? 0) - 1); h.push([this.cycles, v]); }
     }
   }

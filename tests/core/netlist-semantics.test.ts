@@ -77,3 +77,17 @@ test("11: clocks resolve to a real top-level input bit", () => {
 test("13: named connections must be declared and unique", () => {
   for (const connection of [".typo(y)", ".y(y), .y(y)"]) assert.throws(() => compile(`module c(output y); assign y=1; endmodule module t(output y); c u(${connection}); endmodule`), /Unknown connection|Duplicate connection/);
 });
+
+test("registers that read a clock-derived signal sample it high; plain designs and wire copies keep their values", () => {
+  const derived = compile("module t(input clk, output [3:0] q, output o); reg [3:0] r; wire k; assign k = clk; assign o = k; assign q = r; always @(posedge clk) r <= r + {3'b0, k}; endmodule");
+  derived.step(5);
+  assert.equal(derived.read("q"), 5);
+  assert.equal(derived.read("o"), 0);
+  const copies = compile("module t(input clk, input [3:0] a, output [3:0] q, output [3:0] b); reg [3:0] r; wire [3:0] x, y; assign x = a; assign y = x; assign b = y; assign q = r; always @(posedge clk) r <= r + y; endmodule");
+  copies.write("a", 3); copies.step(2);
+  assert.equal(copies.read("b"), 3);
+  assert.equal(copies.signal("x"), 3);
+  assert.equal(copies.read("q"), 6);
+  copies.write("a", 1); copies.step(1);
+  assert.equal(copies.read("q"), 7);
+});
