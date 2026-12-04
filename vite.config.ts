@@ -16,7 +16,7 @@ export default defineConfig(({ mode }) => {
     }] : [],
     worker: { format: "iife" },
     build: {
-      target: "es2022",
+      target: ["es2022", "chrome98", "edge98", "firefox102", "safari15.4"],
       outDir: viewer ? "dist-viewer" : single ? "dist-single" : "dist",
       emptyOutDir: true,
       copyPublicDir: !single,

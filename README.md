@@ -35,6 +35,8 @@ Simulator of synthesised FPGA designs on virtual development boards, run cycle b
 
 ## Quick start
 
+The app and exported HTML viewers run in Chrome or Edge 98+, Firefox 102+ and Safari 15.4+; the desktop app needs Windows 10+, macOS 12.3+ or a Linux with WebKitGTK 4.1.
+
 **Node.js 22.18+** has to be installed (`node --version` answers when it is):
 
 Windows PowerShell:
