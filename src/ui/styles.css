@@ -408,17 +408,23 @@ a:hover { text-decoration: underline; }
 .sb-3d { position: absolute; inset: 0; background: radial-gradient(circle at 50% 30%, var(--sb-surface-2), var(--sb-canvas)); }
 .sb-3d > canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 .sb-3d-tools { position: absolute; left: 10px; top: 10px; display: flex; gap: 6px; }
-.sb-cube { position: absolute; right: 14px; top: 14px; width: 84px; height: 84px; perspective: 280px; }
+.sb-cube { --sb-cube-half: 28px; position: absolute; right: 14px; top: 14px; width: calc(var(--sb-cube-half) * 2 + 28px); height: calc(var(--sb-cube-half) * 2 + 28px); perspective: 280px; }
 .sb-cube-inner { position: absolute; inset: 14px; transform-style: preserve-3d; }
 .sb-cube-face { position: absolute; inset: 0; display: grid; place-items: center; font: 600 9px var(--sb-font); letter-spacing: .04em; text-transform: uppercase; color: var(--sb-text-2); background: color-mix(in srgb, var(--sb-surface) 88%, transparent); border: 1px solid var(--sb-border-strong); cursor: pointer; backface-visibility: hidden; }
 .sb-cube-face:hover { color: var(--sb-accent); background: var(--sb-accent-soft); }
-.sb-cube-face.front { transform: translateZ(28px); } .sb-cube-face.back { transform: rotateY(180deg) translateZ(28px); }
-.sb-cube-face.right { transform: rotateY(90deg) translateZ(28px); } .sb-cube-face.left { transform: rotateY(-90deg) translateZ(28px); }
-.sb-cube-face.top { transform: rotateX(90deg) translateZ(28px); } .sb-cube-face.bottom { transform: rotateX(-90deg) translateZ(28px); }
-.sb-cube-axes { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
-.sb-cube-axes line { stroke-width: 2; stroke-linecap: round; }
+.sb-cube-face.front { transform: translateZ(var(--sb-cube-half)); } .sb-cube-face.back { transform: rotateY(180deg) translateZ(var(--sb-cube-half)); }
+.sb-cube-face.right { transform: rotateY(90deg) translateZ(var(--sb-cube-half)); } .sb-cube-face.left { transform: rotateY(-90deg) translateZ(var(--sb-cube-half)); }
+.sb-cube-face.top { transform: rotateX(90deg) translateZ(var(--sb-cube-half)); } .sb-cube-face.bottom { transform: rotateX(-90deg) translateZ(var(--sb-cube-half)); }
+.sb-cube-axis { position: absolute; left: 0; top: 100%; width: calc(var(--sb-cube-half) * 2.5); height: 0; transform-origin: 0 0; transform-style: preserve-3d; pointer-events: none; }
+.sb-cube-axis.y { transform: translateZ(var(--sb-cube-half)) rotateZ(-90deg); }
+.sb-cube-axis.x { transform: translateZ(var(--sb-cube-half)); }
+.sb-cube-axis.z { width: var(--sb-cube-half); transform: translateZ(var(--sb-cube-half)) rotateY(-90deg); }
+.sb-cube-axis i { position: absolute; left: 0; top: -1px; width: 100%; height: 2px; border-radius: 1px; background: var(--sb-axis); }
+.sb-cube-axis i + i { transform: rotateX(90deg); }
+.sb-cube-axis.x { --sb-axis: #e5484d; } .sb-cube-axis.y { --sb-axis: #30a46c; } .sb-cube-axis.z { --sb-axis: #3e63dd; }
+.sb-cube-axes { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .sb-cube-axes text { font: 700 9px var(--sb-font); }
-.sb-cube-iso { position: absolute; top: calc(100% + 6px); right: 0; left: 0; width: fit-content; margin-inline: auto; height: 22px; padding: 0 6px; font: 600 10px var(--sb-font); }
+.sb-cube-iso { position: absolute; top: calc(100% + var(--sb-cube-half) * .6); right: 0; left: 0; width: fit-content; margin-inline: auto; height: 22px; padding: 0 6px; font: 600 10px var(--sb-font); }
 .sb-loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--sb-text-3); }
 .sb-boot { position: static; min-height: 60vh; }
 .sb-spinner { width: 22px; height: 22px; margin: 0 auto 8px; border: 2px solid var(--sb-border); border-top-color: var(--sb-accent); border-radius: 50%; animation: sb-spin .8s linear infinite; }
@@ -468,7 +474,7 @@ body.sb-capturing .sb-pane { border-radius: 0; }
 @media (pointer: coarse) {
   .sb-btn, .sb-select, .sb-input, .sb-viewbar button, .sb-tabs button, .sb-topbar .sb-tool, .sb-menu [role="menuitem"] { min-height: 44px; }
   .sb-btn.sb-icon-only { width: 44px; }
-  .sb-cube { width: 96px; height: 96px; }
+  .sb-cube { --sb-cube-half: 34px; }
   .sb-cube-iso { height: 30px; }
 }
 @media (max-width: 760px) {
