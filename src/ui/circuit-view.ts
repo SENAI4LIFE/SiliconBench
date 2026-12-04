@@ -1402,9 +1402,10 @@ export class CircuitView {
       ${d.contacts ? `<p class="sb-note">${t("Click a segment to toggle a DIP switch; click a key to press or release it. Click the encoder arrows or drag its dial; click the centre to toggle its push button.")}</p>` : ""}
       <p class="sb-note">${t("Pins")}: ${d.pins.length}</p>
       ${d.style?.components?.some(c => c.dc) ? `<div data-onboard-dc>${this.onboardDC(p)}</div>` : ""}
-      ${d.mcu || d.licence || d.run ? `<dl class="cv-facts">${d.mcu ? `<dt>${t("Processor")}</dt><dd>${esc(d.mcu)}</dd>` : ""}${d.run ? `<dt>${t("Simulation")}</dt><dd>${esc(t(d.run))}</dd>` : ""}${d.licence ? `<dt>${t("Licence")}</dt><dd>${esc(t(d.licence))}</dd>` : ""}</dl>` : ""}
+      ${d.mcu || d.run ? `<dl class="cv-facts">${d.mcu ? `<dt>${t("Processor")}</dt><dd>${esc(d.mcu)}</dd>` : ""}${d.run ? `<dt>${t("Simulation")}</dt><dd>${esc(t(d.run))}</dd>` : ""}</dl>` : ""}
       </details>
-      ${d.source || d.docs?.length ? `<details data-property-section="docs"${open("docs")}><summary>${t("Documentation")}</summary>
+      ${d.source || d.docs?.length || d.licence ? `<details data-property-section="docs"${open("docs")}><summary>${t("Documentation")}</summary>
+        ${d.licence ? `<p class="sb-note">${t("Licence")}: ${esc(t(d.licence))}</p>` : ""}
         ${d.source ? `<a class="sb-btn sb-ghost cv-doc" href="${esc(d.source.url)}" target="_blank" rel="noopener noreferrer">${icon("external")}<span>${esc(t(d.source.label))}</span></a>` : ""}
         ${(d.docs ?? []).map((x) => `<a class="sb-btn sb-ghost cv-doc" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${icon("doc")}<span>${esc(t(x.label))}</span></a>`).join("")}</details>` : ""}
       ${d.role === "avr" || d.role === "esp32-devkitc" ? `<details data-property-section="firmware"${open("firmware")}><summary>${t("Firmware and serial")}</summary>

@@ -693,6 +693,9 @@ body.sb-capturing .sb-pane { border-radius: 0; }
 
 .lib-card h3 { margin: 0; font-size: var(--sb-text-l); }
 .lib-card p { margin: 0; color: var(--sb-text-2); font-size: var(--sb-text-m); }
+.lib-credits { font-size: var(--sb-text-s); color: var(--sb-text-2); }
+.lib-credits summary { cursor: pointer; color: var(--sb-text-3); }
+.lib-credits p { margin-top: 4px; }
 .lib-card dl { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 4px 10px; margin: 0; font-size: var(--sb-text-s); }
 .lib-card dt { color: var(--sb-text-3); }
 .lib-card dd { margin: 0; }

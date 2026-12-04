@@ -57,10 +57,10 @@ export function buildLibrary(root: HTMLElement, base: string) {
     <div class="lib-grid">${boards.map((d) => `<article class="lib-card">
       <div class="lib-thumb"><svg data-board-preview="${esc(d.type)}" viewBox="${boardViewBox(d)}" aria-hidden="true">${drawThumbnail(d)}</svg></div>
       <h3>${esc(t(d.name))}</h3><p class="sb-note">${boardDimensions(d).map(n => n.toFixed(1)).join(" × ")} mm</p>
-      <dl>${d.mcu ? `<dt>${t("Processor")}</dt><dd>${esc(d.mcu)}</dd>` : ""}${d.run ? `<dt>${t("Simulation")}</dt><dd>${esc(t(d.run))}</dd>` : ""}${d.licence ? `<dt>${t("Licence")}</dt><dd>${esc(t(d.licence))}</dd>` : ""}</dl>
-      ${d.style?.pcb ? pcbAttribution(d.style.pcb.source) : ""}
+      <dl>${d.mcu ? `<dt>${t("Processor")}</dt><dd>${esc(d.mcu)}</dd>` : ""}${d.run ? `<dt>${t("Simulation")}</dt><dd>${esc(t(d.run))}</dd>` : ""}</dl>
       ${(() => { const parts = (d.style?.components ?? []).filter((c) => c.kind !== "passive" && c.populated !== false && c.w > 0 && c.h > 0), shown = parts.slice(0, 10); return parts.length ? `<ul class="lib-parts" aria-label="${t("On-board components")}">${shown.map((c) => `<li title="${esc(t(c.detail))}">${esc(t(c.name))}</li>`).join("")}${parts.length > shown.length ? `<li class="lib-parts-more">+${parts.length - shown.length}</li>` : ""}</ul>` : ""; })()}
       ${d.note ? `<p class="sb-note">${esc(t(d.note))}</p>` : ""}
+      ${d.licence || d.style?.pcb ? `<details class="lib-credits"><summary>${t("Licence and source")}</summary>${d.licence ? `<p class="sb-note">${esc(t(d.licence))}</p>` : ""}${d.style?.pcb ? pcbAttribution(d.style.pcb.source) : ""}</details>` : ""}
       <div class="lib-actions"><button class="sb-btn" data-pinout="${esc(d.type)}" aria-haspopup="dialog">${icon("pin")}<span>${t("Pinout")}</span></button>${(d.docs ?? []).map((x) => `<a class="sb-btn sb-ghost" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${icon("doc")}<span>${esc(t(x.label))}</span></a>`).join("")}</div>
       </article>`).join("")}</div>
     <section><h2>${t("Imported PCBs")}</h2><p class="sb-note">${t(PCB_SCOPE)}</p><div class="lib-grid">${[...importedPcbPackages.values()].map(b=>`<article class="lib-card"><h3>${esc(b.def.name)}</h3><p>${b.pcbDocument!.layers.length} ${t("Layers")} | ${b.pcbDocument!.parts.length} ${t("Components")}</p><button class="sb-btn" data-open-pcb="${esc(b.def.id)}">${t("Open PCB")}</button></article>`).join("") || `<p>${t("No imported PCBs saved.")}</p>`}</div></section>
