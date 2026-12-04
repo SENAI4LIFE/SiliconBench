@@ -463,6 +463,8 @@ sudo usermod -aG dialout $USER
 | `tools/bridges/esp32-bridge.mjs` | `qemu-system-xtensa` (`--qemu`) | ESP-IDF: `python3 $IDF_PATH/tools/idf_tools.py install qemu-xtensa`, then `. $IDF_PATH/export.sh` in the bridge's shell to put it on the `PATH`, or pass its full path with `--qemu` |
 | `tools/bridges/hw-bridge.mjs` | `jtagconfig`, `quartus_pgm` (`--quartus`), `iceprog` or `openFPGALoader` | Quartus Programmer in `/opt/intelFPGA_lite`, `/opt/intelFPGA`, `/opt/altera` or `~/intelFPGA_lite`, or `QUARTUS_ROOTDIR`; `sudo apt install -y fpga-icestorm openfpgaloader` |
 
+All bridges listen on 127.0.0.1 only and require the token they print. They accept pages served from localhost, the desktop app and local files; a page served from any other address needs `--origin https://host` with its exact origin.
+
 USB-Blaster and iCE40 programmers also need the udev rules that come with Quartus and with icestorm or openFPGALoader, so that they open without `sudo`.
 
 ## Board format

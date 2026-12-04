@@ -213,7 +213,7 @@ export function startHardwareBridge({ port = PORT, origin = arg("--origin"), rea
   if (origin !== undefined && origin !== "null" && !/^https?:\/\/[^/?#\s]+$/.test(origin)) {
     throw new Error("--origin must be an exact HTTP(S) origin or null");
   }
-  return serveLocal({ port, allowFile: origin === "null", allowNoOrigin: false, allowHostedDemo: false,
+  return serveLocal({ port, allowFile: origin === "null", allowNoOrigin: false,
     extraOrigins: origin && origin !== "null" ? [origin] : [], session: (conn) => session(conn, installed),
     ready: (p, token) => ready?.(p, token, installed)
   });

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Local bridge between SiliconBench and Espressif QEMU (qemu-system-xtensa, GPL-2.0, installed separately).
 // Espressif QEMU exposes UART only.
-//   node tools/bridges/esp32-bridge.mjs [--port 8765] [--qemu path/to/qemu-system-xtensa]
+//   node tools/bridges/esp32-bridge.mjs [--port 8765] [--origin https://host] [--qemu path/to/qemu-system-xtensa]
 // Install QEMU with ESP-IDF:  python $IDF_PATH/tools/idf_tools.py install qemu-xtensa
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -9,7 +9,7 @@ import { createServer, connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { serialSink } from "./serial-flow.ts";
-import { serveLocal, stopOnSignals } from "./local-ws.mjs";
+import { originArg, serveLocal, stopOnSignals } from "./local-ws.mjs";
 
 const arg = (name, def) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : def; };
 const PORT = Number(arg("--port", "8765"));
@@ -91,7 +91,7 @@ function session(conn) {
   return stop;
 }
 
-const bridge = serveLocal({ port: PORT, session, ready: (port, token) => {
+const bridge = serveLocal({ port: PORT, extraOrigins: originArg(), session, ready: (port, token) => {
   console.log(`SiliconBench ESP32 bridge on ws://127.0.0.1:${port}`);
   console.log(`Paste this address into the ESP32 part:  ws://127.0.0.1:${port}/?token=${token}`);
 } });

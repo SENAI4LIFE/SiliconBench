@@ -7,6 +7,7 @@ import { validateGltfAllocations } from "../importers/gltf-limits.ts";
 import { validateBoard, type BoardPackage } from "../core/board.ts";
 import { geometryToBoard } from "../importers/kicad-pcb.ts";
 import { importerFor, importers, type ImportResult } from "../importers/index.ts";
+import { sanitizeSvg } from "./board-view.ts";
 import { $, download, esc } from "./dom.ts";
 import { t } from "./i18n.ts";
 import { icon } from "./icons.ts";
@@ -47,9 +48,9 @@ export function buildImport(el: HTMLElement, addBoard: (b: BoardPackage) => void
         const b = geometryToBoard(g, { id, name: f.name.replace(/\.[^.]+$/, "") });
         out.innerHTML = `<div class="sb-panel"><h3>${icon("board")}${t("Imported")} · ${esc(f.name)}</h3><p>${g.footprints.length} ${t("footprints")} · ${g.nets.length} ${t("nets")} · ${g.tracks.length} ${t("tracks")} · ${g.bbox[2].toFixed(1)} × ${g.bbox[3].toFixed(1)} mm</p><div class="sb-board-frame" style="position:relative;height:320px;border-radius:8px">${""}</div><div class="sb-links"><button class="sb-btn sb-primary" data-dl>${icon("download")}<span>board.json</span></button></div><ul class="sb-warnings">${validateBoard(b.def).map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`;
         const frame = $(out, ".sb-board-frame");
-        const tmp = new DOMParser().parseFromString(b.front, "image/svg+xml").documentElement;
-        tmp.setAttribute("class", "sb-board");
-        frame.appendChild(document.importNode(tmp, true));
+        const art = sanitizeSvg(b.front);
+        art.setAttribute("class", "sb-board");
+        frame.appendChild(art);
         $(out, "[data-dl]").onclick = () => download(`${b.def.id}.board.json`, JSON.stringify(b), "application/json");
         if (!validateBoard(b.def).filter((x) => x !== "clock.pin is not set").length && b.def.components.length) addBoard(b);
       } else if (r.kind === "model3d") {

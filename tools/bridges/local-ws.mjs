@@ -131,7 +131,13 @@ function serveConnection(sock, initial, session) {
   append(initial);
 }
 
-export function serveLocal({ port, maxSessions = 2, extraOrigins = [], allowFile = true, allowNoOrigin = true, allowHostedDemo = true, session, ready }) {
+export function originArg(value = (() => { const i = process.argv.indexOf("--origin"); return i > 0 ? process.argv[i + 1] : undefined; })()) {
+  if (value === undefined) return [];
+  if (!/^https?:\/\/[^/?#\s]+$/.test(value)) throw new Error("--origin must be an exact HTTP(S) origin");
+  return [value];
+}
+
+export function serveLocal({ port, maxSessions = 2, extraOrigins = [], allowFile = true, allowNoOrigin = true, session, ready }) {
   const token = randomBytes(24).toString("base64url");
   const secret = Buffer.from(token);
   const sockets = new Set(), sessions = new Set(), pending = new Map();
@@ -161,7 +167,7 @@ export function serveLocal({ port, maxSessions = 2, extraOrigins = [], allowFile
     }
     const single = ["host", "origin", "sec-websocket-key", "sec-websocket-version"].every((name) => (req.headersDistinct[name]?.length ?? 0) <= 1);
     const localHost = /^(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/.test(host);
-    const permitted = origin === undefined ? allowNoOrigin : origin === "null" ? allowFile : LOCAL_ORIGIN.test(origin) || extraOrigins.includes(origin) || (allowHostedDemo && /^https:\/\/[\w-]+\.github\.io$/.test(origin));
+    const permitted = origin === undefined ? allowNoOrigin : origin === "null" ? allowFile : LOCAL_ORIGIN.test(origin) || extraOrigins.includes(origin);
     const given = /^\/\?token=([A-Za-z0-9_-]{32})$/.exec(req.url)?.[1];
     if (!single || !localHost || !permitted || !given || !timingSafeEqual(secret, Buffer.from(given))) return reject("403 Forbidden");
     if (sessions.size >= maxSessions) return reject("503 Service Unavailable");

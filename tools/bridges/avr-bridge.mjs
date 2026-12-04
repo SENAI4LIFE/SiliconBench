@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // Local bridge between SiliconBench and arduino-cli (installed separately) for UNO and Nano sketches.
-//   node tools/bridges/avr-bridge.mjs [--port 8768] [--arduino-cli path] [--objdump path/to/avr-objdump]
+//   node tools/bridges/avr-bridge.mjs [--port 8768] [--origin https://host] [--arduino-cli path] [--objdump path/to/avr-objdump]
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { MAX_FRAME, serveLocal, stopOnSignals } from "./local-ws.mjs";
+import { MAX_FRAME, originArg, serveLocal, stopOnSignals } from "./local-ws.mjs";
 
 const arg = (name, def) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : def; };
 const PORT = Number(arg("--port", "8768"));
@@ -78,7 +78,7 @@ function session(conn) {
   return () => { closed = true; current?.kill(); };
 }
 
-const bridge = serveLocal({ port: PORT, maxSessions: 2, session, ready: (port, token) => {
+const bridge = serveLocal({ port: PORT, extraOrigins: originArg(), maxSessions: 2, session, ready: (port, token) => {
   console.log(`SiliconBench AVR bridge on ws://127.0.0.1:${port} using ${CLI}`);
   console.log(`Paste this address into the code editor:  ws://127.0.0.1:${port}/?token=${token}`);
 } });

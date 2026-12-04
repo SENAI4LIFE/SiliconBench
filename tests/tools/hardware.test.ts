@@ -22,7 +22,7 @@ import "../../src/ui/hardware-translations.ts";
 import { validateBitstream } from "../../src/core/project.ts";
 
 const { commandFor, parseJtagconfig, CABLE } = await import(new URL("../../tools/bridges/hw-bridge.mjs", import.meta.url).href);
-const { serveLocal } = await import(new URL("../../tools/bridges/local-ws.mjs", import.meta.url).href);
+const { originArg, serveLocal } = await import(new URL("../../tools/bridges/local-ws.mjs", import.meta.url).href);
 
 class MockPort implements BytePort {
   private queue: number[] = [];
@@ -337,6 +337,20 @@ test("Bridge: loopback server needs the token and rejects foreign origins", asyn
   assert.match(await handshake(port, `/?token=${token}`, "https://evil.example"), /403/);
   assert.match(await handshake(port, `/?token=${token}`, "null"), /101/);
   assert.match(await handshake(port, `/?token=${token}`, "http://localhost:5173"), /101/);
+  assert.match(await handshake(port, `/?token=${token}`, "https://example.github.io"), /403/);
+});
+
+test("Bridge: --origin admits one exact hosted origin", async () => {
+  assert.deepEqual(originArg(undefined), []);
+  assert.deepEqual(originArg("https://lab.example"), ["https://lab.example"]);
+  for (const bad of ["https://lab.example/", "lab.example", "https://a.example/path", "javascript:x"]) assert.throws(() => originArg(bad), /exact/);
+  const ready = new Promise<[number, string]>((ok) => {
+    const srv = serveLocal({ port: 0, extraOrigins: originArg("https://lab.example"), session: () => () => {}, ready: (port: number, token: string) => ok([port, token]) });
+    after.push(() => srv.closeAll());
+  });
+  const [port, token] = await ready;
+  assert.match(await handshake(port, `/?token=${token}`, "https://lab.example"), /101/);
+  assert.match(await handshake(port, `/?token=${token}`, "https://other.example"), /403/);
 });
 const after: (() => void)[] = [];
 test.after(() => after.forEach((f) => f()));
