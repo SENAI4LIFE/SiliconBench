@@ -1916,7 +1916,16 @@ export class CircuitView {
         if (p && encoderDrag.steps === 0) (p.props ??= {}).phase = String((encoderDrag.phase + 1) % 4);
         this.recordUndo(encoderDrag.snap); encoderDrag = null; this.changed();
       }
-      if (pendingTouch?.pointerId === e.pointerId && !pinch) { const tap = pendingTouch; pendingTouch = null; pan = null; act(tap); }
+      if (pendingTouch?.pointerId === e.pointerId && !pinch) {
+        const tap = pendingTouch; pendingTouch = null; pan = null; act(tap);
+        const press = boardPress;
+        if (press) {
+          boardPress = null;
+          const key = `${press.part}#${press.ref}`;
+          clearTimeout(this.touchReleases.get(key));
+          this.touchReleases.set(key, setTimeout(() => { this.touchReleases.delete(key); this.heldBoardButtons.get(press.part)?.delete(press.ref); this.rebuild(); }, 100));
+        }
+      }
       releaseBoardButton();
       pointers.delete(e.pointerId);
       if (pointers.size < 2) pinch = null;
