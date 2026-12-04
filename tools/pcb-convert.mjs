@@ -230,8 +230,7 @@ export function attribution(type, text) {
     creator: 'Espressif Systems',
     copyright: ['Copyright (c) Espressif Systems (Shanghai) Co., Ltd.'],
     licence: 'Espressif reference design (no licence file in the package)',
-    licenceUrl: 'https://www.espressif.com/en/support/download/documents/development-board',
-    changes: 'Geometry adapted to the SiliconBench grid and SVG paths.'
+    licenceUrl: 'https://www.espressif.com/en/support/download/documents/development-board'
   };
   const copyright = type === 'icebreaker'
     ? ks(k(sexpr(text), 'title_block'), 'comment').map(c => c[2]).filter(c => /\(C\)|copyright/i.test(c))
@@ -241,8 +240,7 @@ export function attribution(type, text) {
     creator: type === 'icebreaker' ? 'Piotr Esden-Tempski; 1BitSquared' : 'Arduino LLC',
     copyright,
     licence: 'CC BY-SA 4.0',
-    licenceUrl: 'https://creativecommons.org/licenses/by-sa/4.0/',
-    changes: 'Geometry adapted to the SiliconBench grid and SVG paths.'
+    licenceUrl: 'https://creativecommons.org/licenses/by-sa/4.0/'
   };
 }
 
@@ -416,7 +414,7 @@ export function convert(type, raw, source) {
   const residual = Math.max(...Object.values(pinPads).map(i => dist(map(raw.pads[i].at), exact(raw.pads[i].at))));
   if (residual >= 0.05) throw Error(`Header fit residual ${residual}`);
   const dest = join(dirname(fileURLToPath(import.meta.url)), '../src/circuit/pcb'); mkdirSync(dest, { recursive: true });
-  const notice = [source.creator, ...source.copyright, `${source.licence}: ${source.licenceUrl}`, `${source.file}: ${source.url}`, source.revision, source.changes].join('\n').replace(/\*\//g, '* /');
+  const notice = [source.creator, ...source.copyright, `${source.licence}: ${source.licenceUrl}`, `${source.file}: ${source.url}`, source.revision].join('\n').replace(/\*\//g, '* /');
   const empty = { top: [], bottom: [], inner: {} };
   const module = () => {
     const { fills, ...data } = pcb;

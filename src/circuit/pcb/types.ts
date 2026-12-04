@@ -14,7 +14,7 @@ export interface BoardCopperFills {
   gzip?: string;
 }
 export interface BoardPcb {
-  source: { file: string; url: string; creator: string; copyright: string[]; licence: string; licenceUrl: string; revision: string; changes: string };
+  source: { file: string; url: string; creator: string; copyright: string[]; licence: string; licenceUrl: string; revision: string };
   transform: string;
   outline: [number, number][];
   cutouts: [number, number][][];

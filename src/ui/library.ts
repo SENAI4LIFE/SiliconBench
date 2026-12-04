@@ -9,7 +9,7 @@ import { boardViewBox, drawThumbnail } from "./circuit-view.ts";
 import type { BoardPcb } from "../circuit/pcb/types.ts";
 
 export function pcbAttribution(source: BoardPcb["source"]): string {
-  return `<p class="sb-note lib-attribution">${esc(source.creator)}<br>${source.copyright.map(esc).join("<br>")}<br><a href="${esc(source.licenceUrl)}" target="_blank" rel="noopener noreferrer">${esc(source.licence)}</a> · <a href="${esc(source.url)}" target="_blank" rel="noopener noreferrer">${esc(source.file)}</a> (${esc(source.revision)})<br>${esc(source.changes)}</p>`;
+  return `<p class="sb-note lib-attribution">${esc(source.creator)}<br>${source.copyright.map(esc).join("<br>")}<br><a href="${esc(source.licenceUrl)}" target="_blank" rel="noopener noreferrer">${esc(source.licence)}</a> · <a href="${esc(source.url)}" target="_blank" rel="noopener noreferrer">${esc(source.file)}</a> (${esc(source.revision)})</p>`;
 }
 
 addTranslations("pt", {
