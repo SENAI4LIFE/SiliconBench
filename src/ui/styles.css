@@ -429,6 +429,7 @@ a:hover { text-decoration: underline; }
 @media (max-width: 860px) { .sb-welcome { grid-template-columns: minmax(0, 1fr); margin-top: var(--sb-space-3); } }
 .sb-hero h1 { margin: 0 0 8px; font-size: 28px; line-height: 1.2; font-weight: 700; letter-spacing: -.01em; }
 .sb-hero p { margin: 0 0 var(--sb-space-4); color: var(--sb-text-2); font-size: var(--sb-text-l); }
+.sb-hero > p:has(> .sb-btn) { margin-top: var(--sb-space-3); }
 .sb-drop { display: grid; place-items: center; gap: 8px; padding: var(--sb-space-6) var(--sb-space-4); text-align: center; color: var(--sb-text-2); background: var(--sb-surface); border: 1.5px dashed var(--sb-border-strong); border-radius: var(--sb-radius-l); cursor: pointer; transition: border-color var(--sb-dur), background var(--sb-dur); }
 .sb-drop:hover, .sb-drop.sb-over { border-color: var(--sb-accent); background: var(--sb-accent-soft); }
 .sb-drop:focus-within, label.sb-btn:focus-within { box-shadow: var(--sb-focus); }
