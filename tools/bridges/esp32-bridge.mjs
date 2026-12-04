@@ -61,11 +61,11 @@ function session(conn) {
         qemu = child;
         child.on("error", (e) => { if (qemu === child) { send({ type: "error", message: `Could not start ${QEMU}: ${e.message}` }); qemu = null; const d = dir; dir = null; if (d) removeDir(d); } });
         child.stderr.on("data", (d) => { if (qemu === child) send({ type: "log", data: String(d).slice(0, 2000) }); });
-        child.on("exit", (code) => { if (qemu === child) { send({ type: "stopped", code }); qemu = null; const d = dir; dir = null; if (d) removeDir(d); sink?.dispose(); sink = null; serial?.destroy(); serial = null; parse(); } });
+        child.on("exit", (code) => { if (qemu === child) { timers.forEach(clearTimeout); timers.clear(); send({ type: "stopped", code }); qemu = null; const d = dir; dir = null; if (d) removeDir(d); sink?.dispose(); sink = null; serial?.destroy(); serial = null; parse(); } });
         const attach = (tries) => {
-          if (my !== gen) return;
+          if (my !== gen || qemu !== child) return;
           const s = connect(port, "127.0.0.1");
-          s.on("connect", () => { if (my !== gen) { s.destroy(); return; } serial = s; sink = serialSink(sock, s, parse); send({ type: "running" }); });
+          s.on("connect", () => { if (my !== gen || qemu !== child) { s.destroy(); return; } serial = s; sink = serialSink(sock, s, parse); send({ type: "running" }); });
           s.on("close", () => { if (serial === s) { sink?.dispose(); sink = null; serial = null; parse(); } });
           s.on("data", (d) => send({ type: "serial", data: d.toString("latin1") }));
           s.on("error", () => {

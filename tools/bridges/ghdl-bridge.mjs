@@ -9,7 +9,7 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { serveLocal, stopOnSignals } from "./local-ws.mjs";
+import { MAX_FRAME, serveLocal, stopOnSignals } from "./local-ws.mjs";
 
 const arg = (name, def) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : def; };
 const PORT = Number(arg("--port", "8767"));
@@ -67,9 +67,9 @@ function session(conn) {
     const problem = checkRequest(m);
     if (problem) { send({ type: "error", id: m.id, message: problem }); return; }
     busy = true;
-    const dir = mkdtempSync(join(tmpdir(), "sb-ghdl-"));
-    let log = "";
+    let log = "", dir = null;
     try {
+      dir = mkdtempSync(join(tmpdir(), "sb-ghdl-"));
       for (const f of m.files) writeFileSync(join(dir, f.name), f.text);
       const base = [`--std=${m.std}`, "--workdir=."];
       for (const f of m.files) {
@@ -80,12 +80,14 @@ function session(conn) {
       const r = await run(["--synth", ...base, "--out=verilog", ...m.generics.map((g) => `-g${g}`), m.top], dir, (c) => { current = c; });
       log += r.err;
       if (r.code !== 0 || !/\bmodule\b/.test(r.out)) { send({ type: "error", id: m.id, message: "ghdl --synth failed", log: log.slice(-LIMITS.log) }); return; }
-      send({ type: "result", id: m.id, netlist: r.out, log: log.slice(-LIMITS.log) });
+      const result = { type: "result", id: m.id, netlist: r.out, log: log.slice(-LIMITS.log) };
+      if (Buffer.byteLength(JSON.stringify(result)) > MAX_FRAME) { send({ type: "error", id: m.id, message: `The synthesised netlist is larger than ${MAX_FRAME / 1024 / 1024} MB`, log: log.slice(-LIMITS.log) }); return; }
+      send(result);
     } catch (e) {
-      send({ type: "error", id: m.id, message: e instanceof Error ? e.message : String(e), log });
+      send({ type: "error", id: m.id, message: e instanceof Error ? e.message : String(e), log: log.slice(-LIMITS.log) });
     } finally {
       busy = false; current = null;
-      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+      if (dir) try { rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch { /* left for the OS temp cleanup */ }
     }
   };
   conn.onMessage = (m) => { onMessage(m); };

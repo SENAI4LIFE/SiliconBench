@@ -173,6 +173,10 @@ export function serveLocal({ port, maxSessions = 2, extraOrigins = [], allowFile
     sock.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + accept + "\r\n\r\n");
     try { serveConnection(sock, head, session); } catch { sock.destroy(); }
   });
+  server.once("error", (error) => {
+    console.error(error.code === "EADDRINUSE" ? `Port ${port} is already in use: stop the other program or pass another --port.` : `Could not start the bridge: ${error.message}`);
+    process.exit(1);
+  });
   server.listen(port, "127.0.0.1", () => ready?.(server.address().port, token));
   return { token, server, closeAll() {
     for (const sock of sockets) sock.destroy();
