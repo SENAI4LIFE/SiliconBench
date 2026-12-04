@@ -421,6 +421,27 @@ test("Bridge: a message split into continuation frames, as browsers send large u
   assert.deepEqual(got, [JSON.parse(String(text))]);
 });
 
+test("Bridge: a rejected async message handler closes only that session", async () => {
+  const [port, token] = await new Promise<[number, string]>((ok) => {
+    const srv = serveLocal({ port: 0, session: (conn: { onMessage: (m: unknown) => unknown }) => { conn.onMessage = async () => { throw new Error("bad request"); }; return () => {}; }, ready: (p: number, t: string) => ok([p, t]) });
+    after.push(() => srv.closeAll());
+  });
+  const payload = Buffer.from("{}"), mask = Buffer.from([1, 2, 3, 4]);
+  const frame = Buffer.concat([Buffer.from([0x81, 0x80 | payload.length]), mask, Buffer.from(payload.map((b, i) => b ^ mask[i & 3]))]);
+  const closeCode = await new Promise<number>((ok, fail) => {
+    const s = connect(port, "127.0.0.1", () => s.write(`GET /?token=${token} HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n`));
+    let seen = Buffer.alloc(0), upgraded = false;
+    s.on("data", (d) => {
+      seen = Buffer.concat([seen, d]);
+      if (!upgraded) { const end = seen.indexOf("\r\n\r\n"); if (end < 0) return; upgraded = true; seen = seen.subarray(end + 4); s.write(frame); }
+      if (seen.length >= 4 && (seen[0] & 15) === 8) { ok(seen.readUInt16BE(2)); s.destroy(); }
+    });
+    s.on("error", fail);
+  });
+  assert.equal(closeCode, 1011);
+  assert.match(await handshake(port, `/?token=${token}`, "null"), /101/);
+});
+
 test("ATmega328P signature guard prevents programming a different AVR", async () => {
   const commands: number[] = [];
   const avr = new Stk500(new MockPort((data, reply) => {

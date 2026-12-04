@@ -105,7 +105,7 @@ function serveConnection(sock, initial, session) {
         let message;
         try { message = JSON.parse(text); } catch { return close(1008); }
         if (!message || typeof message !== "object" || Array.isArray(message)) return close(1008);
-        try { conn.onMessage(message); } catch { return close(1011); }
+        try { Promise.resolve(conn.onMessage(message)).catch(() => close(1011)); } catch { return close(1011); }
       }
       if (start === end) start = end = 0;
     }

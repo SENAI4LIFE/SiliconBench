@@ -45,8 +45,8 @@ export function sanitizeSvg(text: string): SVGSVGElement {
     for (const c of [...e.children]) { if (!SAFE_TAGS.has(c.localName)) c.remove(); else walk(c); }
     for (const a of [...e.attributes]) {
       const name = a.name.toLowerCase();
-      if (name.startsWith("on") || name === "style") e.removeAttribute(a.name);
-      else if ((name === "href" || name === "xlink:href") && !a.value.startsWith("#")) e.removeAttribute(a.name);
+      if (name.startsWith("on") || name === "style" || a.localName === "base") e.removeAttribute(a.name);
+      else if (a.localName.toLowerCase() === "href" && !/^#[^\s#]*$/.test(a.value)) e.removeAttribute(a.name);
       else if (name !== "data-on" && name !== "data-off" && !safeValue(a.value)) e.removeAttribute(a.name);
     }
   };
