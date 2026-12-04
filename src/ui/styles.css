@@ -418,7 +418,7 @@ a:hover { text-decoration: underline; }
 .sb-cube-axes { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
 .sb-cube-axes line { stroke-width: 2; stroke-linecap: round; }
 .sb-cube-axes text { font: 700 9px var(--sb-font); }
-.sb-cube-iso { position: absolute; right: -4px; bottom: -4px; height: 22px; padding: 0 6px; font: 600 10px var(--sb-font); }
+.sb-cube-iso { position: absolute; top: calc(100% + 6px); right: 0; left: 0; width: fit-content; margin-inline: auto; height: 22px; padding: 0 6px; font: 600 10px var(--sb-font); }
 .sb-loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--sb-text-3); }
 .sb-boot { position: static; min-height: 60vh; }
 .sb-spinner { width: 22px; height: 22px; margin: 0 auto 8px; border: 2px solid var(--sb-border); border-top-color: var(--sb-accent); border-radius: 50%; animation: sb-spin .8s linear infinite; }
