@@ -75,6 +75,8 @@ addTranslations("pt", {
   "Drag parts to move them. R rotates, Delete removes. Click buttons and switches to use them.": "Arraste para mover. R gira, Delete apaga. Clique em botões e chaves para usá-los.",
   "Good joint": "Solda boa", "Cold joint: no contact": "Solda fria: sem contato", "Solder bridge to the next pad": "Ponte de solda com o furo vizinho",
   "Your HDL design drives this header.": "O seu projeto HDL controla este conector.",
+  "Load model (.json)": "Carregar modelo (.json)", "A siliconbench-model file is quantised to int8 and compiled to ATmega328P firmware. Inputs are read by the ADC; the class drives its pin and is printed at 115200 Bd.": "Um arquivo siliconbench-model é quantizado em int8 e compilado para firmware do ATmega328P. As entradas são lidas pelo ADC; a classe aciona o seu pino e é enviada pela serial a 115200 Bd.",
+  "Wiper (% from CCW)": "Cursor (% a partir de CCW)",
   "Load sketch (.hex)": "Carregar sketch (.hex)", "Remove sketch": "Remover sketch", "Reset": "Reiniciar", "Serial monitor": "Monitor serial",
   "In the Arduino IDE use Sketch > Export Compiled Binary, or run arduino-cli compile -e, then load the .hex file.": "No Arduino IDE use Sketch > Exportar binário compilado, ou rode arduino-cli compile -e, e carregue o arquivo .hex.",
   "Bridge address": "Endereço da ponte", "Run firmware (merged flash .bin)": "Executar firmware (.bin da flash completa)", "Stop": "Parar", "Send to serial (Enter)": "Enviar pela serial (Enter)", "Send file to serial": "Enviar arquivo pela serial",
@@ -454,6 +456,8 @@ export class CircuitView {
   private uploadGeneration = new Map<string, number>();
   private uploadSequence = 0;
   private runtimeError = "";
+  private readonly modelReports = new Map<string, { text: string; error: boolean; hex?: string }>();
+  private firmwareTicket = 0;
   private migrationWarning = "";
   private remote: ReturnType<typeof createCircuitHost> | null = null;
   private remotePending = false;
@@ -1408,9 +1412,12 @@ export class CircuitView {
         ${(d.docs ?? []).map((x) => `<a class="sb-btn sb-ghost cv-doc" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${icon("doc")}<span>${esc(t(x.label))}</span></a>`).join("")}</details>` : ""}
       ${d.role === "avr" || d.role === "esp32-devkitc" ? `<details data-property-section="firmware"${open("firmware")}><summary>${t("Firmware and serial")}</summary>
       ${d.role === "avr" ? `<div class="cv-mcu"><label class="sb-btn">${icon("upload")}<span>${t("Load sketch (.hex)")}</span><input type="file" accept=".hex,.ihex" class="sb-visually-hidden" data-hex></label>
+        <label class="sb-btn">${icon("upload")}<span>${t("Load model (.json)")}</span><input type="file" accept=".json" class="sb-visually-hidden" data-model></label>
         ${this.doc.firmware?.[p.id] ? `<button class="sb-btn" data-mcu="reset">${icon("restart")}<span>${t("Reset")}</span></button><button class="sb-btn sb-ghost" data-mcu="remove">${icon("trash")}<span>${t("Remove sketch")}</span></button>` : ""}
         ${this.mcuDisplay().get(p.id)?.error ? `<p class="sb-error">${esc(diagnostic(this.mcuDisplay().get(p.id)!.error!))}</p>` : ""}
         <p class="sb-note">${t("In the Arduino IDE use Sketch > Export Compiled Binary, or run arduino-cli compile -e, then load the .hex file.")}</p>
+        <p class="sb-note">${t("A siliconbench-model file is quantised to int8 and compiled to ATmega328P firmware. Inputs are read by the ADC; the class drives its pin and is printed at 115200 Bd.")}</p>
+        ${this.modelReport(p.id) ? `<pre class="cv-model-report${this.modelReport(p.id)!.error ? " sb-error" : ""}" data-model-report>${esc(this.modelReport(p.id)!.text)}</pre>` : ""}
         <h4>${t("Serial monitor")}</h4><pre class="cv-serial" data-serial>${esc(this.mcuDisplay().get(p.id)?.serial ?? "")}</pre>
         ${this.doc.firmware?.[p.id] ? `<input class="sb-input" data-mcu-in placeholder="${t("Send to serial (Enter)")}" aria-label="${t("Send to serial (Enter)")}">
         <label class="sb-btn sb-ghost">${icon("upload")}<span>${t("Send file to serial")}</span><input type="file" class="sb-visually-hidden" data-mcu-file></label>` : ""}</div>` : ""}
@@ -1424,8 +1431,26 @@ export class CircuitView {
     el.querySelector<HTMLInputElement>("[data-hex]")?.addEventListener("change", async (e) => {
       const file = (e.target as HTMLInputElement).files?.[0];
       if (!file || file.size >= 400_000) return;
-      const text = await file.text();
+      const doc = this.doc, ticket = ++this.firmwareTicket, text = await file.text();
+      if (doc !== this.doc || ticket !== this.firmwareTicket || !doc.parts.includes(p)) return;
+      this.modelReports.delete(p.id);
       this.snapshot(); (this.doc.firmware ??= {})[p.id] = text; this.changed();
+    });
+    el.querySelector<HTMLInputElement>("[data-model]")?.addEventListener("change", async (e) => {
+      const file = (e.target as HTMLInputElement).files?.[0];
+      if (!file) return;
+      const doc = this.doc, ticket = ++this.firmwareTicket, current = () => doc === this.doc && ticket === this.firmwareTicket && doc.parts.includes(p);
+      try {
+        if (file.size > 4 << 20) throw new Error("Model files are limited to 4 MB");
+        const [{ compileModel, formatReport }, text] = await Promise.all([import("../ml/compile.ts"), file.text()]);
+        if (!current()) return;
+        const { image, report } = compileModel(JSON.parse(text));
+        this.modelReports.set(p.id, { text: formatReport(report), error: false, hex: image.hex });
+        this.snapshot(); (this.doc.firmware ??= {})[p.id] = image.hex; this.changed();
+      } catch (error) {
+        if (!current()) return;
+        this.modelReports.set(p.id, { text: error instanceof Error ? error.message : String(error), error: true }); this.rebuild();
+      }
     });
     const serialIn = el.querySelector<HTMLInputElement>("[data-mcu-in]");
     if (serialIn) serialIn.onkeydown = (e) => { if (e.key === "Enter") { this.remote?.serial(p.id, new TextEncoder().encode(serialIn.value + "\n")); serialIn.value = ""; } };
@@ -1434,12 +1459,18 @@ export class CircuitView {
       if (file && file.size <= 16 << 20) this.remote?.serial(p.id, new Uint8Array(await file.arrayBuffer()));
     });
     el.querySelectorAll<HTMLElement>("[data-mcu]").forEach((b) => { b.onclick = () => {
-      if (b.dataset.mcu === "remove") { this.snapshot(); delete this.doc.firmware?.[p.id]; this.changed(); return; }
+      if (b.dataset.mcu === "remove") { this.modelReports.delete(p.id); this.snapshot(); delete this.doc.firmware?.[p.id]; this.changed(); return; }
       this.remote?.reset(p.id); this.rebuild();
     }; });
     el.querySelectorAll<HTMLInputElement | HTMLSelectElement>("[data-prop]").forEach((inp) => {
       inp.onchange = () => { this.snapshot(); (p.props ??= {})[inp.dataset.prop!] = inp.value.slice(0, 24); this.changed(); };
     });
+  }
+
+  /** A report shows while its firmware is the part's firmware; an error shows until the next upload. */
+  private modelReport(id: string) {
+    const r = this.modelReports.get(id);
+    return r && (r.error || r.hex === this.doc.firmware?.[id]) ? r : undefined;
   }
 
   private espPanel(id: string): string {

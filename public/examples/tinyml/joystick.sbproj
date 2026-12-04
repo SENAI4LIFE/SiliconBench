@@ -1,0 +1,282 @@
+{
+ "format": "siliconbench-project",
+ "formatVersion": 1,
+ "name": "Joystick direction (int8 MLP)",
+ "clockHz": 16000000,
+ "docs": [
+  {
+   "id": "model",
+   "title": "Model",
+   "blocks": [
+    {
+     "type": "markdown",
+     "text": "# Joystick direction classifier\n\nTwo potentiometers stand in for the X and Y axes of an analog joystick. The UNO samples A0 and A1, runs a 2-12-5 int8 network and lights the LED of the detected direction (D2 center, D3 up, D4 down, D5 left, D6 right). The label is also printed on the serial monitor at 115200 Bd; D13 is high during sampling and inference.\n\nChange the wiper position of `px` or `py` in the inspector to move the stick. `joystick.model.json` holds the float weights; load it with **Load model (.json)** on the UNO to recompile."
+    }
+   ]
+  }
+ ],
+ "circuit": {
+  "format": "siliconbench-circuit",
+  "version": 3,
+  "parts": [
+   {
+    "id": "u",
+    "type": "arduino-uno-r3",
+    "x": 2,
+    "y": 8
+   },
+   {
+    "id": "px",
+    "type": "potentiometer",
+    "x": 20,
+    "y": 31,
+    "props": {
+     "value": "10k",
+     "position": "50"
+    }
+   },
+   {
+    "id": "py",
+    "type": "potentiometer",
+    "x": 25,
+    "y": 31,
+    "props": {
+     "value": "10k",
+     "position": "50"
+    }
+   },
+   {
+    "id": "d0",
+    "type": "led",
+    "x": 43,
+    "y": 0,
+    "props": {
+     "color": "green",
+     "label": "center"
+    }
+   },
+   {
+    "id": "r0",
+    "type": "resistor",
+    "x": 43,
+    "y": 3,
+    "rot": 90,
+    "props": {
+     "value": "330 Ω"
+    }
+   },
+   {
+    "id": "d1",
+    "type": "led",
+    "x": 40,
+    "y": 0,
+    "props": {
+     "color": "yellow",
+     "label": "up"
+    }
+   },
+   {
+    "id": "r1",
+    "type": "resistor",
+    "x": 40,
+    "y": 3,
+    "rot": 90,
+    "props": {
+     "value": "330 Ω"
+    }
+   },
+   {
+    "id": "d2",
+    "type": "led",
+    "x": 37,
+    "y": 0,
+    "props": {
+     "color": "yellow",
+     "label": "down"
+    }
+   },
+   {
+    "id": "r2",
+    "type": "resistor",
+    "x": 37,
+    "y": 3,
+    "rot": 90,
+    "props": {
+     "value": "330 Ω"
+    }
+   },
+   {
+    "id": "d3",
+    "type": "led",
+    "x": 34,
+    "y": 0,
+    "props": {
+     "color": "red",
+     "label": "left"
+    }
+   },
+   {
+    "id": "r3",
+    "type": "resistor",
+    "x": 34,
+    "y": 3,
+    "rot": 90,
+    "props": {
+     "value": "330 Ω"
+    }
+   },
+   {
+    "id": "d4",
+    "type": "led",
+    "x": 31,
+    "y": 0,
+    "props": {
+     "color": "red",
+     "label": "right"
+    }
+   },
+   {
+    "id": "r4",
+    "type": "resistor",
+    "x": 31,
+    "y": 3,
+    "rot": 90,
+    "props": {
+     "value": "330 Ω"
+    }
+   }
+  ],
+  "wires": [
+   {
+    "id": "w1",
+    "a": "px:1",
+    "b": "u:GND_6",
+    "color": "#1f2937"
+   },
+   {
+    "id": "w2",
+    "a": "px:3",
+    "b": "u:5V",
+    "color": "#d93636"
+   },
+   {
+    "id": "w3",
+    "a": "px:2",
+    "b": "u:A0",
+    "color": "#e8c400"
+   },
+   {
+    "id": "w4",
+    "a": "py:1",
+    "b": "u:GND_6",
+    "color": "#1f2937"
+   },
+   {
+    "id": "w5",
+    "a": "py:3",
+    "b": "u:5V",
+    "color": "#d93636"
+   },
+   {
+    "id": "w6",
+    "a": "py:2",
+    "b": "u:A1",
+    "color": "#2563eb"
+   },
+   {
+    "id": "w7",
+    "a": "d0:A",
+    "b": "r0:1",
+    "color": "#e87822"
+   },
+   {
+    "id": "w8",
+    "a": "r0:2",
+    "b": "u:D2",
+    "color": "#e87822"
+   },
+   {
+    "id": "w9",
+    "a": "d0:K",
+    "b": "d1:K",
+    "color": "#1f2937"
+   },
+   {
+    "id": "w10",
+    "a": "d1:A",
+    "b": "r1:1",
+    "color": "#e87822"
+   },
+   {
+    "id": "w11",
+    "a": "r1:2",
+    "b": "u:D3",
+    "color": "#e87822"
+   },
+   {
+    "id": "w12",
+    "a": "d1:K",
+    "b": "d2:K",
+    "color": "#1f2937"
+   },
+   {
+    "id": "w13",
+    "a": "d2:A",
+    "b": "r2:1",
+    "color": "#e87822"
+   },
+   {
+    "id": "w14",
+    "a": "r2:2",
+    "b": "u:D4",
+    "color": "#e87822"
+   },
+   {
+    "id": "w15",
+    "a": "d2:K",
+    "b": "d3:K",
+    "color": "#1f2937"
+   },
+   {
+    "id": "w16",
+    "a": "d3:A",
+    "b": "r3:1",
+    "color": "#e87822"
+   },
+   {
+    "id": "w17",
+    "a": "r3:2",
+    "b": "u:D5",
+    "color": "#e87822"
+   },
+   {
+    "id": "w18",
+    "a": "d3:K",
+    "b": "d4:K",
+    "color": "#1f2937"
+   },
+   {
+    "id": "w19",
+    "a": "d4:A",
+    "b": "r4:1",
+    "color": "#e87822"
+   },
+   {
+    "id": "w20",
+    "a": "r4:2",
+    "b": "u:D6",
+    "color": "#e87822"
+   },
+   {
+    "id": "w21",
+    "a": "d4:K",
+    "b": "u:GND_t",
+    "color": "#1f2937"
+   }
+  ],
+  "joints": [],
+  "firmware": {
+   "u": ":10000000222408E00EBF0FEF0DBF529A539A549A64\n:10001000559A569A259A02E00093C0002092C50096\n:1000200000E10093C40008E00093C10006E00093E3\n:10003000C20007E800937A002D9AC0E0D1E000E604\n:1000400000937C0007EC00937A0000917A0006FD93\n:10005000FCCF00917900099301E600937C0007EC46\n:1000600000937A0000917A0006FDFCCF00917900A0\n:100070000993E0E2F2E0CCE0D1E03CE0459155911B\n:1000800065917591A0E0B1E022E005911D91010319\n:10009000312C330C3308400D511D631D731D2A95FF\n:1000A000A1F777FD48C08FE498EC88249924AA240E\n:1000B000BB24CC24DD24489F800C911CA21CB21CC4\n:1000C000C21CD21C499F900CA11CB21CC21CD21C89\n:1000D000589F900CA11CB21CC21CD21C599FA00C92\n:1000E000B11CC21CD21C689FA00CB11CC21CD21C2B\n:1000F000699FB00CC11CD21C789FB00CC11CD21CD3\n:10010000799FC00CD11C08E0A00EB21CC21CD21CEE\n:1001100024E1D694C794B794A794979487942A958A\n:10012000C1F7092D0A290B290C290D2911F00FEF10\n:1001300003C0082D01C0002709933A9509F09ECF0E\n:10014000E8E6F2E0C8E1D1E035E080E090E0882424\n:100150009924AA2400E8B02E459155916591759196\n:10016000ACE0B1E02CE005911D910103312C330C82\n:100170003308400D511D631D731D2A95A1F7499346\n:1001800059936993799384169506A606B7062CF4BD\n:10019000842E952EA62EB72E892F93953A9509F089\n:1001A000DBCF803011F45A9A01C05A98813011F493\n:1001B0005B9A01C05B98823011F45C9A01C05C9834\n:1001C000833011F45D9A01C05D98843011F45E9A19\n:1001D00001C05E982D98803019F4E8EBF2E015C06C\n:1001E000813019F4E1ECF2E010C0823019F4E6EC51\n:1001F000F2E00BC0833019F4EDECF2E006C084307D\n:1002000019F4E4EDF2E001C017CF0591002339F0B5\n:100210001091C00015FFFCCF0093C600F6CF0CCFA5\n:100220004CFFFFFF000199FFFFFF0000B505000034\n:1002300000CC550900009105CCE7FFFFFE2CC91149\n:100240000000D4030700000000FE2093FFFFFE7CA7\n:10025000C58EFFFF7F008A120000FFD820E7FFFF56\n:1002600029048F07000002B28D1200000902B0D2EB\n:10027000E6E20ED6CFD3D6E8A8FEFFFFFBF9F4E8FE\n:1002800068110370E5A10BFB7EF8FFFF11F449E351\n:10029000A50DFAF1F669055054FBFFFFFBFD087F41\n:1002A0000D69FAE2F20FAFEAF9FAFFFFFD05FEF081\n:1002B00007A417EF610B65DC63656E7465720D0A48\n:1002C0000075700D0A00646F776E0D0A006C65662C\n:0C02D000740D0A0072696768740D0A0062\n:00000001FF\n"
+  }
+ }
+}

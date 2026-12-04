@@ -672,6 +672,8 @@ body.sb-capturing .sb-pane { border-radius: 0; }
 .cv-netdot.lo { stroke: var(--sb-low); }
 .cv-mcu { display: grid; gap: 8px; margin-top: 8px; }
 .cv-mcu .sb-btn { justify-self: start; }
+.cv-model-report { margin: 6px 0; padding: 6px; font: var(--sb-text-xs)/1.4 var(--sb-mono); white-space: pre-wrap; word-break: break-word; color: var(--sb-text-2); background: var(--sb-code); border: 1px solid var(--sb-border); border-radius: var(--sb-radius-s); }
+.cv-model-report.sb-error { color: var(--sb-danger); }
 .cv-serial { min-height: 60px; max-height: 160px; margin: 0; padding: 6px; overflow: auto; font: var(--sb-text-xs)/1.4 var(--sb-mono); white-space: pre-wrap; word-break: break-all; color: var(--sb-text); background: var(--sb-code); border: 1px solid var(--sb-border); border-radius: var(--sb-radius-s); }
 .cv-solder-set[hidden], .cv-colors[hidden] { display: none; }
 .cv-heat { pointer-events: none; }

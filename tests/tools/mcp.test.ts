@@ -8,6 +8,7 @@ import { normalizeProject } from "../../src/core/project.ts";
 import { scaffoldBoard } from "../../src/core/scaffold.ts";
 import { runTests } from "../../src/engine/headless.ts";
 import { createServer } from "../../tools/mcp/server.ts";
+import { benchTools } from "../../tools/mcp/bench.ts";
 import { allowed, checkArgs, tools, type Context } from "../../tools/mcp/tools.ts";
 
 const root = join(import.meta.dirname, "..", "..");
@@ -54,7 +55,7 @@ test("the server speaks JSON-RPC and lists its tools", () => {
   assert.equal(handle({ jsonrpc: "2.0", id: 2, method: "nope" })!.error!.code, -32601);
   assert.equal(handle([])!.error!.code, -32600);
   const list = handle({ jsonrpc: "2.0", id: 3, method: "tools/list" })!.result as { tools: { name: string; inputSchema: { type: string } }[] };
-  assert.deepEqual(list.tools.map((t) => t.name), tools.map((t) => t.name));
+  assert.deepEqual(list.tools.map((t) => t.name), [...tools, ...benchTools].map((t) => t.name));
   assert.ok(list.tools.every((t) => t.inputSchema.type === "object"));
   assert.equal(handle({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "missing" } })!.error!.code, -32602);
 });

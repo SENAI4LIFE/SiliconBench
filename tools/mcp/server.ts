@@ -3,7 +3,10 @@ import { dirname, resolve } from "node:path";
 import type { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { checkArgs, tools, type Context } from "./tools.ts";
+import { benchTools } from "./bench.ts";
+import { checkArgs, tools as baseTools, type Context } from "./tools.ts";
+
+const tools = [...baseTools, ...benchTools];
 
 const VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const MAX_LINE = 8 * 1024 * 1024;
@@ -30,7 +33,7 @@ export function receiveLines(input: Readable, line: (s: string) => void, oversiz
   });
   input.on("end", () => { if (!dropping && size) line(buffer.toString("utf8", 0, size)); buffer = Buffer.alloc(0); size = 0; });
 }
-const INSTRUCTIONS = "SiliconBench tools for FPGA board packages and projects. Start with list_boards and describe_board; use format_reference for the file formats. scaffold_board creates a new board, validate_board checks it, check_constraints compares a pin file with a board, package_project builds a project package, and simulate and run_tests execute a package without a browser. File paths must be inside the SiliconBench folder or a folder given with --allow.";
+const INSTRUCTIONS = "SiliconBench tools for FPGA board packages and projects. Start with list_boards and describe_board; use format_reference for the file formats. scaffold_board creates a new board, validate_board checks it, check_constraints compares a pin file with a board, package_project builds a project package, and simulate and run_tests execute a package without a browser. compile_model turns an int8 model into Arduino firmware; bench_open, bench_run, bench_read, bench_set, bench_serial and bench_close let an agent observe and operate a circuit headlessly. File paths must be inside the SiliconBench folder or a folder given with --allow.";
 
 interface Request { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> }
 type Response = { jsonrpc: "2.0"; id: string | number | null; result?: unknown; error?: { code: number; message: string } };

@@ -56,6 +56,12 @@ function linear(a: Float64Array[], z: Float64Array): Float64Array | null {
   return x;
 }
 
+/** Position is the wiper travel from CCW in percent; R1 is CCW–W (pins 1–2). */
+export function wiperFraction(position: string | undefined, segment: number): number {
+  const v = Number.parseFloat(position ?? "50"), f = Number.isFinite(v) ? Math.min(100, Math.max(0, v)) / 100 : 0.5;
+  return segment === 0 ? f : 1 - f;
+}
+
 /** Va − Vb − R I = E, ground-referenced. Floating voltages are unknown. Current follows pin 1→2, A→K or output→ground, with negative source delivery. */
 export function solveDC(doc: CircuitDoc, nets: Nets, input: SimInput = {}, maxIterations = DC_MODEL.iterations): DCResult {
   if (!input.logicResolved && doc.parts.some(p => { const d = nets.defs.get(p.id); return d?.logic || d?.truthTable; })) { const state = evaluate(doc, nets, input); input = { ...input, drive: state.drive, voltages: state.driveVoltages }; }
@@ -78,7 +84,7 @@ export function solveDC(doc: CircuitDoc, nets: Nets, input: SimInput = {}, maxIt
       else if (!dead) add({ key: p.id, part: p.id, a: net(p.id, "1"), b: net(p.id, "2"), r: r || DC_MODEL.shortOhms, e: 0 });
     }
     for (const [i, [a, b]] of (d.resistors ?? []).entries()) {
-      const r = parseResistance(p.props?.value ?? d.props?.value?.default ?? "10k");
+      const total = parseResistance(p.props?.value ?? d.props?.value?.default ?? "10k"), r = total === null || !d.divider ? total : total * wiperFraction(p.props?.position, i);
       if (r === null) warnings.push(`dc:resistance:${p.id}`);
       else if (!dead) add({ key: `${p.id}.R${i + 1}`, part: p.id, a: net(p.id, a), b: net(p.id, b), r: r || DC_MODEL.shortOhms, e: 0 });
     }

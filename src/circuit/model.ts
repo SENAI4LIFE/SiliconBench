@@ -188,7 +188,7 @@ export function readCircuit(raw: unknown, extra: PartDef[] = [], onMigration?: (
       : v.kind === "pin" ? validKey(key) && (role === "avr" && v.cause === "pin" || role==="logic"&&v.cause==="device") && v.unit === "mA"
       : v.kind === "polyfuse" ? part?.type === "arduino-uno-r3" && pin === "polyfuse" && v.cause === "polyfuse" && v.unit === "mA"
       : v.kind === "vented" ? key === part?.id && role === "capacitor" && v.cause === "reverse" && v.unit === "V"
-      : v.kind === "open" && key === part?.id && ((role === "led" || role === "seg7") && v.cause === "led" && v.unit === "mA" || role === "resistor" && v.cause === "resistor" && v.unit === "W" || role === "avr" && v.cause === "mcu" && v.unit === "mA" || ["indicator","network","logic"].includes(role??"")&&v.cause==="device"&&["mA","W"].includes(v.unit));
+      : v.kind === "open" && key === part?.id && ((role === "led" || role === "seg7") && v.cause === "led" && v.unit === "mA" || role === "resistor" && v.cause === "resistor" && v.unit === "W" || role === "avr" && v.cause === "mcu" && v.unit === "mA" || ["indicator","network","logic"].includes(role??"")&&v.cause==="device"&&["mA","W"].includes(v.unit) || !!partDef(part.type, extra)?.divider && v.cause === "device" && v.unit === "W");
     if (fits && num(v.measured, 0, 1e12) && num(v.limit, Number.MIN_VALUE, 1e12) && v.measured > v.limit) (doc.damage ??= {})[key] = { kind: v.kind, cause: v.cause, measured: v.measured, limit: v.limit, unit: v.unit };
   }
   return doc;

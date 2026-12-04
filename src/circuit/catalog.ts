@@ -48,6 +48,7 @@ export interface PartDef {
   diodes?: { a: string; k: string; key: string; color?: string; maxAmps?: number; maxWatts?: number }[];
   ratings?: { outputAmps?: number; packageAmps?: number; packageWatts?: number; resistorWatts?: number };
   resistors?: [string, string][];
+  divider?: boolean;
   contacts?: "dip" | "keypad" | "encoder" | "shunt";
   physical?: { unit: "mm"; body: [number, number]; origin?: [number, number]; pad: [number, number]; pins: { id: string; x: number; y: number; pad?: [number, number] }[]; color?: string; label?: string };
   truthTable?: { inputs: string[]; outputs: string[]; rows: { in: string; out: string }[] };

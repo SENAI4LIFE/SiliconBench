@@ -116,6 +116,7 @@ npm run build:single
 - [Overview](#overview)
 - [Boards and parts](#boards-and-parts)
 - [Circuit builder](#circuit-builder)
+- [Embedded models](#embedded-models)
 - [Logic analyser](#logic-analyser)
 - [Automated tests](#automated-tests)
 - [Project documentation](#project-documentation)
@@ -227,6 +228,41 @@ All of these implementation choices are **heuristics**, also labelled in code an
 - Damage occurs continuously above a rating for 2 s, or immediately strictly above twice the rating. The UNO fuse uses that same simplified trip rule and resets after 5 s of safe prospective load. Neither timing rule predicts real damage or PTC behaviour. Capacitor reverse voltage above 1 V uses the same damage timing; this is a heuristic, not a universal reverse-voltage rating. Electrical exposure follows observed operating points and elapsed circuit runtime, independent of the FPGA speed control; no junction temperature or cumulative fatigue is calculated.
 - A pad continuously above 400 °C for more than 5 s lifts and no longer joins a strip, seated lead, wire or solder bridge, even if solder is subsequently reapplied. This is a heuristic; use Replace on the board to restore it. The 450 °C iron setting allows exercising this model. Existing solder heating uses heuristic ambient 25 °C, time constant 1 s, neighbouring-tip fraction 0.45 and neighbouring time-constant multiplier 2.2; wetting margin 40 °C and molten bridge dwell 2.5 s are teaching heuristics.
 - Numerical heuristics: off-diode conductance 1 pS regularises dangling terminals (reported off current is zero); a zero-ohm resistor uses 1 µΩ. The solver allows 100 diode iterations, a 10 nV state tolerance and 512 MNA unknowns per connected island. These are numerical limits, not device specifications.
+
+## Embedded models
+
+A dense neural network runs as real firmware on the emulated ATmega328P. Load a `siliconbench-model` file with **Load model (.json)** in the Arduino's *Firmware and serial* section, or use `compile_model` on the MCP server. The model is quantised to int8, compiled to AVR machine code and executed on the emulated CPU, where its cycles, flash and SRAM are measured.
+
+```json
+{
+  "format": "siliconbench-model", "version": 1, "name": "Joystick direction",
+  "inputs": [{ "pin": "A0" }, { "pin": "A1" }],
+  "layers": [
+    { "weights": [[0.8, -0.2], ...], "bias": [0.1, ...], "activation": "relu" },
+    { "weights": [[...], ...], "bias": [...], "activation": "linear" }
+  ],
+  "classes": [{ "label": "center", "pin": "D2" }, { "label": "up", "pin": "D3" }, ...],
+  "busyPin": "D13",
+  "calibration": [[2.5, 2.5], [0.1, 4.9], ...]
+}
+```
+
+| Item | Implementation |
+|---|---|
+| Inputs | 1 to 6 analog pins (A0–A5) in volts, sampled by the ADC on AVcc = 5 V with ADLAR, one 8-bit reading per input (ATmega328P §24). Prescaler 128 gives a 125 kHz ADC clock: 13 ADC clocks per conversion, 25 for the first after enable |
+| Network | Up to 6 dense layers of up to 128 units; hidden layers use ReLU, the output layer is linear and the class is its argmax (first index on ties) |
+| Quantisation | TensorFlow Lite int8 conventions: symmetric per-tensor weights (±127), int32 bias at input × weight scale, activations with zero point −128 and scale from the calibration peak. Requantisation uses a 16-bit multiplier and a rounding right shift, so the multiplier error is below 2⁻¹⁵. Without `calibration`, 2048 uniform samples over 0–5 V are used |
+| Outputs | The class pin goes high and the others low; the label is printed at 115 200 Bd (U2X, UBRR0 = 16, 2.1 % error). `busyPin` is high during sampling and inference |
+| Memory | Weights and labels in flash, read with LPM; activations in SRAM. Firmware must fit the 30 720 B below the UNO boot section |
+| Verification | Every compile runs sample inputs on the emulated CPU and requires the scores, class, pins and serial label to match a bit-exact integer reference |
+
+The report lists flash, SRAM, inference cycles, ADC time, the loop period and the top-1 agreement between the int8 and float models on the calibration set. Inference cycles come from the emulator and count every AVR instruction at its datasheet cycle count.
+
+`public/examples/tinyml/joystick.sbproj` is a ready project: two potentiometers on A0 and A1 act as joystick axes and a 2-12-5 network lights one of five LEDs. Change a wiper position in the inspector to move the stick.
+
+### Agents on the bench
+
+The MCP server (stdio, `npm run mcp`) lets an agent in any MCP client operate a circuit headlessly: `bench_open` loads a `.sbproj` or circuit (optionally with a `.hex` or model as firmware), `bench_set` presses buttons, moves switches and sets part properties such as a potentiometer wiper, `bench_serial` writes to an Arduino's RXD, `bench_run` advances simulated time and `bench_read` returns pin levels, voltages, LEDs, damage and the serial output since the last read (at most the last 4000 characters per Arduino). Microcontrollers execute every cycle of each interval, up to 200 million MCU cycles per call. SiliconBench itself does not call a language model or any network service.
 
 ## Logic analyser
 
@@ -480,6 +516,8 @@ npm run mcp
 | `run_tests` | Run the test suites of a package, or a separate `tests.json`, on the engine |
 | `validate_files` | Check a `docs.json` or `tests.json` before packaging |
 | `format_reference` | The sections of this README that describe each format |
+| `compile_model` | Quantise and compile a `siliconbench-model` to ATmega328P firmware with a measured report |
+| `bench_open`, `bench_run`, `bench_read`, `bench_set`, `bench_serial`, `bench_close` | Headless circuit sessions that an agent observes and operates; at most 8, closed after 30 minutes idle |
 
 The server reads and writes files only inside the SiliconBench folder and the folders given with `--allow <folder>`. It never uses the network, and a call is limited to 200 million clock cycles (`simulate` also to 500 steps). `.mcp.json` registers it for clients that read that file; for others, the command is `node tools/mcp/server.ts --allow <project folder>`.
 
@@ -492,6 +530,7 @@ src/core/       netlist compiler, constraint readers (.qsf, .xdc, .pcf), board a
 src/engine/     engine (inputs, outputs, clock pacing, trace), runner, Web Worker host, headless test runner
 src/circuit/    parts and boards, circuit format, nets, logic and soldering models, circuit/MCU worker, PCB data
 src/mcu/        ATmega328P (avr8js) and the ESP32 bridge client
+src/ml/         model format, int8 quantisation, integer reference, AVR assembler and firmware generator
 src/importers/  importer plugin interface and importers
 src/ui/         workbench, board views, 3D, circuit view, analyser, instruments, library, docs, tests, export
 ```
@@ -515,6 +554,8 @@ In-app synthesis accepts Verilog and SystemVerilog supported by Yosys; VHDL need
 | AVR | SLEEP and an external AREF stop with a not-emulated message; TWI reaches only modelled I2C devices (SSD1306), and reads return NACK; SPI reaches only the SSD1306 SPI module and the SSD1331/SSD1351 colour modules, other SPI parts (microSD) read 0xFF; SS-pin master demotion is not modelled; the Mega's ATmega2560 is not emulated |
 | Other boards | RP2040, STM32, iCE40 and ESP32 GPIO are pinout and wiring only |
 | Soldering | The joint thresholds are a teaching heuristic, not a process specification |
+| Embedded models | ATmega328P only: the other boards have no emulated CPU, and the ESP32 runs in QEMU without GPIO or ADC. Dense layers only (no convolution, pooling or softmax output); the ADC is ideal (no INL/DNL, noise or source impedance) |
+| Potentiometer | Ideal linear track; wiper contact resistance, end resistance and tolerance are not modelled |
 
 Automated tests isolate the FPGA from circuit-driven inputs; they do not test a combined circuit and MCU system.
 
@@ -569,6 +610,7 @@ SiliconBench/
 ├── public/
 │   ├── boards/             board packages (c5g) and index.json
 │   ├── examples/counter/   example netlist, constraints and package
+│   ├── examples/tinyml/    joystick classifier model and project
 │   ├── icons/              PWA and desktop icons
 │   ├── icon.svg            app icon
 │   └── manifest.webmanifest
@@ -578,6 +620,7 @@ SiliconBench/
 │   ├── engine/             engine, runner, worker host, headless test runner
 │   ├── importers/          KiCad PCB, glTF and Verilog importers
 │   ├── mcu/                ATmega328P (avr8js) and the ESP32 bridge client
+│   ├── ml/                 embedded model compiler (int8, AVR firmware)
 │   ├── ui/                 workbench, views, analyser/, instruments/, library, export
 │   └── main.ts             app shell
 ├── tools/
@@ -597,6 +640,7 @@ SiliconBench/
 │   ├── tools/              CLI, MCP, bridges and packaging
 │   ├── ui/                 layout, viewer and app lifecycle
 │   ├── helpers/            shared test surfaces
+│   ├── ml/                 model quantisation, firmware and potentiometer
 │   ├── fixtures/           firmware and HDL inputs
 │   └── junit/              expected JUnit reports
 ├── release/                desktop app copied by npm run desktop:build (not tracked)
