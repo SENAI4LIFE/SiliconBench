@@ -43,9 +43,9 @@ export function viewCube(host: HTMLElement, choose: (o: Orbit) => void, current:
         const y2 = y1 * Math.cos(ax) - z1 * Math.sin(ax), z2 = y1 * Math.sin(ax) + z1 * Math.cos(ax), k = half * d / (d - half * z2);
         return [x1 * k, y2 * k] as const;
       };
-      const [ox, oy] = project(-1, -1, 1), ends = { x: project(1.5, -1, 1), y: project(-1, 1.5, 1), z: project(-1, -1, 2) };
+      const front = project(-1, -1, 1), axes = { x: [front, project(1.5, -1, 1)], y: [front, project(-1, 1.5, 1)], z: [project(-1, -1, -1), project(-1, -1, 1.5)] };
       for (const a of labels) {
-        const [x, y] = ends[a.dataset.axis as "x" | "y" | "z"], len = Math.hypot(x - ox, y - oy) || 1;
+        const [[ox, oy], [x, y]] = axes[a.dataset.axis as "x" | "y" | "z"], len = Math.hypot(x - ox, y - oy) || 1;
         a.setAttribute("x", String(x + (x - ox) / len * 7 - 3)); a.setAttribute("y", String(y + (y - oy) / len * 7 + 3));
       }
     },

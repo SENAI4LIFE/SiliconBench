@@ -418,7 +418,7 @@ a:hover { text-decoration: underline; }
 .sb-cube-axis { position: absolute; left: 0; top: 100%; width: calc(var(--sb-cube-half) * 2.5); height: 0; transform-origin: 0 0; transform-style: preserve-3d; pointer-events: none; }
 .sb-cube-axis.y { transform: translateZ(var(--sb-cube-half)) rotateZ(-90deg); }
 .sb-cube-axis.x { transform: translateZ(var(--sb-cube-half)); }
-.sb-cube-axis.z { width: var(--sb-cube-half); transform: translateZ(var(--sb-cube-half)) rotateY(-90deg); }
+.sb-cube-axis.z { transform: translateZ(calc(var(--sb-cube-half) * -1)) rotateY(-90deg); }
 .sb-cube-axis i { position: absolute; left: 0; top: -1px; width: 100%; height: 2px; border-radius: 1px; background: var(--sb-axis); }
 .sb-cube-axis i + i { transform: rotateX(90deg); }
 .sb-cube-axis.x { --sb-axis: #e5484d; } .sb-cube-axis.y { --sb-axis: #30a46c; } .sb-cube-axis.z { --sb-axis: #3e63dd; }
