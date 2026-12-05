@@ -141,17 +141,18 @@ npm run build:single
 | Area | What it does |
 |---|---|
 | **Simulation** | The synthesised Verilog netlist runs cycle by cycle. Each top-level port is tied to a switch, button, LED or 7-segment display of the board through the pin constraints, as the vendor tools tie them. |
-| **Workbench** | Panes dock side by side or stacked (1 to 4) at equal sizes. Eleven views: top, bottom, 3D, wiring, circuit, components, electronics, logic analyser, layers, tests and docs. Phones get one pane with a view bar. |
+| **Workbench** | Panes dock side by side or stacked (1 to 4) at equal sizes. Fifteen views: PCB, top, bottom, 3D, wiring, circuit, code, schematic, components, electronics, logic analyser, layers, tests, docs and physical board. Phones get one pane with a view bar. |
 | **Inspection** | The magnifier identifies each part; its card shows a 3D model, the connections to the FPGA, the pins used by the project and the datasheet link. Nets can show their live logic level on the board. |
 | **3D** | The board is textured from its own artwork, with component blocks, standoffs, an optional acrylic cover with screws, and cables plugged in only while the board is powered. |
 | **Library** | A card per board with its full pinout, processor, licence and links to the schematic, datasheet and design files, plus example code from the official vendor repositories. |
-| **Interface** | English first, Portuguese available, light and dark themes, keyboard and touch input. Export to PNG, SVG, CSV, JSON and the HTML viewer; capture mode records video of a view. |
+| **Interface** | English first, Portuguese available, light and dark themes, keyboard and touch input. Export to PNG, SVG, PDF, CSV, LaTeX, JSON and the HTML viewer; capture mode records video of a view. |
+| **Physical board** | Programs and reads a real board: Arduino (STK500), ESP32 (ROM loader), Raspberry Pi Pico (UF2 and MicroPython raw REPL) and STM32 (AN3155) through Web Serial, and FPGAs through `tools/bridges/hw-bridge.mjs` (Quartus Programmer, iceprog or openFPGALoader). |
 
 | Top-bar tab | Content |
 |---|---|
 | **Simulator** | The workbench with the open project |
 | **Library** | Boards and open-source templates |
-| **Import** | KiCad PCB and glTF importers |
+| **Import** | PCB (KiCad, Eagle, PADS, Gerber and Excellon) and glTF importers |
 | **Help** | Keyboard shortcuts and how to package a project |
 
 ## Boards and parts
@@ -550,6 +551,7 @@ src/core/       netlist compiler, constraint readers (.qsf, .xdc, .pcf), board a
 src/engine/     engine (inputs, outputs, clock pacing, trace), runner, Web Worker host, headless test runner
 src/circuit/    parts and boards, circuit format, nets, logic and soldering models, circuit/MCU worker, PCB data
 src/mcu/        ATmega328P (avr8js), program-counter line maps and the ESP32 bridge client
+src/hw/         physical-board protocols: STK500, ESP ROM loader, UF2, MicroPython, STM32 AN3155, bridge client
 src/ml/         model format, int8 quantisation, integer reference, AVR assembler and firmware generator
 src/importers/  importer plugin interface and importers
 src/ui/         workbench, board views, 3D, circuit view, analyser, instruments, library, docs, tests, export
@@ -638,7 +640,8 @@ SiliconBench/
 │   ├── core/               netlist, constraints, board and project formats, loader
 │   ├── circuit/            parts, boards, circuit model, worker and PCB data (pcb/)
 │   ├── engine/             engine, runner, worker host, headless test runner
-│   ├── importers/          KiCad PCB, glTF and Verilog importers
+│   ├── hw/                 physical-board protocols and bridge client
+│   ├── importers/          KiCad, Eagle, PADS, Gerber, glTF and Verilog importers
 │   ├── mcu/                ATmega328P (avr8js), program-counter line maps and the ESP32 bridge client
 │   ├── ml/                 embedded model compiler (int8, AVR firmware)
 │   ├── ui/                 workbench, views, analyser/, instruments/, library, export
@@ -660,6 +663,7 @@ SiliconBench/
 │   ├── tools/              CLI, MCP, bridges and packaging
 │   ├── ui/                 layout, viewer and app lifecycle
 │   ├── helpers/            shared test surfaces
+│   ├── mcu/                program-counter line maps
 │   ├── ml/                 model quantisation, firmware and potentiometer
 │   ├── fixtures/           firmware and HDL inputs
 │   └── junit/              expected JUnit reports
@@ -673,13 +677,13 @@ SiliconBench/
 |---|---|
 | "Could not load the project" with a *Model limit* message | The netlist uses something the simulator rejects instead of simulating wrongly (Z, signed extension, multiple clocks). Synthesise without it, or check [Model limits](#model-limits). |
 | Times on screen run slower than the real board | Browsers run a few million cycles per second. Synthesise with reduced timing generics and set `--clock-hz` to the same rate. |
-| An Arduino sketch stops with "not emulated" | It uses SLEEP, SPI or an external AREF, which avr8js does not provide here. |
+| An Arduino sketch stops with "not emulated" | It uses SLEEP or an external AREF, which are not emulated. |
 | The SSD1306 stays dark | Check VCC (3.3 V or 5 V) and GND, SDA on A4 and SCL on A5 (or the pins of a software I2C), address 0x3C; for the SPI module, D0 on D13, D1 on D11, CS driven low and RES high. The sketch must enable the charge pump (`8Dh 14h`) and send `AFh`. |
 | The Arduino shows a slowdown percentage | The computer cannot keep 16 MHz; close other heavy tabs or run fewer microcontrollers at once. |
 | The HDL editor cannot reach the GHDL bridge | Start `node tools/bridges/ghdl-bridge.mjs` (with `--ghdl` if GHDL is not on the PATH) and paste the full address it prints, token included. The token changes on every start. |
 | The Code view cannot reach the AVR bridge | Start `node tools/bridges/avr-bridge.mjs` (with `--arduino-cli` if it is not on the PATH) and paste the full address it prints, token included. |
 | The ESP32 part says it cannot reach the bridge | Start `node tools/bridges/esp32-bridge.mjs` and paste the full address it prints, token included. |
 | A perfboard part does nothing | Its holes are not soldered, or a joint is cold; the status line lists holes still to solder. |
-| `npm run desktop:build` fails | Install Rust from rustup.rs and, on Windows, the Microsoft C++ build tools; on Ubuntu, the packages listed in [Desktop app](#desktop-app). |
+| `npm run desktop:build` fails | Install Rust from rustup.rs and, on Windows, the Microsoft C++ build tools; on Ubuntu, the packages listed in [Linux](#linux). |
 | Export of the HTML viewer fails in `npm run dev` | The viewer template is built by `npm run build`; export from the built app, the desktop app or a single-file page. |
 | `test:project` exits with code 1 | A scenario failed, errored or had no assertions; the JUnit and JSON reports name it. |
