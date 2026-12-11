@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { MAX_FRAME, originArg, serveLocal, stopOnSignals } from "./local-ws.mjs";
+import { MAX_FRAME, idleArg, idleNotice, killTree, originArg, serveLocal, stopOnSignals } from "./local-ws.mjs";
 
 const arg = (name, def) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : def; };
 const PORT = Number(arg("--port", "8767"));
@@ -42,12 +42,12 @@ function checkRequest(m) {
 function run(args, cwd, onChild) {
   return new Promise((resolve) => {
     let out = "", err = "", settled = false;
-    const child = spawn(GHDL, args, { cwd, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+    const child = spawn(GHDL, args, { cwd, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, detached: process.platform !== "win32" });
     children.add(child);
     onChild(child);
     const done = (result) => { if (!settled) { settled = true; clearTimeout(timer); resolve(result); } };
     let timedOut = false;
-    const timer = setTimeout(() => { timedOut = true; child.kill(); setTimeout(() => { if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL"); }, 5000).unref(); }, STEP_LIMIT_MS);
+    const timer = setTimeout(() => { timedOut = true; killTree(child); setTimeout(() => killTree(child, "SIGKILL"), 5000).unref(); }, STEP_LIMIT_MS);
     child.stdout.on("data", (d) => { if (out.length < 64 * 1024 * 1024) out += d; });
     child.stderr.on("data", (d) => { if (err.length < LIMITS.log) err += d; });
     child.on("error", (e) => { children.delete(child); done({ code: null, out, err: `Could not start ${GHDL}: ${e.message}. Install GHDL or pass --ghdl.` }); });
@@ -87,13 +87,15 @@ function session(conn) {
       if (dir) try { rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch { }
     }
   };
-  conn.onMessage = (m) => { onMessage(m); };
+  conn.onMessage = onMessage;
   send({ type: "hello", tool: "ghdl" });
-  return () => { closed = true; current?.kill(); };
+  return () => { closed = true; if (current) { const c = current; killTree(c); setTimeout(() => killTree(c, "SIGKILL"), 2000).unref(); } };
 }
 
-const bridge = serveLocal({ port: PORT, extraOrigins: originArg(), maxSessions: 2, session, ready: (port, token) => {
+const IDLE_MS = idleArg();
+const bridge = serveLocal({ port: PORT, extraOrigins: originArg(), idleMs: IDLE_MS, onIdle: () => { console.log("No connection for a while; closing the bridge."); shutdown(); }, maxSessions: 2, session, ready: (port, token) => {
   console.log(`SiliconBench GHDL bridge on ws://127.0.0.1:${port} using ${GHDL}`);
   console.log(`Paste this address into the HDL editor:  ws://127.0.0.1:${port}/?token=${token}`);
+  console.log(idleNotice(IDLE_MS));
 } });
-stopOnSignals(() => bridge.closeAll(), children);
+const shutdown = stopOnSignals(() => bridge.closeAll(), children);

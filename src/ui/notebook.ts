@@ -35,6 +35,7 @@ export class Notebook {
   private readonly original: DocPage[];
   private live: (() => void)[] = [];
   private urls: string[] = [];
+  private remoteAllowed = new Set<string>();
   private resources = new AbortController();
   private disposed = false;
   private saveFailed = false;
@@ -199,6 +200,13 @@ export class Notebook {
 
   private block(b: DocBlock): HTMLElement {
     const el = h("section", { class: `sb-nb-block sb-nb-${b.type}` });
+    if ((b.type === "image" || b.type === "pdf") && /^https:\/\//i.test(b.src) && !this.remoteAllowed.has(b.src)) {
+      let host = "";
+      try { host = new URL(b.src).host; } catch { }
+      el.innerHTML = `<p class="sb-note"><b>${esc(b.type === "pdf" ? b.title : b.caption || b.alt)}</b> ${esc(t("This block loads content from {host}.", { host }))}</p><button class="sb-btn" type="button">${t("Load")}</button>`;
+      $<HTMLButtonElement>(el, "button").onclick = () => { this.remoteAllowed.add(b.src); el.replaceWith(this.block(b)); };
+      return el;
+    }
     switch (b.type) {
       case "markdown": el.innerHTML = renderMarkdown(b.text); break;
       case "note": el.classList.add(`sb-tone-${b.tone ?? "info"}`); el.innerHTML = `${icon(b.tone === "warning" ? "warning" : "info")}<div>${renderMarkdown(b.text)}</div>`; break;

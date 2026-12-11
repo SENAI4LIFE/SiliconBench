@@ -1,7 +1,8 @@
 import { normalizeProject, PROJECT_FORMAT, PROJECT_FORMAT_VERSION, type ProjectPackage } from "../core/project.ts";
 import { GENERIC, isVhdl, SOURCE_LIMITS, synthesize, synthesizeVhdl, validateSources, validateTop, VHDL_STANDARDS, type SourceFile, type VhdlOptions } from "../core/synth.ts";
 import { diagnostic } from "./diagnostics.ts";
-import { $, esc, h, storage } from "./dom.ts";
+import { $, esc, h } from "./dom.ts";
+import { bridgeAddress } from "./bridge-address.ts";
 import { GHDL_BRIDGE_START, ghdlBridge } from "./ghdl-link.ts";
 import { t } from "./i18n.ts";
 import { loadYosys } from "./yosys-loader.ts";
@@ -60,7 +61,7 @@ export function editHdl(options: EditorOptions): void {
   field<HTMLTextAreaElement>("[data-constraints]").value = original?.constraints?.text ?? "";
   field<HTMLSelectElement>("[data-std]").value = original?.vhdl?.std ?? "08";
   field<HTMLInputElement>("[data-generics]").value = original?.vhdl?.generics.join(", ") ?? "";
-  field<HTMLInputElement>("[data-ghdl-url]").value = storage.get("ghdl-bridge") ?? "";
+  field<HTMLInputElement>("[data-ghdl-url]").value = bridgeAddress.get("ghdl-bridge") ?? "";
   const refreshLanguage = () => { field("[data-vhdl]").hidden = !sources().some(f => isVhdl(f.name)); };
   const vhdlOptions = (): VhdlOptions => {
     const generics = field<HTMLInputElement>("[data-generics]").value.split(",").map(g => g.trim()).filter(Boolean);
@@ -167,7 +168,7 @@ export function editHdl(options: EditorOptions): void {
       progress.hidden = false;
       let result: { netlist: string; log: string };
       if (vhdl) {
-        storage.set("ghdl-bridge", bridgeUrl);
+        bridgeAddress.set("ghdl-bridge", bridgeUrl);
         progress.textContent = t("Synthesising VHDL with GHDL");
         result = await synthesizeVhdl(checked, top, vhdl, ghdlBridge(bridgeUrl, { signal }));
       } else {

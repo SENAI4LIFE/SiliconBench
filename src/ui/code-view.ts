@@ -2,7 +2,8 @@ import type { CircuitCode } from "../circuit/model.ts";
 import { jsonErrorLine, jsonRanges, modelSourceMap, parseDecodedLines, parseDiagnostics, summarise, type Diagnostic, type SourceMap } from "../mcu/source-map.ts";
 import { AVR_BRIDGE_START, compileSketch, SketchError } from "./avr-link.ts";
 import type { CircuitView } from "./circuit-view.ts";
-import { esc, storage } from "./dom.ts";
+import { esc } from "./dom.ts";
+import { bridgeAddress } from "./bridge-address.ts";
 import { addTranslations, t } from "./i18n.ts";
 import { icon } from "./icons.ts";
 
@@ -99,7 +100,7 @@ export class CodeView {
         <label class="sb-btn sb-ghost" title="${t("Open file")}">${icon("folder")}<span>${t("Open file")}</span><input type="file" accept=".ino,.json,.txt" class="sb-visually-hidden" data-cd="file"></label>
         <label class="cd-check"><input type="checkbox" data-cd="trace"${trace ? " checked" : ""}> ${t("Show execution")}</label>
       </div>
-      ${code.lang === "ino" ? `<label class="cd-bridge">${t("AVR bridge address")}<input class="sb-input" data-cd="url" placeholder="ws://127.0.0.1:8768/?token=…" spellcheck="false" autocomplete="off" value="${esc(storage.get("avr-bridge") ?? "")}"></label>
+      ${code.lang === "ino" ? `<label class="cd-bridge">${t("AVR bridge address")}<input class="sb-input" data-cd="url" placeholder="ws://127.0.0.1:8768/?token=…" spellcheck="false" autocomplete="off" value="${esc(bridgeAddress.get("avr-bridge") ?? "")}"></label>
         <p class="sb-note">${t("Sketches are compiled by arduino-cli on this computer through a local bridge. Start it with: node tools/bridges/avr-bridge.mjs, then paste the address it prints.")}</p>`
         : `<p class="sb-note">${t("Models are quantised and compiled in the browser.")}</p>`}
       <div class="cd-editor"><div class="cd-gutter" data-cd="gutter"></div><div class="cd-body"><div class="cd-marks" data-cd="marks"></div><textarea class="cd-text" data-cd="text" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" aria-label="${t("Code")}"></textarea></div></div>
@@ -133,7 +134,7 @@ export class CodeView {
       const lang = /\.json$/i.test(file.name) ? "model" : "ino";
       this.circuit?.setCode(this.part, { lang, text: await file.text() }); this.render();
     };
-    this.root.querySelector<HTMLInputElement>('[data-cd="url"]')?.addEventListener("change", (e) => storage.set("avr-bridge", (e.target as HTMLInputElement).value.trim()));
+    this.root.querySelector<HTMLInputElement>('[data-cd="url"]')?.addEventListener("change", (e) => bridgeAddress.set("avr-bridge", (e.target as HTMLInputElement).value.trim()));
     const serialIn = this.field<HTMLInputElement>("in");
     serialIn.onkeydown = (e) => { if (e.key === "Enter") { this.circuit?.sendSerial(this.part, new TextEncoder().encode(serialIn.value + "\n")); serialIn.value = ""; } };
     text.onscroll = () => this.scrollLayers();
@@ -180,7 +181,7 @@ export class CodeView {
       if (lang === "model") build = await this.buildModel(text);
       else {
         const url = this.root.querySelector<HTMLInputElement>('[data-cd="url"]')?.value.trim() ?? "";
-        if (url) storage.set("avr-bridge", url);
+        if (url) bridgeAddress.set("avr-bridge", url);
         if (!url) throw new Error(AVR_BRIDGE_START);
         const board = circuit.mcuParts().find(p => p.id === part)?.board ?? "uno";
         const r = await compileSketch(url, text, board);

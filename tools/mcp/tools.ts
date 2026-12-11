@@ -333,7 +333,7 @@ export const tools: Tool[] = [
       properties: {
         constraints: { type: "string", description: "Quartus .qsf project file, or a .xdc or .pcf pin file" }, top: { type: "string", description: "Top entity; required with .xdc and .pcf" },
         sources: { type: "array", items: str, description: "VHDL sources in analysis order; required with .xdc and .pcf" }, std: { type: "string", enum: ["87", "93", "08"] }, board: { type: "string", description: "Board id from public/boards" },
-        generics: { type: "array", items: str, description: "Top-level generics, NAME=VALUE" }, clockHz: { type: "number" }, name: str, ghdl: { type: "string", description: "Path of the GHDL executable" },
+        generics: { type: "array", items: str, description: "Top-level generics, NAME=VALUE" }, clockHz: { type: "number" }, name: str,
         roles: str, docs: str, tests: str, out: { type: "string", description: "Output package (.json)" }, html: { type: "string", description: "Output single-file page (.html)" }, title: str, subtitle: str
       },
       required: ["constraints", "out"], additionalProperties: false
@@ -355,7 +355,6 @@ export const tools: Tool[] = [
       if (typeof a.board === "string") { if (!ID.test(a.board)) throw new Error("board must be a board id"); cmd.push("--board", a.board); }
       for (const g of (a.generics as string[] | undefined) ?? []) { if (!/^\w+=[\w.+-]+$/.test(g)) throw new Error(`Generic ${g} must be NAME=VALUE`); cmd.push("-g", g); }
       if (a.clockHz !== undefined) cmd.push("--clock-hz", String(Number(a.clockHz)));
-      if (typeof a.ghdl === "string") { const ghdl = allowed(ctx, a.ghdl); if (!/^ghdl(\.exe)?$/i.test(basename(ghdl)) || !existsSync(ghdl)) throw new Error("ghdl must be the path of a GHDL executable inside an allowed folder"); cmd.push("--ghdl", ghdl); }
       for (const k of ["roles", "docs", "tests", "html"]) if (typeof a[k] === "string") cmd.push(`--${k}`, path(k));
       for (const k of ["name", "title", "subtitle"]) if (typeof a[k] === "string") cmd.push(`--${k}=${a[k] as string}`);
       const [py, prefix] = python();

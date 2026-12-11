@@ -87,7 +87,7 @@ test("a dangling link inside an allowed folder cannot point a write outside it",
 test("package_project refuses GHDL outside the allowed folders and odd output types", () => {
   const qsf = join(work, "p.qsf");
   writeFileSync(qsf, "set_global_assignment -name TOP_LEVEL_ENTITY top\n");
-  assert.throws(() => call("package_project", { constraints: qsf, out: join(work, "p.json"), ghdl: join(root, "..", "ghdl.exe") }), /outside the folders/);
+  assert.throws(() => call("package_project", { constraints: qsf, out: join(work, "p.json"), ghdl: join(root, "..", "ghdl.exe") }), /not a known field/);
   assert.throws(() => call("package_project", { constraints: qsf, out: join(work, "p.ts") }), /\.json/);
   assert.throws(() => call("package_project", { constraints: qsf, out: join(work, "p.json"), html: join(work, "p.js") }), /\.html/);
 });

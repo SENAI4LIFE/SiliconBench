@@ -1,5 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { spawn as spawnKiller } from "node:child_process";
 import { createServer } from "node:http";
+import { join as joinPath } from "node:path";
 
 export const MAX_FRAME = 4 * 1024 * 1024;
 const LOCAL_ORIGIN = /^(https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?|tauri:\/\/localhost|https?:\/\/tauri\.localhost)$/;
@@ -112,6 +114,7 @@ function serveConnection(sock, initial, session) {
   };
   const stop = session(conn) ?? (() => {});
   sock.once("close", stop);
+  sock.once("end", () => sock.destroy());
   const append = (data) => {
     if (closing || sock.destroyed) return;
     const needed = (end - start) + data.length;
@@ -137,10 +140,21 @@ export function originArg(value = (() => { const i = process.argv.indexOf("--ori
   return [value];
 }
 
-export function serveLocal({ port, maxSessions = 2, extraOrigins = [], allowFile = true, allowNoOrigin = true, session, ready }) {
+export function idleArg(value = (() => { const i = process.argv.indexOf("--idle-minutes"); return i > 0 ? process.argv[i + 1] : "10"; })()) {
+  const minutes = Number(value);
+  if (!Number.isFinite(minutes) || minutes < 0 || minutes > 1440) throw new Error("--idle-minutes must be between 0 and 1440");
+  return minutes * 60_000;
+}
+
+export function serveLocal({ port, maxSessions = 2, extraOrigins = [], allowFile = true, allowNoOrigin = true, idleMs = 0, onIdle, session, ready }) {
   const token = randomBytes(24).toString("base64url");
   const secret = Buffer.from(token);
   const sockets = new Set(), sessions = new Set(), pending = new Map();
+  let idle = null, stopped = false;
+  const armIdle = () => {
+    clearTimeout(idle);
+    if (idleMs > 0 && !sessions.size && !stopped) idle = setTimeout(() => { if (!sessions.size) onIdle?.(); }, idleMs);
+  };
   const server = createServer({ maxHeaderSize: 8192 }, (_req, res) => {
     res.writeHead(404, { Connection: "close" }).end();
   });
@@ -152,7 +166,7 @@ export function serveLocal({ port, maxSessions = 2, extraOrigins = [], allowFile
     sock.once("close", () => {
       clearTimeout(timer);
       sockets.delete(sock);
-      sessions.delete(sock);
+      if (sessions.delete(sock)) armIdle();
       pending.delete(sock);
     });
     pending.set(sock, timer);
@@ -172,6 +186,7 @@ export function serveLocal({ port, maxSessions = 2, extraOrigins = [], allowFile
     if (!single || !localHost || !permitted || !given || !timingSafeEqual(secret, Buffer.from(given))) return reject("403 Forbidden");
     if (sessions.size >= maxSessions) return reject("503 Service Unavailable");
     sessions.add(sock);
+    clearTimeout(idle);
     clearTimeout(pending.get(sock));
     pending.delete(sock);
     sock.setTimeout(10 * 60_000, () => sock.destroy());
@@ -183,11 +198,30 @@ export function serveLocal({ port, maxSessions = 2, extraOrigins = [], allowFile
     console.error(error.code === "EADDRINUSE" ? `Port ${port} is already in use: stop the other program or pass another --port.` : `Could not start the bridge: ${error.message}`);
     process.exit(1);
   });
-  server.listen(port, "127.0.0.1", () => ready?.(server.address().port, token));
+  server.listen(port, "127.0.0.1", () => { armIdle(); ready?.(server.address().port, token); });
   return { token, server, closeAll() {
+    stopped = true;
+    clearTimeout(idle);
     for (const sock of sockets) sock.destroy();
     server.close();
   } };
+}
+
+export function idleNotice(idleMs) {
+  return idleMs ? `It closes after ${idleMs / 60_000} min without a connection; --idle-minutes 0 keeps it open.` : "It stays open until Ctrl+C.";
+}
+
+export function killTree(child, signal = "SIGTERM") {
+  if (child.pid === undefined) return;
+  if (process.platform === "win32") {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    const killer = spawnKiller(joinPath(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"), ["/pid", String(child.pid), "/t", "/f"], { stdio: "ignore", windowsHide: true });
+    const fallback = () => { if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL"); };
+    killer.once("error", fallback);
+    killer.once("close", (code) => { if (code !== 0) fallback(); });
+  } else {
+    try { process.kill(-child.pid, signal); } catch (e) { if (e.code !== "ESRCH") child.kill(signal); }
+  }
 }
 
 export function stopOnSignals(beforeExit, children) {
@@ -199,7 +233,7 @@ export function stopOnSignals(beforeExit, children) {
     const done = () => { if (!children.size) process.exitCode = 0; };
     for (const child of children) child.once("close", done);
     setTimeout(() => {
-      for (const child of children) child.kill("SIGKILL");
+      for (const child of children) killTree(child, "SIGKILL");
       setTimeout(() => process.exit(0), 1000).unref();
     }, 5000).unref();
     done();

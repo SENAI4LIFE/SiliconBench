@@ -67,17 +67,39 @@ def find_ghdl(given):
     sys.exit("GHDL not found: pass --ghdl or set the GHDL environment variable")
 
 
+def run_tool(cmd, limit=120):
+    if os.name == "nt":
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+    else:
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+    try:
+        out, err = p.communicate(timeout=limit)
+        return subprocess.CompletedProcess(cmd, p.returncode, out, err)
+    except subprocess.TimeoutExpired:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/pid", str(p.pid), "/t", "/f"], capture_output=True)
+        else:
+            try:
+                os.killpg(p.pid, 9)
+            except ProcessLookupError:
+                pass
+        for s in (p.stdout, p.stderr):
+            s.close()
+        p.wait(timeout=5)
+        sys.exit(f"{os.path.basename(cmd[0])} did not finish within {limit} s")
+
+
 def synthesise(ghdl, sources, top, std, generics):
     if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,127}", top):
         sys.exit(f"Top entity {top!r} is not a VHDL identifier")
     with tempfile.TemporaryDirectory(prefix="siliconbench_") as work:
         base = [ghdl, "-a", f"--std={std}", f"--workdir={work}"]
         for s in sources:
-            r = subprocess.run(base + [s], capture_output=True, text=True)
+            r = run_tool(base + [s])
             if r.returncode:
                 sys.exit(f"GHDL failed to analyse {s}:\n{r.stderr}")
         cmd = [ghdl, "--synth", f"--std={std}", f"--workdir={work}", "--out=verilog"] + [f"-g{g}" for g in generics] + [top]
-        r = subprocess.run(cmd, capture_output=True, text=True)
+        r = run_tool(cmd)
         if r.returncode:
             sys.exit(f"GHDL synthesis failed:\n{r.stderr}")
         return "\n".join(l for l in r.stdout.splitlines() if not l.lstrip().startswith("/*#")) + "\n"

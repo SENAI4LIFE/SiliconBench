@@ -4,7 +4,7 @@ import { accessSync, constants, mkdtempSync, readdirSync, rmSync, statSync, writ
 import { homedir, tmpdir } from "node:os";
 import { basename, delimiter, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { serveLocal, stopOnSignals } from "./local-ws.mjs";
+import { idleArg, idleNotice, serveLocal, stopOnSignals } from "./local-ws.mjs";
 
 const arg = (name) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : undefined; };
 const PORT = Number(arg("--port") ?? "8766");
@@ -208,22 +208,24 @@ function session(conn, installed) {
   };
 }
 
-export function startHardwareBridge({ port = PORT, origin = arg("--origin"), ready } = {}) {
+export function startHardwareBridge({ port = PORT, origin = arg("--origin"), idleMs = 0, onIdle, ready } = {}) {
   const installed = tools();
   if (origin !== undefined && origin !== "null" && !/^https?:\/\/[^/?#\s]+$/.test(origin)) {
     throw new Error("--origin must be an exact HTTP(S) origin or null");
   }
-  return serveLocal({ port, allowFile: origin === "null", allowNoOrigin: false,
+  return serveLocal({ port, allowFile: origin === "null", allowNoOrigin: false, idleMs, onIdle,
     extraOrigins: origin && origin !== "null" ? [origin] : [], session: (conn) => session(conn, installed),
     ready: (p, token) => ready?.(p, token, installed)
   });
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const bridge = startHardwareBridge({ ready: (port, token, installed) => {
+  const idleMs = idleArg();
+  const bridge = startHardwareBridge({ idleMs, onIdle: () => { console.log("No connection for a while; closing the bridge."); shutdown(); }, ready: (port, token, installed) => {
     console.log("SiliconBench hardware bridge on ws://127.0.0.1:" + port);
     for (const [k, v] of Object.entries(installed)) console.log("  " + k.padEnd(15) + " " + (v ? basename(v) : "not found"));
     console.log("Paste this address into the Hardware view:  ws://127.0.0.1:" + port + "/?token=" + token);
+    console.log(idleNotice(idleMs));
   } });
-  stopOnSignals(() => bridge.closeAll(), children);
+  const shutdown = stopOnSignals(() => bridge.closeAll(), children);
 }

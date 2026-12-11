@@ -162,8 +162,11 @@ test("P2: notebook PDF validation rejects HTML, sandboxes verified bytes, and re
   Object.defineProperty(globalThis, "document", { configurable: true, value: { createElement() { const node = new Surface(); elements.push(node); return node; } } });
   const create = mock.method(URL, "createObjectURL", () => "blob:verified"), revoke = mock.method(URL, "revokeObjectURL", () => {});
   const fetcher = mock.method(globalThis, "fetch", async () => new Response("<html>active</html>", { headers: { "content-type": "text/html" } }));
-  const notebook = Object.assign(Object.create(Notebook.prototype), { resources: new AbortController(), urls: [], live: [], disposed: false });
+  const notebook = Object.assign(Object.create(Notebook.prototype), { resources: new AbortController(), urls: [], live: [], disposed: false, remoteAllowed: new Set<string>() });
   try {
+    const gated = internal(Notebook.prototype, "block").call(notebook, { type: "pdf", src: "https://example.com/active.html", title: "PDF" });
+    await flush(); assert.equal(fetcher.mock.callCount(), 0); assert.match(gated.innerHTML, /example\.com/);
+    notebook.remoteAllowed.add("https://example.com/active.html"); notebook.remoteAllowed.add("https://example.com/file");
     const html = internal(Notebook.prototype, "block").call(notebook, { type: "pdf", src: "https://example.com/active.html", title: "PDF" });
     await flush(); assert.equal(create.mock.callCount(), 0); assert.match(html.innerHTML, /iframe sandbox=""/);
     fetcher.mock.mockImplementation(async () => new Response("%PDF-1.7\n%%EOF", { headers: { "content-type": "text/html" } }));
@@ -171,7 +174,7 @@ test("P2: notebook PDF validation rejects HTML, sandboxes verified bytes, and re
     await flush(); assert.equal(create.mock.callCount(), 1);
     notebook.dispose(); notebook.dispose(); assert.equal(revoke.mock.callCount(), 1);
     const pending = deferred<Response>(); fetcher.mock.mockImplementation(() => pending.promise);
-    const late = Object.assign(Object.create(Notebook.prototype), { resources: new AbortController(), urls: [], live: [], disposed: false });
+    const late = Object.assign(Object.create(Notebook.prototype), { resources: new AbortController(), urls: [], live: [], disposed: false, remoteAllowed: new Set<string>() });
     internal(Notebook.prototype, "block").call(late, { type: "pdf", src: "./late.pdf", title: "PDF" });
     late.dispose(); pending.resolve(new Response("%PDF-1.7\n%%EOF")); await flush(); assert.equal(create.mock.callCount(), 1);
   } finally { create.mock.restore(); revoke.mock.restore(); fetcher.mock.restore(); if (oldDocument) Object.defineProperty(globalThis, "document", oldDocument); else Reflect.deleteProperty(globalThis, "document"); }

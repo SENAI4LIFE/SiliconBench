@@ -14,6 +14,8 @@ export default defineConfig(({ mode }) => {
         this.emitFile({ type: "asset", fileName: "modules.json", source: JSON.stringify(modules.sort(), null, 2) });
       }
     }] : [],
+    server: { host: "127.0.0.1", port: 5173, strictPort: true },
+    preview: { host: "127.0.0.1" },
     worker: { format: "iife" },
     build: {
       target: ["es2022", "chrome98", "edge98", "firefox102", "safari15.4"],

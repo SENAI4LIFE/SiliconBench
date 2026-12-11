@@ -27,6 +27,7 @@ import { ALLOYS, AMBIENT, heatColor, MAX_MOLTEN, solderAt, TAU, WETTING_MARGIN, 
 import { UNO_PINS } from "../mcu/avr.ts";
 import { Esp32Link } from "../mcu/esp32-link.ts";
 import { $, esc, storage, svg } from "./dom.ts";
+import { bridgeAddress } from "./bridge-address.ts";
 import { getLang, addTranslations, t, translationIn } from "./i18n.ts";
 import { icon } from "./icons.ts";
 import type { Workbench } from "./workbench.ts";
@@ -1503,7 +1504,7 @@ export class CircuitView {
   }
 
   private espPanel(id: string): string {
-    const link = this.esp.get(id), url = storage.get("esp32-bridge") ?? "";
+    const link = this.esp.get(id), url = bridgeAddress.get("esp32-bridge") ?? "";
     return `<div class="cv-mcu"><label class="cv-prop">${t("Bridge address")}<input class="sb-input" data-esp="url" placeholder="ws://127.0.0.1:8765/?token=…" value="${esc(url)}"></label>
       <label class="sb-btn">${icon("upload")}<span>${t("Run firmware (merged flash .bin)")}</span><input type="file" accept=".bin" class="sb-visually-hidden" data-esp="bin"></label>
       ${link && (link.state === "running" || link.state === "connecting") ? `<button class="sb-btn" data-esp="stop">${icon("close")}<span>${t("Stop")}</span></button>` : ""}
@@ -1515,7 +1516,7 @@ export class CircuitView {
 
   private wireEsp(el: HTMLElement, id: string) {
     const url = el.querySelector<HTMLInputElement>("[data-esp=url]")!;
-    url.onchange = () => storage.set("esp32-bridge", url.value.trim());
+    url.onchange = () => bridgeAddress.set("esp32-bridge", url.value.trim());
     el.querySelector<HTMLInputElement>("[data-esp=bin]")!.onchange = async (e) => {
       const file = (e.target as HTMLInputElement).files?.[0];
       if (!file || file.size > 16 * 1024 * 1024) return;

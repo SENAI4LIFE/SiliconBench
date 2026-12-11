@@ -22,7 +22,7 @@ import "../../src/ui/hardware-translations.ts";
 import { validateBitstream } from "../../src/core/project.ts";
 
 const { commandFor, parseJtagconfig, CABLE } = await import(new URL("../../tools/bridges/hw-bridge.mjs", import.meta.url).href);
-const { originArg, serveLocal } = await import(new URL("../../tools/bridges/local-ws.mjs", import.meta.url).href);
+const { idleArg, originArg, serveLocal } = await import(new URL("../../tools/bridges/local-ws.mjs", import.meta.url).href);
 
 class MockPort implements BytePort {
   private queue: number[] = [];
@@ -354,6 +354,28 @@ test("Bridge: --origin admits one exact hosted origin", async () => {
 });
 const after: (() => void)[] = [];
 test.after(() => after.forEach((f) => f()));
+
+test("Bridge: closes its port after the idle time without a session", async () => {
+  assert.equal(idleArg("0"), 0);
+  assert.equal(idleArg("10"), 600_000);
+  for (const bad of ["-1", "x", "1441"]) assert.throws(() => idleArg(bad), /idle-minutes/);
+  let idled = 0;
+  const [port, token] = await new Promise<[number, string]>((ok) => {
+    const s = serveLocal({ port: 0, idleMs: 150, onIdle: () => { idled++; s.closeAll(); }, session: () => () => {}, ready: (p: number, t: string) => ok([p, t]) });
+    after.push(() => s.closeAll());
+  });
+  const held = await new Promise<import("node:net").Socket>((ok) => {
+    const s = connect(port, "127.0.0.1", () => s.write(`GET /?token=${token} HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n`));
+    s.once("data", () => ok(s));
+  });
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(idled, 0);
+  held.end();
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(idled, 1);
+  const refused = await new Promise<string>((ok) => { const s = connect(port, "127.0.0.1", () => { s.destroy(); ok("open"); }); s.on("error", (e: NodeJS.ErrnoException) => ok(e.code ?? "error")); });
+  assert.equal(refused, "ECONNREFUSED");
+});
 
 test("Project bitstream: a named .sof with its SHA-256 and bounded reports", () => {
   const data = Buffer.from("sof"), ok = { name: "c5g_base.sof", sha256: createHash("sha256").update(data).digest("hex"), base64: data.toString("base64"), reports: [{ name: "Fitter", text: "Logic utilization : 1 %" }] };

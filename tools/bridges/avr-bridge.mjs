@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { MAX_FRAME, originArg, serveLocal, stopOnSignals } from "./local-ws.mjs";
+import { MAX_FRAME, idleArg, idleNotice, killTree, originArg, serveLocal, stopOnSignals } from "./local-ws.mjs";
 
 const arg = (name, def) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : def; };
 const PORT = Number(arg("--port", "8768"));
@@ -21,10 +21,10 @@ function run(command, args, onChild) {
   const [exe, pre] = /\.m?js$/i.test(command) ? [process.execPath, [command]] : [command, []];
   return new Promise((done) => {
     let out = "", err = "", settled = false, timedOut = false;
-    const child = spawn(exe, [...pre, ...args], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+    const child = spawn(exe, [...pre, ...args], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, detached: process.platform !== "win32" });
     children.add(child); onChild(child);
     const finish = (r) => { if (!settled) { settled = true; clearTimeout(timer); children.delete(child); done(r); } };
-    const timer = setTimeout(() => { timedOut = true; child.kill(); }, TIMEOUT_MS);
+    const timer = setTimeout(() => { timedOut = true; killTree(child); setTimeout(() => killTree(child, "SIGKILL"), 5000).unref(); }, TIMEOUT_MS);
     child.stdout.on("data", (d) => { if (out.length < 16 * 1024 * 1024) out += d; });
     child.stderr.on("data", (d) => { if (err.length < LOG) err += d; });
     child.on("error", (e) => finish({ code: null, out, err: `Could not start ${command}: ${e.message}` }));
@@ -75,11 +75,13 @@ function session(conn) {
     }
   };
   send({ type: "hello", tool: "arduino-cli" });
-  return () => { closed = true; current?.kill(); };
+  return () => { closed = true; if (current) { const c = current; killTree(c); setTimeout(() => killTree(c, "SIGKILL"), 2000).unref(); } };
 }
 
-const bridge = serveLocal({ port: PORT, extraOrigins: originArg(), maxSessions: 2, session, ready: (port, token) => {
+const IDLE_MS = idleArg();
+const bridge = serveLocal({ port: PORT, extraOrigins: originArg(), idleMs: IDLE_MS, onIdle: () => { console.log("No connection for a while; closing the bridge."); shutdown(); }, maxSessions: 2, session, ready: (port, token) => {
   console.log(`SiliconBench AVR bridge on ws://127.0.0.1:${port} using ${CLI}`);
   console.log(`Paste this address into the code editor:  ws://127.0.0.1:${port}/?token=${token}`);
+  console.log(idleNotice(IDLE_MS));
 } });
-stopOnSignals(() => bridge.closeAll(), children);
+const shutdown = stopOnSignals(() => bridge.closeAll(), children);
