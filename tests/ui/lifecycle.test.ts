@@ -8,7 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { assertDataBudget, assertFileSize, boundedBytes, compressionFeature, PACKAGE_BYTES, RESOURCE_BYTES } from "../../src/core/budgets.ts";
 import { validateDocs } from "../../src/core/docs.ts";
-import { normalizeProject } from "../../src/core/project.ts";
+import { isPcbOnly, normalizeProject } from "../../src/core/project.ts";
 import { validateBoard } from "../../src/core/board.ts";
 import { readEmbedded } from "../../src/core/loader.ts";
 import { CircuitRuntime } from "../../src/circuit/runtime.ts";
@@ -53,7 +53,7 @@ function workbenchHarness(fail = false) {
   let created = 0, closed = 0, validated = 0;
   const root = new Surface(), body = new Surface();
   const context: Record<string, any> = {
-    assertDataBudget, normalizeProject, validateBoard, assertCircuitLimits() {}, assertPcb(doc: any) { validated++; if (!doc.valid) throw Error("invalid PCB"); },
+    assertDataBudget, normalizeProject, isPcbOnly, validateBoard, assertCircuitLimits() {}, assertPcb(doc: any) { validated++; if (!doc.valid) throw Error("invalid PCB"); },
     VIEWER_BUILD: false, structuredClone, AbortController, Map, Set, Promise, JSON, Object, Number, Error,
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     storage: { get: () => null }, t: (s: string) => s,
@@ -99,6 +99,25 @@ test("board-less workbench restricts views and never creates the FPGA host", asy
   assert.equal(bench.focusedView(), "circuit");
   bench.dispose();
   assert.deepEqual(h.counts(), { created: 0, closed: 0, validated: 0 });
+});
+
+test("boardview workbench without a netlist opens PCB views only and never creates the FPGA host", async () => {
+  const h = workbenchHarness();
+  h.Bench.prototype.setup = () => {};
+  const project = { format: "siliconbench-project", formatVersion: 1, name: "Boardview", board: boardDef.id, origin: "boardview" };
+  const bench = new h.Bench(h.root, { def: boardDef, front: "<svg/>", pcbDocument: { valid: true } }, project, { views: ["pcb", "analyser", "notes"] });
+  await bench.ready;
+  assert.equal(bench.pcbOnly, true);
+  assert.equal(bench.host, undefined);
+  assert.equal(JSON.stringify(bench.views()), JSON.stringify(["pcb", "notes"]));
+  bench.dispose();
+  const all = new h.Bench(h.root, { def: boardDef, front: "<svg/>", pcbDocument: { valid: true } }, project);
+  await all.ready;
+  assert.equal(JSON.stringify(all.views()), JSON.stringify(["pcb", "top", "3d", "notes"]));
+  all.dispose();
+  assert.deepEqual(h.counts(), { created: 0, closed: 0, validated: 2 });
+  assert.throws(() => new h.Bench(h.root, { def: boardDef, front: "<svg/>" }, project), /needs a board with a PCB document/);
+  assert.equal(h.counts().created, 0);
 });
 
 test("P2: saved and embedded layouts normalize missing ratios and malformed fields independently", () => {

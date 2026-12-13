@@ -152,7 +152,7 @@ npm run build:single
 |---|---|
 | **Simulator** | The workbench with the open project |
 | **Library** | Boards and open-source templates |
-| **Import** | PCB (KiCad, Eagle, PADS, Gerber and Excellon) and glTF importers |
+| **Import** | PCB (KiCad, Eagle, PADS, Gerber and Excellon), boardview and glTF importers |
 | **Help** | Keyboard shortcuts and how to package a project |
 
 ## Boards and parts
@@ -405,7 +405,7 @@ npm run build:single
 node tools/build/build-single.mjs --project path/to/siliconbench_project.json --out project.html --title "SiliconBench · Project"
 ```
 
-The page embeds the board, the project and the app, all compressed, and opens from disk with no server. `--docs docs.json` and `--tests tests.json` add documentation and tests. `--extension snippet.html` adds HTML and scripts that run once the app is ready; they can use `window.siliconbench` and `window.SiliconBenchI18n.add(lang, strings)`. `--legacy-api` exposes the `window.simulador` API of older extensions and runs the engine on the main thread. `--template` writes the empty viewer template. `package_project.py --html out.html` runs the same build in one step.
+The page embeds the board, the project and the app, all compressed, and opens from disk with no server. `--docs docs.json` and `--tests tests.json` add documentation and tests. `--extension snippet.html` adds HTML and scripts that run once the app is ready; they can use `window.siliconbench` and `window.SiliconBenchI18n.add(lang, strings)`. `--legacy-api` exposes the `window.simulador` API of older extensions and runs the engine on the main thread. `--boardview board.brd` builds the page from a boardview (`.brd`, `.bvr`, `.cad`, `.bdv`); without `--project` it is a PCB inspection project with no netlist (`"origin": "boardview"`), which opens the PCB, Top, Bottom, 3D and Docs views. `--pcb-view` opens the project directly in the PCB view. `--template` writes the empty viewer template. `package_project.py --html out.html` runs the same build in one step.
 
 ## Desktop app
 
@@ -507,6 +507,7 @@ The **Import** tab accepts arbitrary PCB designs, including motherboards and app
 |---|---|
 | KiCad `.kicad_pcb` | All copper layers, pads and nets, vias, zone outlines, footprints, silkscreen and Edge.Cuts with cutouts |
 | Eagle / Fusion XML `.brd` | Shared parser with `tools/pcb/pcb-convert.mjs`; copper, components, pad nets, drills and outline |
+| Boardview `.brd` `.bvr` `.cad` `.bdv` | BRD (plain and encoded), BRD2, BVR, BVR3, BDV (plain and encoded) and CAD, read as in OpenBoardView: every pin with position, side and net, plus test points. Pad sizes and part outlines follow the pin spacing; the files carry no traces, vias or drills. A `.brd` that is not a boardview opens as Eagle. Encrypted `.fz` files are refused |
 | PADS PowerPCB / Layout ASCII `.asc` | Parts placed from their decals (including mirrored bottom parts), pads, vias, routes, board outline, silkscreen and printed designator positions; pours, teardrops and route arcs are reported as model limits |
 | Gerber RS-274X / X2 + Excellon | Select layers and drills together, or a fabrication ZIP (stored/deflate via browser `DecompressionStream`). X2 FileFunction and object/aperture attributes and common KiCad, Eagle/Fusion and Altium layer names are detected. Flashes, draws, arcs, regions and step-and-repeat become vectors. |
 | glTF / GLB; structural Verilog | 3D preview with allocation checks; netlists from GHDL or Yosys |
@@ -641,7 +642,7 @@ SiliconBench/
 │   ├── circuit/            parts, boards, circuit model, worker and PCB data (pcb/)
 │   ├── engine/             engine, runner, worker host, headless test runner
 │   ├── hw/                 physical-board protocols and bridge client
-│   ├── importers/          KiCad, Eagle, PADS, Gerber, glTF and Verilog importers
+│   ├── importers/          KiCad, Eagle, PADS, Gerber, boardview, glTF and Verilog importers
 │   ├── mcu/                ATmega328P (avr8js), program-counter line maps and the ESP32 bridge client
 │   ├── ml/                 embedded model compiler (int8, AVR firmware)
 │   ├── ui/                 workbench, views, analyser/, instruments/, library, export

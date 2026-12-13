@@ -1,4 +1,5 @@
 import { pcbPackageImporter } from "./pcb-package.ts";
+import { boardviewImporter } from "./boardview.ts";
 import { eagleBrdImporter } from "./eagle-brd.ts";
 import { gerberImporter } from "./gerber.ts";
 import { gltfImporter } from "./gltf.ts";
@@ -23,6 +24,7 @@ const verilogImporter: Importer = {
 export const importers: Importer[] = [
   pcbPackageImporter,
   kicadPcbImporter,
+  boardviewImporter,
   eagleBrdImporter,
   padsAscImporter,
   gerberImporter,

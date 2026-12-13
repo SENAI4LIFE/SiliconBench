@@ -5,7 +5,7 @@ import { canvasPng, parseArtwork, rasterSvg } from "./drawing-export.ts";
 import { svgToPdf } from "./vector-pdf.ts";
 import { assertPcb } from "../core/pcb.ts";
 import { assertDataBudget } from "../core/budgets.ts";
-import { normalizeProject } from "../core/project.ts";
+import { isPcbOnly, normalizeProject } from "../core/project.ts";
 import { csv, paneRatio, RECORDING_LIMITS } from "./lifecycle.ts";
 import { PcbView } from "./pcb-view/view.ts";
 import { VIEWER_BUILD } from "./build-mode.ts";
@@ -58,12 +58,14 @@ export interface WorkbenchOptions {
   layout?: ViewerLayout;
 }
 export const CIRCUIT_ONLY_VIEWS: ViewId[] = ["circuit", "schematic", "tests", "notes", "hardware"];
+export const PCB_ONLY_VIEWS: ViewId[] = ["pcb", "top", "bottom", "3d", "notes"];
 
 export class Workbench {
   readonly viewer: boolean;
   readonly root: HTMLElement;
   readonly board?: BoardPackage;
   readonly project: ProjectPackage;
+  readonly pcbOnly: boolean;
   readonly host?: EngineHost;
   circuitRunning = true;
   info: EngineInfo | null = null;
@@ -116,13 +118,17 @@ export class Workbench {
       if (errors.length) throw new Error(errors.join("\n"));
       if (board.pcbDocument) assertPcb(board.pcbDocument);
     }
+    this.pcbOnly = !!board && isPcbOnly(project);
+    if (this.pcbOnly && !board?.pcbDocument) throw new Error(t("A project without a netlist needs a board with a PCB document."));
     this.root = root;
     this.board = board;
     this.project = project;
     this.viewer = VIEWER_BUILD || opt.viewer === true;
     // Validate untrusted embedded view and layout options.
     const known = (v: unknown): v is ViewId => typeof v === "string" && VIEWS.some((x) => x[0] === v) && (v !== "bottom" || !!board?.back);
-    const allowed = !board ? (this.viewer ? CIRCUIT_ONLY_VIEWS : [...CIRCUIT_ONLY_VIEWS, "code" as const]) : Array.isArray(opt.views) ? opt.views.filter(known) : [];
+    const requested = Array.isArray(opt.views) ? opt.views.filter(known) : [];
+    const pcbViews = PCB_ONLY_VIEWS.filter(known), chosen = requested.filter(v => pcbViews.includes(v));
+    const allowed = !board ? (this.viewer ? CIRCUIT_ONLY_VIEWS : [...CIRCUIT_ONLY_VIEWS, "code" as const]) : this.pcbOnly ? (chosen.length ? chosen : pcbViews) : requested;
     if (allowed.length) this.allowed = new Set(allowed);
     const def = board?.def;
     try {
@@ -165,7 +171,7 @@ export class Workbench {
 
       this.ready = new Promise((ok, fail) => { this.resolveReady = ok; this.rejectReady = fail; });
       void this.ready.catch(() => {});
-      if (def) {
+      if (def && !this.pcbOnly) {
         this.host = createHost(!opt.mainThread);
         this.host.onReply((r) => {
           if (this.disposer.signal.aborted) return;
@@ -188,7 +194,7 @@ export class Workbench {
         this.back?.restoreNav(this.savedCameras.bottom);
         this.pcbView?.restoreNav(this.savedCameras.pcb);
       }
-      this.phone.addEventListener("change", () => { if (this.info || !this.board) this.mount(); }, { signal: this.disposer.signal });
+      this.phone.addEventListener("change", () => { if (this.info || !this.host) this.mount(); }, { signal: this.disposer.signal });
       this.onKeyDown = (e) => this.key(e, true);
       this.onKeyUp = (e) => this.key(e, false);
       document.addEventListener("keydown", this.onKeyDown);
@@ -199,7 +205,7 @@ export class Workbench {
         if (document.hidden) { this.resumeOnShow = !!this.frame?.running; if (this.resumeOnShow) this.host?.send({ type: "running", value: false }); }
         else if (this.resumeOnShow) { this.resumeOnShow = false; this.host?.send({ type: "running", value: true }); }
       }, { signal: this.disposer.signal });
-      if (!board) { this.setup(); this.resolveReady(); }
+      if (!this.host) { this.setup(); this.resolveReady(); }
     } catch (error) { this.dispose(); throw error; }
   }
 
@@ -212,7 +218,7 @@ export class Workbench {
     const back = def?.inputs.filter((i) => i.side === "back") ?? [];
     return `
     <div class="sb-toolbar" role="toolbar" aria-label="${t("Simulator")}">
-      <div class="sb-group">
+      <div class="sb-group"${this.pcbOnly ? " hidden" : ""}>
         <button class="sb-btn sb-primary" data-act="run" title="${t("Run or pause")} (Space)" aria-label="${t("Pause")}">${icon("pause")}<span>${t("Pause")}</span></button>
         ${def ? `<button class="sb-btn" data-act="reset" title="${t("Power cycle")}">${icon("restart")}<span>${t("Power cycle")}</span></button>
         <button class="sb-btn" data-act="power" aria-pressed="true" title="${t("Power")}">${icon("power")}<span>${t("Power")}</span></button>` : ""}
@@ -221,7 +227,7 @@ export class Workbench {
         <button class="sb-btn" data-act="save-project" title="${t("Save project")} (.sbproj)">${icon("download")}<span>${t("Save project")}</span></button>
         ${def && this.project.sources?.length ? `<button class="sb-btn" data-act="edit-hdl">${t("Edit HDL")}</button>` : ""}
       </div>`}
-      ${def ? `<div class="sb-group">
+      ${def ? `<div class="sb-group"${this.pcbOnly ? " hidden" : ""}>
         <label class="sb-field">${t("Speed")}<select class="sb-select" data-act="speed" data-acao="velocidade"><option value="0.25">0.25×</option><option value="1" selected>1×</option><option value="4">4×</option><option value="10">10×</option></select></label>
       </div>
       <div class="sb-group">
@@ -232,7 +238,7 @@ export class Workbench {
         <label class="sb-field">${icon("layout")}<select class="sb-select" data-act="layout" aria-label="${t("Layout")}"><option value="1">${t("1 pane")}</option><option value="2v">${t("2 side by side")}</option><option value="2h">${t("2 stacked")}</option><option value="3">${t("3 panes")}</option><option value="4">${t("4 panes")}</option></select></label>
         ${this.viewer ? "" : `<button class="sb-btn sb-ghost sb-icon-only" data-act="default-layout" title="${t("Reset layout")}" aria-label="${t("Reset layout")}">${icon("restart")}</button>`}
       </div>
-      <div class="sb-status"><span class="sb-dot" aria-hidden="true"></span><span data-field="status" data-campo="status" role="status">${t("Running")}</span>${def ? `<span class="sb-elapsed"><span aria-hidden="true"> · </span><span data-field="time">0.000 s</span></span>` : ""}</div>
+      <div class="sb-status"${this.pcbOnly ? " hidden" : ""}><span class="sb-dot" aria-hidden="true"></span><span data-field="status" data-campo="status" role="status">${t("Running")}</span>${def ? `<span class="sb-elapsed"><span aria-hidden="true"> · </span><span data-field="time">0.000 s</span></span>` : ""}</div>
     </div>
     <nav class="sb-viewbar" aria-label="${t("Views")}">${VIEWS.filter(([id]) => !this.allowed || this.allowed.has(id)).map(([id, name, ic]) => `<button data-view="${id}" title="${t("Show")} ${t(name)} ${t("in the focused pane")}">${icon(ic)}<span>${t(name)}</span></button>`).join("")}</nav>
     <div class="sb-area"></div>

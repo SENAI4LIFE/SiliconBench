@@ -1,0 +1,9 @@
+###Panel Added
+COMP R1 1 x x 0 0 1 0
+COMP D1 2 x x 0 0 2 0
+C_PIN R1-1 0.1 0.1 0 0 0 x /VCC
+C_PIN R1-2 0.2 0.1 0 0 0 x /LED_A
+C_PIN D1-A 0.3 0.3 0 0 0 x LED_A
+C_PIN D1-K 0.4 0.3 0 0 0 x GND
+NET /LED_A
+N_VIA 0.3 0.3 x 2 0

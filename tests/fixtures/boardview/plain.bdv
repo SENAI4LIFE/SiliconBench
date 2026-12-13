@@ -1,0 +1,15 @@
+<<format.asc>>
+Board outline
+0 0
+1 0
+1 0.6
+0 0.6
+<<pins.asc>>
+Part R1 (T)
+1 1 0.1 0.1 1 VCC 1
+2 2 0.2 0.1 1 LED_A 2
+Part D1 (B)
+1 A 0.3 0.3 2 LED_A 3
+2 K 0.4 0.3 2 GND 4
+<<nails.asc>>
+$7 0.3 0.3 1 A1 (B) 2 LED_A

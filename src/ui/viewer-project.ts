@@ -30,7 +30,7 @@ export function viewerBoard(board: BoardPackage): BoardPackage {
 }
 
 export function viewerProject(project: ProjectPackage): ProjectPackage {
-  const p = structuredClone(pick(project, ["format", "formatVersion", "name", "board", "clockHz", "netlist", "top", "roles", "roleLabel"]));
+  const p = structuredClone(pick(project, ["format", "formatVersion", "name", "board", "origin", "clockHz", "netlist", "top", "roles", "roleLabel"]));
   if (project.board && project.constraints) {
     const constraints = parseConstraints(project.constraints.name, project.constraints.text);
     p.top ||= constraints.top ?? undefined;
