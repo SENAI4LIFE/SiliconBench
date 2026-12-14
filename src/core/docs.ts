@@ -8,7 +8,11 @@ export type DocBlock =
   | { type: "controls"; title?: string; items: { label: string; input: string; index: number; action: "toggle" | "press" }[] }
   | { type: "scenario"; title: string; description?: string; steps: ScenarioStep[] }
   | { type: "display"; title?: string; positions: string[]; cases: DisplayCase[] }
-  | { type: "fsm"; title?: string; port: string; lsb?: number; width?: number; states: FsmState[]; transitions: FsmTransition[] };
+  | { type: "fsm"; title?: string; port: string; lsb?: number; width?: number; states: FsmState[]; transitions: FsmTransition[] }
+  | { type: "measurements"; title?: string; rows: MeasurementRow[] };
+
+/** ref names a PCB part; the docs centre it in the PCB view when it is clicked. */
+export interface MeasurementRow { ref: string; pin?: string; net?: string; quantity: string; value: number | string; unit?: string; note?: string }
 
 /** Active when port bits [lsb, lsb + width) equal the state code. */
 export interface FsmState { code: number; name: string; x: number; y: number; detail?: string }
@@ -105,6 +109,15 @@ export function validateDocs(raw: unknown): DocPage[] {
           });
           break;
         }
+        case "measurements": {
+          const text = (v: unknown, n: number) => typeof v === "string" && v.length <= n;
+          if ((b.title !== undefined && !text(b.title, 200)) || !Array.isArray(b.rows) || b.rows.length > 2000) throw new Error(`${where}: measurements need up to 2000 rows`);
+          b.rows.forEach((r, n) => {
+            if (!r || typeof r !== "object" || !text(r.ref, 80) || !text(r.quantity, 120) || !(typeof r.value === "number" ? Number.isFinite(r.value) : text(r.value, 80)) ||
+              [r.pin, r.net, r.unit].some((v) => v !== undefined && !text(v, 80)) || (r.note !== undefined && !text(r.note, 600))) throw new Error(`${where}, row ${n + 1}: needs ref, quantity and a finite value, with optional pin, net, unit and note text`);
+          });
+          break;
+        }
         default: throw new Error(`${where}: unknown type ${(b as { type?: string })?.type}`);
       }
     });
@@ -174,4 +187,19 @@ export function renderMarkdown(md: string): string {
     out.push(`<p>${inline(para.join(" "))}</p>`);
   }
   return out.join("\n");
+}
+
+const NUMBER = /^[-+]?(\d+(\.\d*)?|\.\d+)([eE][-+]?\d+)?$/;
+function csvCell(v: string | number | undefined): string {
+  if (v === undefined) return "";
+  let s = typeof v === "number" ? String(v) : v;
+  if (typeof v === "string" && /^[\s\x00-\x1f]*[=+@-]|^[\x00-\x1f]/.test(s) && !NUMBER.test(s)) s = "'" + s;
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+/** RFC 4180 CSV with a byte order mark; text that a spreadsheet would run as a formula is quoted. */
+export function measurementsCsv(rows: MeasurementRow[]): string {
+  const lines = [["Ref", "Pin", "Net", "Quantity", "Value", "Unit", "Note"].join(",")];
+  for (const r of rows) lines.push([r.ref, r.pin, r.net, r.quantity, r.value, r.unit, r.note].map(csvCell).join(","));
+  return "\uFEFF" + lines.join("\r\n") + "\r\n";
 }

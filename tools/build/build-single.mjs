@@ -6,6 +6,7 @@ import { gzipSync } from "node:zlib";
 import { normalizeProject, PROJECT_FORMAT, PROJECT_FORMAT_VERSION } from "../../src/core/project.ts";
 import { parseBoardview } from "../../src/importers/boardview.ts";
 import { pcbToBoard } from "../../src/core/pcb-package.ts";
+import { parseKicadDocument } from "../../src/importers/kicad-pcb.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const { values: a } = parseArgs({
@@ -14,6 +15,7 @@ const { values: a } = parseArgs({
     board: { type: "string" },
     "board-file": { type: "string" },
     boardview: { type: "string" },
+    pcb: { type: "string" },
     "pcb-view": { type: "boolean", default: false },
     out: { type: "string" },
     title: { type: "string" },
@@ -29,21 +31,28 @@ const { values: a } = parseArgs({
   }
 });
 if (a.help) {
-  console.log(`Usage: node tools/build/build-single.mjs [--project p.json [--editor]] [--board id | --board-file b.json | --boardview f.brd] [--out file.html]
+  console.log(`Usage: node tools/build/build-single.mjs [--project p.json [--editor]] [--board id | --board-file b.json | --boardview f.brd | --pcb f.kicad_pcb] [--out file.html]
        [--title text] [--subtitle text] [--extension snippet.html] [--docs docs.json] [--tests tests.json] [--pcb-view] [--legacy-api] [--main-thread]
 --boardview imports a .brd, .bvr, .cad or .bdv boardview as the board. Without --project it builds a PCB inspection project with no netlist.
---pcb-view opens the project directly in the PCB view. The board needs a PCB document (--boardview, or a --board-file saved from the Import page).
+--pcb imports a KiCad board (.kicad_pcb) or a boardview as the board. Without --project it builds a PCB inspection project with no netlist.
+--pcb-view opens the project directly in the PCB view, beside its docs when it has any. The board needs a PCB document (--boardview, --pcb, or a --board-file saved from the Import page).
 --extension accepts trusted executable HTML only. It runs with full page privileges and can access project data and browser storage. Never pass untrusted snippets.
 Builds one self-contained HTML file from dist-single (run "npm run build:single" first).`);
   process.exit(0);
 }
 
-if (a.boardview && (a.board || a["board-file"])) throw new Error("--boardview replaces --board and --board-file");
-if (a.boardview && a["legacy-api"]) throw new Error("--legacy-api needs an FPGA board, not a boardview");
-let boardview = null;
-if (a.boardview) {
-  boardview = pcbToBoard(parseBoardview(readFileSync(a.boardview), basename(a.boardview)));
-  boardview.def.id = `boardview-${basename(a.boardview).toLowerCase().replace(/\.[^.]+$/, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "board"}`;
+if (a.boardview && a.pcb) throw new Error("--pcb replaces --boardview");
+const pcbFile = a.boardview ?? a.pcb;
+const flag = a.boardview ? "--boardview" : "--pcb";
+if (pcbFile && (a.board || a["board-file"])) throw new Error(`${flag} replaces --board and --board-file`);
+if (pcbFile && a["legacy-api"]) throw new Error(`--legacy-api needs an FPGA board, not ${a.boardview ? "a boardview" : "an imported PCB"}`);
+let boardview = null, origin = "boardview";
+if (pcbFile) {
+  const kicad = !a.boardview && /\.kicad_pcb$/i.test(pcbFile);
+  if (a.pcb && !kicad && !/\.(brd|bvr|cad|bdv)$/i.test(pcbFile)) throw new Error("--pcb takes a .kicad_pcb board or a .brd, .bvr, .cad or .bdv boardview");
+  origin = kicad ? "inspection" : "boardview";
+  boardview = pcbToBoard(kicad ? parseKicadDocument(readFileSync(pcbFile, "utf8"), basename(pcbFile).replace(/\.[^.]+$/, "")) : parseBoardview(readFileSync(pcbFile), basename(pcbFile)));
+  boardview.def.id = `${kicad ? "pcb" : "boardview"}-${basename(pcbFile).toLowerCase().replace(/\.[^.]+$/, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "board"}`;
 }
 const viewerPage = !!(a.template || ((a.project || boardview) && !a.editor && !a["legacy-api"]));
 const dist = join(root, viewerPage ? "dist-viewer" : "dist-single");
@@ -67,11 +76,11 @@ if (a.subtitle) data.options.subtitle = a.subtitle;
 let project = null;
 if (a.project) { project = JSON.parse(readFileSync(a.project, "utf8")); data.project = project; }
 if (boardview) {
-  project = project ? { ...normalizeProject(project), board: boardview.def.id, origin: "boardview" } : { format: PROJECT_FORMAT, formatVersion: PROJECT_FORMAT_VERSION, name: basename(a.boardview).replace(/\.[^.]+$/, ""), board: boardview.def.id, origin: "boardview", clockHz: 1000 };
+  project = project ? { ...normalizeProject(project), board: boardview.def.id, origin } : { format: PROJECT_FORMAT, formatVersion: PROJECT_FORMAT_VERSION, name: basename(pcbFile).replace(/\.[^.]+$/, ""), board: boardview.def.id, origin, clockHz: 1000 };
   data.project = project;
 }
-if (a.tests) { if (!project) throw new Error("--tests needs --project"); project.tests = JSON.parse(readFileSync(a.tests, "utf8")); }
-if (a.docs) { if (!project) throw new Error("--docs needs --project"); project.docs = JSON.parse(readFileSync(a.docs, "utf8")); }
+if (a.tests) { if (!project) throw new Error("--tests needs --project, --boardview or --pcb"); project.tests = JSON.parse(readFileSync(a.tests, "utf8")); }
+if (a.docs) { if (!project) throw new Error("--docs needs --project, --boardview or --pcb"); project.docs = JSON.parse(readFileSync(a.docs, "utf8")); }
 const projectBoard = project ? normalizeProject(project).board : undefined;
 const boardId = project && !projectBoard ? undefined : a.board ?? projectBoard ?? (!a.template && !a["board-file"] ? JSON.parse(readFileSync(join(root, "public", "boards", "index.json"), "utf8"))[0]?.id : undefined);
 if (boardview) data.board = boardview;
@@ -85,9 +94,9 @@ else if (boardId) {
   data.board = { def, front: art(def.art.front), ...(def.art.back ? { back: art(def.art.back) } : {}) };
 }
 if (a["pcb-view"]) {
-  if (!project) throw new Error("--pcb-view needs --project or --boardview");
-  if (!data.board?.pcbDocument) throw new Error("--pcb-view needs a board with a PCB document: use --boardview or a --board-file saved from the Import page");
-  data.options.layout = { layout: "1", views: ["pcb"], focus: 0, maximised: null };
+  if (!project) throw new Error("--pcb-view needs --project, --boardview or --pcb");
+  if (!data.board?.pcbDocument) throw new Error("--pcb-view needs a board with a PCB document: use --boardview, --pcb or a --board-file saved from the Import page");
+  data.options.layout = project.docs?.length ? { layout: "2v", views: ["pcb", "notes"], focus: 0, maximised: null } : { layout: "1", views: ["pcb"], focus: 0, maximised: null };
 }
 if (a.title) html = html.replace(/<title>[^<]*<\/title>/, () => `<title>${escAttr(a.title)}</title>`);
 

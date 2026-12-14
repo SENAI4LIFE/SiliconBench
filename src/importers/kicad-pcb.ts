@@ -3,6 +3,7 @@ import { strokePolygons } from "../core/pcb-polygons.ts";
 import { stitchPcbOutline, assertPcb, emptyPcb, indexPcbNets, pcbLayer, type PcbPoint, type PcbDocument } from "../core/pcb.ts";
 import { BOARD_FORMAT, BOARD_FORMAT_VERSION, type BoardDef, type BoardPackage, type ComponentDef } from "../core/board.ts";
 import { child, children, num, parseSExpr, str, type SExpr } from "./sexpr.ts";
+import { packageHeight, packageShape } from "../core/package-body.ts";
 import type { BoardGeometry, Footprint, Importer, Pad, Track } from "./types.ts";
 
 type Pt = [number, number];
@@ -248,7 +249,11 @@ export function parseKicadDocument(text: string, name = "PCB"): PcbDocument {
   const names = new Map(children(root,"net").map(n => [String(n[1]), String(n[2] ?? "")]));
   const net = (e: SExpr[]) => { const n = child(e,"net"); return n ? (str(n,2) ?? names.get(String(n[1])) ?? str(n,1)) || undefined : undefined; };
   const layers = child(root,"layers") ?? [];
-  for (const l of layers) if (Array.isArray(l) && typeof l[1] === "string") { const layer = pcbLayer(d,l[1]); layer.order = Number(l[0]); }
+  for (const l of layers) if (Array.isArray(l) && typeof l[1] === "string") {
+    const layer = pcbLayer(d,l[1]); layer.order = Number(l[0]);
+    if (typeof l[3] === "string" && l[3].trim()) layer.name = l[3].slice(0, 120);
+    if (layer.kind === "other") { layer.color = kicadLayerColor(l[1]) ?? layer.color; if (!/^[FB]\./.test(l[1])) delete layer.side; }
+  }
   if (!d.layers.some(l => l.kind === "copper")) { pcbLayer(d,"F.Cu"); pcbLayer(d,"B.Cu"); }
   const layerNames = (e: SExpr[], fallback: string) => {
     const ls = child(e,"layers")?.slice(1).filter((s): s is string => typeof s === "string") ?? [fallback];
@@ -331,9 +336,21 @@ export function parseKicadDocument(text: string, name = "PCB"): PcbDocument {
         d.drills.push({id:`k${seq++}`,at,diameter,...(oval&&(delta[0]||delta[1])?{end}:{}),plated:e[2]!=="np_thru_hole",...(e[2]!=="np_thru_hole"?{layers:ls}:{})});
       }
     });
-    d.parts.push({ref:fp.reference,value:fp.value,footprint:fp.library,side:fp.side==="back"?"bottom":"top",position:[fp.x,fp.y],rotation:-fp.rotation,pins});
-    for(const e of f) if(Array.isArray(e)) { if(/^fp_(line|rect|circle|arc|poly)$/.test(String(e[0]))) { path(e,transform); if(layerOf(e)==="Edge.Cuts") { const pts=shapePoints(e); if(pts)d.outline.push(pts.map(transform)); } } if(e[0]==="fp_text"||e[0]==="property"){const t=textItem(e,transform,fp.reference);if(t?.role==="reference")d.parts.at(-1)!.referenceText=t;} }
+    const attr=child(f,"attr")?.slice(1)??[],decorative=!fp.pads.length&&(attr.includes("board_only")||attr.includes("exclude_from_bom"));
+    const local=(re:RegExp)=>f.filter((e):e is SExpr[]=>Array.isArray(e)&&/^fp_(line|rect|circle|arc|poly)$/.test(String(e[0]))&&re.test(layerOf(e))).flatMap(e=>shapePoints(e)??[]);
+    const padCorners=children(f,"pad").flatMap((e):Pt[]=>{const at=xy(child(e,"at")),size=child(e,"size"),w=num(size,1)/2,h=num(size,2,num(size,1))/2,a=num(child(e,"at"),3)-fp.rotation;const r=a%180?Math.hypot(w,h):0;return r?[[at[0]-r,at[1]-r],[at[0]+r,at[1]+r]]:[[at[0]-w,at[1]-h],[at[0]+w,at[1]+h]];});
+    const outline=[local(/Fab$/),local(/CrtYd$/),padCorners,local(/SilkS$/)].find(p=>{if(p.length<2)return false;const b=bboxOf(p);return b[2]>0&&b[3]>0;}),shape=packageShape(fp.library);
+    const [bx,by,bw,bh]=outline?bboxOf(outline):[0,0,0,0],body=bw>0&&bh>0?{size:[+bw.toFixed(4),+bh.toFixed(4)] as PcbPoint,height:decorative?0.05:packageHeight(fp.library,fp.reference,shape).height,offset:[+(bx+bw/2).toFixed(4),+(by+bh/2).toFixed(4)] as PcbPoint,...(shape?{shape}:{})}:undefined;
+    d.parts.push({...(decorative?{confidence:"decorative" as const,ref:"",value:""}:{confidence:"measured" as const,ref:fp.reference,value:fp.value}),footprint:fp.library,side:fp.side==="back"?"bottom":"top",position:[fp.x,fp.y],rotation:-fp.rotation,pins,...(body?{body}:{})});
+    for(const e of f) if(Array.isArray(e)) { if(/^fp_(line|rect|circle|arc|poly)$/.test(String(e[0]))) { path(e,transform); if(layerOf(e)==="Edge.Cuts") { const pts=shapePoints(e); if(pts)d.outline.push(pts.map(transform)); } } if(e[0]==="fp_text"||e[0]==="property"){if(decorative&&/^(reference|value)$/i.test(String(e[1])))continue;const t=textItem(e,transform,decorative?undefined:fp.reference);if(t?.role==="reference"&&!decorative)d.parts.at(-1)!.referenceText=t;} }
   });
   if(d.drills.length)pcbLayer(d,"Drill","drill");
   d.outline=stitchPcbOutline(d.outline);indexPcbNets(d); return assertPcb(d);
 }
+
+const KICAD_COLORS: Record<string, string> = {
+  "F.Fab": "#afafaf", "B.Fab": "#585d84", "F.CrtYd": "#ff26e2", "B.CrtYd": "#26e9ff", "Dwgs.User": "#c2c2c2", "Cmts.User": "#5994dc", "Eco1.User": "#b4dbd2", "Eco2.User": "#d8c852", "Margin": "#ff26e2",
+  "User.1": "#c2c2c2", "User.2": "#5994dc", "User.3": "#b4dbd2", "User.4": "#d8c852", "User.5": "#c2c2c2", "User.6": "#5994dc", "User.7": "#b4dbd2", "User.8": "#d8c852", "User.9": "#e8b2a7"
+};
+/** KiCad's default colour theme; layer colours are not stored in the board file. */
+export const kicadLayerColor = (id: string): string | undefined => KICAD_COLORS[id] ?? (/^User\.\d+$/.test(id) ? ["#c2c2c2", "#5994dc", "#b4dbd2", "#d8c852"][(+id.slice(5) - 1) % 4] : undefined);

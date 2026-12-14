@@ -214,3 +214,61 @@ test("PCB canvas controller renders on phones, traces named nets, measures, flip
     }
   }
 });
+test("PCB canvas colours parts by confidence, filters them and centres a part named by the docs",()=>{
+  const globals=["document","ResizeObserver","devicePixelRatio","requestAnimationFrame","cancelAnimationFrame","Path2D"] as const,old=new Map(globals.map(k=>[k,Object.getOwnPropertyDescriptor(globalThis,k)])),frames=new Map<number,()=>void>();
+  let frame=0;
+  const install=(key:string,value:unknown)=>Object.defineProperty(globalThis,key,{value,configurable:true,writable:true});
+  install("document",{createElement:()=>new Element()});
+  install("devicePixelRatio",1);
+  install("ResizeObserver",class{observe(){}disconnect(){}});
+  install("requestAnimationFrame",(cb:()=>void)=>{frames.set(++frame,cb);return frame;});
+  install("cancelAnimationFrame",(id:number)=>frames.delete(id));
+  install("Path2D",class{moveTo(){}lineTo(){}closePath(){}arc(){}});
+  const flush=()=>{const todo=[...frames.values()];frames.clear();todo.forEach(fn=>fn());};
+  try {
+    const doc=emptyPcb();
+    pcbLayer(doc,"F.Cu").paths.push({id:"one",points:[[0,0],[1,0]],width:0.2,net:"GND"});
+    doc.parts.push(
+      {confidence:"measured",ref:"U1",value:"MCU",footprint:"QFN",position:[20,10],rotation:30,side:"top",pins:[],body:{size:[5,5],height:1}},
+      {confidence:"region",ref:"Q4",value:"",footprint:"",position:[60,40],rotation:0,side:"bottom",pins:[],body:{size:[4,2],height:1.2}},
+      {confidence:"decorative",ref:"",value:"",footprint:"Logo",position:[80,5],rotation:0,side:"top",pins:[],body:{size:[6,6],height:0.05}}
+    );
+    indexPcbNets(doc);
+    const root=new Element(),view=new PcbView(root as unknown as HTMLElement,doc);
+    flush();
+    for(const level of ["measured","region","decorative"])assert.ok(root.innerHTML.includes(`data-confidence="${level}"`));
+    const state=view as unknown as {cx:number;cy:number;scale:number;flip:boolean;selectedPart?:{ref:string};world(x:number,y:number):[number,number];shownConfidence:Record<string,boolean>;showParts:boolean};
+    assert.equal(view.hasPart("u1"),true);
+    assert.equal(view.focusPart("nope"),false);
+    assert.equal(view.focusPart("Q4"),true);
+    assert.deepEqual([state.cx,state.cy,state.flip,state.selectedPart?.ref],[60,40,true,"Q4"]);
+    assert.match(root.querySelector("[data-status]").textContent,/Q4/);
+    assert.ok(state.scale>20);
+    assert.equal(view.focusPart("U1"),true);
+    assert.equal(state.flip,false);
+    const canvas=root.querySelector("canvas");
+    canvas.fire("pointerdown",{pointerId:1,clientX:180,clientY:180});
+    canvas.fire("pointerup",{pointerId:1,clientX:180,clientY:180});
+    assert.equal(state.selectedPart?.ref,"U1");
+    const region=root.querySelector('[data-confidence]=region');
+    region.checked=false;
+    region.onchange?.({target:region});
+    assert.equal(state.shownConfidence.region,false);
+    const parts=root.querySelector("[data-parts]");
+    parts.checked=false;
+    parts.onchange?.({target:parts});
+    assert.equal(state.showParts,false);
+    canvas.fire("pointerdown",{pointerId:1,clientX:180,clientY:180});
+    canvas.fire("pointerup",{pointerId:1,clientX:180,clientY:180});
+    assert.equal(state.selectedPart,undefined);
+    flush();
+    assert.ok(canvas.coordinates.flat().every(Number.isFinite));
+    view.dispose();
+  } finally {
+    for(const key of globals){
+      const descriptor=old.get(key);
+      if(descriptor)Object.defineProperty(globalThis,key,descriptor);
+      else Reflect.deleteProperty(globalThis,key);
+    }
+  }
+});

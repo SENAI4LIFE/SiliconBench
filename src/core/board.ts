@@ -50,10 +50,22 @@ export interface WiringDef {
   notes?: [y: number, text: string][];
 }
 
+export type Block3DShape = "box" | "cylinder" | "slot-dimm" | "slot-pcie" | "socket-lga" | "connector-stacked";
+export const BLOCK3D_SHAPES: readonly Block3DShape[] = ["box", "cylinder", "slot-dimm", "slot-pcie", "socket-lga", "connector-stacked"];
+export const CONFIDENCE_LEVELS = ["measured", "region", "decorative"] as const;
+export type Confidence = typeof CONFIDENCE_LEVELS[number];
+
+/** rect is the unrotated body; rotation turns it about its centre in degrees, clockwise on screen. */
 export interface Block3D {
   rect: Rect;
   heightMm: number;
   finish: string;
+  rotation?: number;
+  side?: "top" | "bottom";
+  zMm?: number;
+  shape?: Block3DShape;
+  confidence?: Confidence;
+  part?: string;
 }
 
 export interface CoverDef {
@@ -257,7 +269,11 @@ export function validateBoard(def: BoardDef): string[] {
   if (def.model3d) {
     const M = def.model3d;
     if (!Array.isArray(M.blocks)) fail("model3d.blocks must be an array");
-    else for (const b of M.blocks) if (!object(b) || !isRect(b.rect) || !Number.isFinite(b.heightMm) || b.heightMm <= 0 || typeof b.finish !== "string") fail("model3d block needs rect, positive heightMm and finish");
+    else for (const b of M.blocks) {
+      if (!object(b) || !isRect(b.rect) || !Number.isFinite(b.heightMm) || b.heightMm <= 0 || typeof b.finish !== "string") { fail("model3d block needs rect, positive heightMm and finish"); continue; }
+      if ((b.rotation !== undefined && !(Number.isFinite(b.rotation) && Math.abs(b.rotation) <= 360)) || (b.side !== undefined && b.side !== "top" && b.side !== "bottom") || (b.zMm !== undefined && !(Number.isFinite(b.zMm) && b.zMm >= 0 && b.zMm <= 500)) ||
+        (b.shape !== undefined && !BLOCK3D_SHAPES.includes(b.shape)) || (b.confidence !== undefined && !CONFIDENCE_LEVELS.includes(b.confidence)) || (b.part !== undefined && (typeof b.part !== "string" || b.part.length > 80))) fail("model3d block rotation, side, zMm, shape, confidence or part is invalid");
+    }
     if (M.cables !== undefined && !Array.isArray(M.cables)) fail("model3d.cables must be an array");
     else for (const c of M.cables ?? []) {
       if (!object(c) || !["dc", "usb-b", "usb-mini", "usb-micro"].includes(c.kind) || !point(c.at) || !point(c.dir) || c.dir.every((n) => n === 0) || !Number.isFinite(c.heightMm) || c.heightMm < 0) { fail("model3d cable needs kind, at, nonzero dir and heightMm"); continue; }

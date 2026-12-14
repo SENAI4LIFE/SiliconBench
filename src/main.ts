@@ -216,6 +216,12 @@ async function start() {
     } finally { if (opens.current(generation) && status) status.hidden = true; }
   };
 
+  document.addEventListener("siliconbench:inspect-pcb", (event) => {
+    const board = boards.get((event as CustomEvent<string>).detail);
+    if (!board?.pcbDocument) return;
+    void open({ format: PROJECT_FORMAT, formatVersion: PROJECT_FORMAT_VERSION, name: board.def.name, board: board.def.id, origin: "inspection", clockHz: 1000 }).then((ok) => { if (ok) document.dispatchEvent(new CustomEvent("siliconbench:show-simulator")); });
+  });
+
   $(app, "[data-home]").onclick = (e) => {
     e.preventDefault();
     document.dispatchEvent(new CustomEvent("siliconbench:home"));

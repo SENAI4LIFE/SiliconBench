@@ -70,7 +70,16 @@ export interface PcbDrill {
   layers?: string[];
   span?: [number, number];
 }
+export type PcbConfidence = "measured" | "region" | "decorative";
+export const PCB_CONFIDENCE: readonly PcbConfidence[] = ["measured", "region", "decorative"];
+export type PcbBodyShape = "box" | "cylinder" | "slot-dimm" | "slot-pcie" | "socket-lga" | "connector-stacked";
+export const PCB_BODY_SHAPES: readonly PcbBodyShape[] = ["box", "cylinder", "slot-dimm", "slot-pcie", "socket-lga", "connector-stacked"];
+/** A body block in the part frame: size and offset before rotation, z above the board face the part sits on. */
+export interface PcbBodyBlock { size: PcbPoint; height: number; offset?: PcbPoint; z?: number; shape?: PcbBodyShape }
+export interface PcbBody { size: PcbPoint; height: number; offset?: PcbPoint; shape?: PcbBodyShape; stack?: PcbBodyBlock[] }
 export interface PcbPart {
+  confidence?: PcbConfidence;
+  body?: PcbBody;
   ref: string;
   value: string;
   footprint: string;
@@ -192,6 +201,19 @@ export function validatePcbDocument(value: unknown): string[] {
     d.outline.forEach(c => c.forEach(point));
     for (const p of d.parts) {
       count++;
+      if (p.confidence !== undefined && !PCB_CONFIDENCE.includes(p.confidence)) throw Error("Invalid PCB part confidence");
+      if (p.confidence === "decorative" && (p.pins?.length || p.ref || p.value)) throw Error("Decorative PCB elements have no reference, value or net");
+      if (p.body !== undefined) {
+        const block = (b: PcbBodyBlock) => {
+          if (!b || typeof b !== "object") throw Error("Invalid PCB part body");
+          point(b.size); b.size.forEach(size);
+          if (!(b.size[0] > 0 && b.size[1] > 0) || !Number.isFinite(b.height) || b.height < 0 || b.height > 500) throw Error("Invalid PCB part body");
+          if (b.offset !== undefined) point(b.offset);
+          if ((b.z !== undefined && !(Number.isFinite(b.z) && b.z >= 0 && b.z <= 500)) || (b.shape !== undefined && !PCB_BODY_SHAPES.includes(b.shape))) throw Error("Invalid PCB part body");
+        };
+        block(p.body);
+        if (p.body.stack !== undefined) { if (!Array.isArray(p.body.stack) || p.body.stack.length > 16) throw Error("Invalid PCB part body"); p.body.stack.forEach(block); }
+      }
       point(p.position);
       for(const t of [p.referenceText,p.valueText])if(t){point(t.at);size(t.size);if(!Number.isFinite(t.rotation)||typeof t.text!=="string"||!layerIds.has(t.layer))throw Error("Invalid PCB part text");}
       if (![p.ref, p.value, p.footprint].every(s => typeof s === "string") || !Array.isArray(p.pins) || p.pins.some(id => !ids.has(id)) || !["top","bottom"].includes(p.side) || !Number.isFinite(p.rotation)) throw Error("Invalid PCB part");
@@ -235,6 +257,7 @@ export function groupBom(doc: PcbDocument) {
     quantity: number
   }>();
   for (const p of doc.parts) {
+    if (p.confidence === "decorative") continue;
     const key = JSON.stringify([p.value,p.footprint,p.side]);
     let row = groups.get(key);
     if (!row) {
@@ -273,6 +296,7 @@ export function pcbForScreen(doc:PcbDocument):PcbDocument {
       ...d,at:map(d.at),end:d.end?map(d.end):undefined
     })),parts:doc.parts.map(p=>({
       ...p,position:map(p.position),rotation:-p.rotation,
+      ...(p.body?{body:{...p.body,...(p.body.offset?{offset:map(p.body.offset)}:{}),...(p.body.stack?{stack:p.body.stack.map(b=>b.offset?{...b,offset:map(b.offset)}:b)}:{})}}:{}),
       referenceText:p.referenceText?{...p.referenceText,at:map(p.referenceText.at),rotation:-p.referenceText.rotation}:undefined,
       valueText:p.valueText?{...p.valueText,at:map(p.valueText.at),rotation:-p.valueText.rotation}:undefined
     }))
@@ -301,4 +325,11 @@ export function stitchPcbOutline(edges:PcbPoint[][]):PcbPoint[][] {
     out.push(loop);
   });
   return out;
+}
+
+export const partConfidence = (p: Pick<PcbPart, "confidence">): PcbConfidence => p.confidence ?? "measured";
+/** Corners of a part body block in board coordinates, for a document with yAxis down. */
+export function partBodyCorners(p: Pick<PcbPart, "position" | "rotation">, b: Pick<PcbBodyBlock, "size" | "offset">): PcbPoint[] {
+  const a = p.rotation * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), [ox, oy] = b.offset ?? [0, 0], [w, h] = b.size;
+  return ([[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]] as PcbPoint[]).map(([x, y]) => [p.position[0] + (x + ox) * c - (y + oy) * s, p.position[1] + (x + ox) * s + (y + oy) * c]);
 }

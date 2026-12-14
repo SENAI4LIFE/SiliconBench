@@ -1010,6 +1010,13 @@ addTranslations("pt", {
   "blank": "apagado",
   "Point at or focus a digit to see what it means in this reading.": "Passe o cursor ou o foco sobre um dígito para ver o que ele significa nesta leitura.",
   "Display readings": "Leituras do display",
+  "Measurements": "Medições",
+  "Resistance to GND": "Resistência ao GND",
+  "Note": "Observação",
+  "Export CSV": "Exportar CSV",
+  "Show {ref} on the PCB": "Mostrar {ref} na PCI",
+  "{ref} is not on this PCB.": "{ref} não está nesta PCI.",
+  "Inspect PCB": "Inspecionar PCI",
   "Reading": "Leitura",
   "What the left digit means": "O que o dígito da esquerda significa",
   "What the right digit means": "O que o dígito da direita significa"

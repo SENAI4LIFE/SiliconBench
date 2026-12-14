@@ -348,6 +348,7 @@ A project can carry its own documentation pages in `docs`. They appear in the **
 | `controls` | Buttons that toggle or press board inputs |
 | `scenario` | Steps that `set` inputs, `press` buttons, `run` cycles and `expect` values, each with a pass or fail mark |
 | `fsm` | A state diagram tied to the running design. The state whose `code` equals bits `lsb`…`lsb + width - 1` of `port` is highlighted live. Each transition (`from`, `to`, `label`, optional `bend` in pixels) is clickable: it applies its `set` entries to the board inputs, then holds its `press` button for 200 ms |
+| `measurements` | A table of readings: each row has `ref`, `quantity` and `value`, with optional `pin`, `net`, `unit` and `note`. Clicking a ref centres that part in the PCB view, turning the board to its side. **Export CSV** writes the rows as RFC 4180 CSV; text a spreadsheet would run as a formula is quoted |
 
 Pages are edited in the app: **Edit** opens the blocks as JSON with a live preview, **Add block** inserts a template and **Add PDF** turns a PDF on the device into a page. Edits are saved in the browser, and **Restore original** goes back to the project's pages. The pages move as `docs.json`, which `package_project.py --docs` and `build-single.mjs --docs` add to a package.
 
@@ -405,7 +406,7 @@ npm run build:single
 node tools/build/build-single.mjs --project path/to/siliconbench_project.json --out project.html --title "SiliconBench · Project"
 ```
 
-The page embeds the board, the project and the app, all compressed, and opens from disk with no server. `--docs docs.json` and `--tests tests.json` add documentation and tests. `--extension snippet.html` adds HTML and scripts that run once the app is ready; they can use `window.siliconbench` and `window.SiliconBenchI18n.add(lang, strings)`. `--legacy-api` exposes the `window.simulador` API of older extensions and runs the engine on the main thread. `--boardview board.brd` builds the page from a boardview (`.brd`, `.bvr`, `.cad`, `.bdv`); without `--project` it is a PCB inspection project with no netlist (`"origin": "boardview"`), which opens the PCB, Top, Bottom, 3D and Docs views. `--pcb-view` opens the project directly in the PCB view. `--template` writes the empty viewer template. `package_project.py --html out.html` runs the same build in one step.
+The page embeds the board, the project and the app, all compressed, and opens from disk with no server. `--docs docs.json` and `--tests tests.json` add documentation and tests. `--extension snippet.html` adds HTML and scripts that run once the app is ready; they can use `window.siliconbench` and `window.SiliconBenchI18n.add(lang, strings)`. `--legacy-api` exposes the `window.simulador` API of older extensions and runs the engine on the main thread. `--boardview board.brd` builds the page from a boardview (`.brd`, `.bvr`, `.cad`, `.bdv`); without `--project` it is a PCB inspection project with no netlist (`"origin": "boardview"`), which opens the PCB, Top, Bottom, 3D and Docs views. `--pcb board.kicad_pcb` does the same from a KiCad board (`"origin": "inspection"`). `--pcb-view` opens the project directly in the PCB view, beside its docs when it has any. `--template` writes the empty viewer template. `package_project.py --html out.html` runs the same build in one step.
 
 ## Desktop app
 
@@ -486,7 +487,7 @@ A board package is a folder in `public/boards/<id>/` with `board.json` and its S
 | `categories` | Component categories with a label and an SVG icon path |
 | `components`, `componentsBack` | `id`, `name`, `category`, `rect`, `description`, optional `shape` (card 3D model), `heightMm`, `passive` |
 | `docs` | Manual, schematic source and per-component datasheet links; links only, nothing bundled |
-| `model3d` | `blocks` (`rect`, `heightMm`, `finish`), `standoffs`, `cover` (`rect: [x, y, w, h]` required, `outline` optional, `heightMm`, `thicknessMm`, `standoffs`, `holeRadius`), `cables` (`kind`, `at`, `dir`, `heightMm`, `color`) |
+| `model3d` | `blocks` (`rect`, `heightMm`, `finish`, optional `rotation` in degrees about the centre, `side` `top` or `bottom`, `zMm` above the board face for stacked blocks, `shape` `box`, `cylinder`, `slot-dimm`, `slot-pcie`, `socket-lga` or `connector-stacked`, `confidence` `measured`, `region` or `decorative`, and `part`), `standoffs`, `cover` (`rect: [x, y, w, h]` required, `outline` optional, `heightMm`, `thicknessMm`, `standoffs`, `holeRadius`), `cables` (`kind`, `at`, `dir`, `heightMm`, `color`) |
 | `wiring` | Pin `tables` per group (`[signal, pin, standard, shared]`), component `groups`, diagram `blocks` and `notes` |
 | `pads` | Pin to pad position, used for nets with live logic levels |
 | `licence` | Data and art licence |
@@ -505,14 +506,14 @@ The **Import** tab accepts arbitrary PCB designs, including motherboards and app
 
 | Format | Contents |
 |---|---|
-| KiCad `.kicad_pcb` | All copper layers, pads and nets, vias, zone outlines, footprints, silkscreen and Edge.Cuts with cutouts |
+| KiCad `.kicad_pcb` | All copper layers, pads and nets, vias, zone outlines, footprints, silkscreen and Edge.Cuts with cutouts. User layers keep their names and KiCad's default colours. Part bodies come from the Fab outline (courtyard or pads when there is none); heights from the footprint name, then the JEDEC or EIA package outline, then a typical height for the kind of part. DIMM and PCIe slots, LGA sockets, stacked connectors and radial capacitors get matching 3D shapes. Footprints with no pads marked board-only or excluded from the BOM become decorative elements |
 | Eagle / Fusion XML `.brd` | Shared parser with `tools/pcb/pcb-convert.mjs`; copper, components, pad nets, drills and outline |
 | Boardview `.brd` `.bvr` `.cad` `.bdv` | BRD (plain and encoded), BRD2, BVR, BVR3, BDV (plain and encoded) and CAD, read as in OpenBoardView: every pin with position, side and net, plus test points. Pad sizes and part outlines follow the pin spacing; the files carry no traces, vias or drills. A `.brd` that is not a boardview opens as Eagle. Encrypted `.fz` files are refused |
 | PADS PowerPCB / Layout ASCII `.asc` | Parts placed from their decals (including mirrored bottom parts), pads, vias, routes, board outline, silkscreen and printed designator positions; pours, teardrops and route arcs are reported as model limits |
 | Gerber RS-274X / X2 + Excellon | Select layers and drills together, or a fabrication ZIP (stored/deflate via browser `DecompressionStream`). X2 FileFunction and object/aperture attributes and common KiCad, Eagle/Fusion and Altium layer names are detected. Flashes, draws, arcs, regions and step-and-repeat become vectors. |
 | glTF / GLB; structural Verilog | 3D preview with allocation checks; netlists from GHDL or Yosys |
 
-The canvas **PCB** view and Import preview provide pan/zoom, top/bottom flip, layer visibility/colour/opacity, mask and silkscreen toggles, whole-net highlighting, part search, grouped BOM, mm/mil/inch measurements and layer stack information. A worker infers copper connectivity when nets are missing. Zone outlines are retained without computing fills.
+The canvas **PCB** view and Import preview provide pan/zoom, top/bottom flip, layer visibility/colour/opacity, mask and silkscreen toggles, whole-net highlighting, part search, grouped BOM, mm/mil/inch measurements and layer stack information. Parts are drawn with their body and coloured by confidence: **measured** (CAD geometry), **region** (an area known from the pins, as in boardviews) and **decorative** (no reference, value or net). A legend counts each level and filters it; the 3D view uses the same colours, can switch back to part finishes, and shows bottom-side parts, rotated bodies and stacked blocks. The Import page's **Inspect PCB** opens an imported board as a project with no netlist. A worker infers copper connectivity when nets are missing. Zone outlines are retained without computing fills.
 
 **Save as board package** stores the PCB in this browser's IndexedDB; JSON download is also available. Saved boards appear under **Imported PCBs** in Library and Circuit, with connector pads exposed as pins and power/ground identified from net names. Imported boards are for inspection and tracing: only digital logic would be simulated after parts are mapped; analog and power circuits are not simulated.
 

@@ -6,7 +6,9 @@ import type { BoardView, Touch } from "./board-view.ts";
 import { t } from "./i18n.ts";
 import { animateOrbit, viewCube, type Orbit } from "./viewcube.ts";
 import { componentModel, GPIO_HEADER_PITCH_MM } from "./models3d.ts";
-import type { ComponentDef } from "../core/board.ts";
+import { CONFIDENCE_LEVELS, type ComponentDef, type Confidence } from "../core/board.ts";
+import { CONFIDENCE_COLORS, facingEdge, partShape } from "./part-shapes3d.ts";
+import { CONFIDENCE_LABELS } from "./pcb-view/translations.ts";
 
 type Three = typeof import("./three-runtime.ts");
 let threePromise: Promise<Three> | null = null;
@@ -115,6 +117,11 @@ export class View3D {
   private readonly cover: THREE_NS.Group | null = null;
   private readonly blocks: THREE_NS.Object3D[] = [];
   private cables: THREE_NS.Group | null = null;
+  private readonly parts: { object: THREE_NS.Object3D; confidence: Confidence; meshes: [THREE_NS.Mesh, THREE_NS.Material | THREE_NS.Material[]][] }[] = [];
+  private readonly tintMaterials = new Map<Confidence, THREE_NS.Material>();
+  private tint = true;
+  private blocksOn = true;
+  private readonly shownConfidence: Record<Confidence, boolean> = { measured: true, region: true, decorative: true };
 
   // Abort canvas listeners so three.js's shared textures cannot retain the workbench.
   private readonly events = new AbortController();
@@ -199,7 +206,33 @@ export class View3D {
     const shared = (a: number[], c: number[]) => Math.max(0, Math.min(a[0] + a[2], c[0] + c[2]) - Math.max(a[0], c[0])) * Math.max(0, Math.min(a[1] + a[3], c[1] + c[3]) - Math.max(a[1], c[1]));
     const owner = (r: number[]): ComponentDef | undefined => def.components.filter((c) => c.shape && shared(r, c.rect) > 0.5 * area(r)).sort((a, c) => area(a.rect) - area(c.rect))[0];
     const matLead = new THREE.MeshStandardMaterial({ color: 0xcfd3d8, metalness: 0.85, roughness: 0.3 });
+    for (const level of CONFIDENCE_LEVELS) this.tintMaterials.set(level, new THREE.MeshStandardMaterial({ color: CONFIDENCE_COLORS[level], roughness: 0.6, metalness: 0.05, ...(level === "region" ? { transparent: true, opacity: 0.72 } : {}) }));
+    const edges: [number, number, number, number] = [def.pcb[0], def.pcb[1], def.pcb[0] + def.pcb[2], def.pcb[1] + def.pcb[3]];
     for (const b of def.model3d?.blocks ?? []) {
+      if (b.rotation || b.side === "bottom" || b.zMm || b.shape || b.confidence) {
+        const [x, y, w, h] = b.rect, alt = (b.heightMm / MM) * E, z = ((b.zMm ?? 0) / MM) * E, yaw = ((b.rotation ?? 0) * Math.PI) / 180, bottomSide = b.side === "bottom";
+        const metal = b.finish === "metal";
+        const side = new THREE.MeshStandardMaterial({ color: FINISH[b.finish] ?? FINISH.black, roughness: metal ? 0.35 : 0.6, metalness: metal ? 0.6 : 0.05 });
+        let model: THREE_NS.Object3D;
+        if (!b.shape || b.shape === "box") {
+          const geo = new THREE.BoxGeometry(w * E, alt, h * E);
+          const top = !bottomSide && !yaw && !z;
+          if (top) mapTop(geo, x, y, w, h);
+          model = new THREE.Mesh(geo, top ? [side, side, matTop, side, side, side] : side);
+          model.position.y = alt / 2;
+        } else model = partShape(THREE, b.shape, w * E, alt, h * E, side, b.shape === "connector-stacked" ? facingEdge([x + w / 2, y + h / 2], yaw, edges) : undefined);
+        const holder = new THREE.Group();
+        holder.add(model);
+        holder.position.set((x + w / 2 - W / 2) * E, bottomSide ? -thickness / 2 - z : thickness / 2 + z, (y + h / 2 - H / 2) * E);
+        holder.rotation.y = -yaw;
+        if (bottomSide) holder.scale.y = -1;
+        const meshes: [THREE_NS.Mesh, THREE_NS.Material | THREE_NS.Material[]][] = [];
+        holder.traverse((o) => { const m = o as THREE_NS.Mesh; if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; meshes.push([m, m.material]); } });
+        scene.add(holder);
+        this.blocks.push(holder);
+        this.parts.push({ object: holder, confidence: b.confidence ?? "measured", meshes });
+        continue;
+      }
       const [x, y, w, h] = b.rect, alt = (b.heightMm / MM) * E;
       const comp = owner(b.rect);
       const cx = (x + w / 2 - W / 2) * E, cz = (y + h / 2 - H / 2) * E;
@@ -309,6 +342,16 @@ export class View3D {
     const tools = document.createElement("div");
     tools.className = "sb-3d-tools";
     host.appendChild(tools);
+    if (this.parts.length) {
+      const legend = document.createElement("div");
+      legend.className = "sb-3d-legend";
+      const counts = Object.fromEntries(CONFIDENCE_LEVELS.map((c) => [c, this.parts.filter((p) => p.confidence === c).length])) as Record<Confidence, number>;
+      legend.innerHTML = `<button class="sb-btn" data-tint aria-pressed="true">${t("Colour by confidence")}</button>${CONFIDENCE_LEVELS.filter((c) => counts[c]).map((c) => `<label><input type="checkbox" data-confidence="${c}" checked><span class="sb-swatch" style="background:${CONFIDENCE_COLORS[c]}"></span>${t(CONFIDENCE_LABELS[c])} · ${counts[c]}</label>`).join("")}`;
+      legend.querySelector<HTMLButtonElement>("[data-tint]")!.onclick = (e) => { this.setTint(!this.tint); (e.currentTarget as HTMLElement).setAttribute("aria-pressed", String(this.tint)); };
+      for (const input of legend.querySelectorAll<HTMLInputElement>("[data-confidence]")) input.onchange = () => { this.shownConfidence[input.dataset.confidence as Confidence] = input.checked; this.applyParts(); };
+      host.appendChild(legend);
+      this.setTint(true);
+    }
     if (C) {
       const group = new THREE.Group();
       const th = (C.thicknessMm / MM) * E, alt = (C.heightMm / MM) * E;
@@ -413,7 +456,7 @@ export class View3D {
       ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
       const hit = ray.intersectObjects([pcb, ...this.blocks.filter((b) => b.visible)], true)[0];
       if (!hit) return null;
-      return { x: hit.point.x / E + W / 2, y: hit.point.z / E + H / 2, back: hit.object === pcb && !!hit.face && hit.face.normal.y < -0.5 };
+      return { x: hit.point.x / E + W / 2, y: hit.point.z / E + H / 2, back: hit.object === pcb ? !!hit.face && hit.face.normal.y < -0.5 : hit.point.y < 0 };
     };
     const touchAt = (p: BoardPoint) => {
       const list = p.back ? back?.touches ?? [] : front.touches;
@@ -534,7 +577,18 @@ export class View3D {
     for (const [tex] of this.textures) { tex.base = null; tex.dirty = true; }
   }
 
-  setBlocks(visible: boolean) { this.blocks.forEach((b) => { b.visible = visible; }); this.needsRender = true; }
+  setBlocks(visible: boolean) { this.blocksOn = visible; this.blocks.forEach((b) => { b.visible = visible; }); if (this.parts?.length) this.applyParts(); this.needsRender = true; }
+
+  setTint(on: boolean) {
+    this.tint = on;
+    for (const p of this.parts) for (const [mesh, original] of p.meshes) mesh.material = on ? this.tintMaterials.get(p.confidence)! : original;
+    this.needsRender = true;
+  }
+
+  private applyParts() {
+    for (const p of this.parts) p.object.visible = this.blocksOn && this.shownConfidence[p.confidence];
+    this.needsRender = true;
+  }
   dispose() {
     this.show(false);
     this.events.abort();

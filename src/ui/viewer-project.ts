@@ -40,9 +40,10 @@ export function viewerProject(project: ProjectPackage): ProjectPackage {
   if (p.netlist) p.netlist = p.netlist.replace(/\\[^\s]+|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g, text => text.startsWith("\\") ? text : " ");
   if (project.details) p.details = structuredClone(project.details.filter(row => !row.some(value => localPath.test(value))));
   if (project.docs) p.docs = project.docs.map(page => ({ id: page.id, title: page.title, blocks: page.blocks.map(block => {
-    const b = structuredClone(pick(block, ["type", "text", "tone", "src", "alt", "caption", "title", "height", "items", "description", "steps"] as (keyof typeof block)[]));
+    const b = structuredClone(pick(block, ["type", "text", "tone", "src", "alt", "caption", "title", "height", "items", "description", "steps", "rows", "positions", "cases", "port", "lsb", "width", "states", "transitions"] as (keyof typeof block)[]));
     if ("items" in b) b.items = b.items.map(item => pick(item, ["label", "port", "pin", "format", "input", "index", "action"] as (keyof typeof item)[]));
     if (b.type === "scenario") b.steps = b.steps.map(step => pick(step, ["label", "set", "press", "run", "expect"]));
+    if (b.type === "measurements") b.rows = b.rows.map(row => pick(row, ["ref", "pin", "net", "quantity", "value", "unit", "note"]));
     return b;
   }) }));
   if (project.tests) p.tests = project.tests.map(suite => ({ ...structuredClone(pick(suite, ["name", "description", "stimulus"])), scenarios: suite.scenarios.map(scenario => ({

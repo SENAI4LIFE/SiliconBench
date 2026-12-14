@@ -1,5 +1,6 @@
 import { assertPcb, emptyPcb, indexPcbNets, pcbLayer, stitchPcbOutline, PCB_LIMITS, type PcbDocument, type PcbPoint } from "../core/pcb.ts";
 import { eagleBrdImporter } from "./eagle-brd.ts";
+import { packageHeight } from "../core/package-body.ts";
 import type { Importer } from "./types.ts";
 
 export type BoardviewFormat = "brd" | "brd2" | "bvr" | "bvr3" | "bdv" | "cad";
@@ -313,7 +314,7 @@ function toDocument(b: Boardview, name: string, format: BoardviewFormat): PcbDoc
     if (at.length) layer.paths.push({ id: id(), points: [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]], width: 0.1, closed: true, component: part.name });
     const text = { at: position, text: part.name, size: Math.min(1.5, Math.max(0.3, Math.min(x1 - x0, y1 - y0) * 0.4)), rotation: 0, anchor: "middle" as const, part: part.name, role: "reference" as const };
     if (at.length) layer.texts.push(text);
-    d.parts.push({ ref: part.name, value: "", footprint: "", side: part.side === "bottom" ? "bottom" : "top", position, rotation: 0, pins: ids, ...(at.length ? { referenceText: { ...text, layer: layer.id } } : {}) });
+    d.parts.push({ confidence: "region", ref: part.name, value: "", footprint: "", side: part.side === "bottom" ? "bottom" : "top", position, rotation: 0, pins: ids, ...(at.length ? { referenceText: { ...text, layer: layer.id }, body: { size: [+(x1 - x0).toFixed(4), +(y1 - y0).toFixed(4)], height: packageHeight("", part.name).height } } : {}) });
   });
   for (const nail of b.nails) d.pads.push({ id: id(), number: nail.probe, at: mm(nail.at), size: [1, 1], rotation: 0, shape: "circle", layers: copper(nail.side), net: net(nail.net), attributes: { kind: "test point" } });
   if (!d.outline.length && d.pads.length) {

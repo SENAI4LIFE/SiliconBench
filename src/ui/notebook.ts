@@ -3,7 +3,7 @@ import { pdfBlob, resourceBlob } from "./resources.ts";
 import { diagnostic } from "./diagnostics.ts";
 import { bindMomentary } from "./interaction.ts";
 import { fingerprint, readCache } from "./identity.ts";
-import { renderMarkdown, validateDocs, type DocBlock, type DocPage, type FsmTransition, type ScenarioStep } from "../core/docs.ts";
+import { measurementsCsv, renderMarkdown, validateDocs, type DocBlock, type DocPage, type FsmTransition, type ScenarioStep } from "../core/docs.ts";
 import { $, download, esc, h, storage } from "./dom.ts";
 import { t } from "./i18n.ts";
 import { icon } from "./icons.ts";
@@ -20,6 +20,7 @@ const templates = (): Record<string, DocBlock> => ({
   image: { type: "image", src: "data:image/svg+xml;base64,", alt: t("Describe the image") },
   pdf: { type: "pdf", src: "https://example.com/document.pdf", title: t("Document"), height: 640 },
   fsm: { type: "fsm", port: "ledr", width: 1, states: [{ code: 0, name: "S0", x: 80, y: 70 }, { code: 1, name: "S1", x: 300, y: 70 }], transitions: [{ from: 0, to: 1, label: "SW0 = 1", set: [["sw", 0, 1]] }, { from: 1, to: 0, label: "SW0 = 0", set: [["sw", 0, 0]], bend: 40 }] },
+  measurements: { type: "measurements", title: t("Measurements"), rows: [{ ref: "C1", pin: "1", net: "+3V3", quantity: t("Resistance to GND"), value: 1200, unit: "Ω" }] },
   display: { type: "display", title: t("Display readings"), positions: ["HEX1", "HEX0"], cases: [{ label: t("Reading"), value: "42", notes: [t("What the left digit means"), t("What the right digit means")] }] }
 });
 
@@ -253,6 +254,18 @@ export class Notebook {
         break;
       }
       case "display": renderDisplay(el, b.title, b.positions, b.cases); break;
+      case "measurements": {
+        const head = [t("Ref."), t("Pin"), t("Net"), t("Quantity"), t("Value"), t("Note")];
+        el.innerHTML = `<div class="sb-nb-scn-head"><h4>${esc(b.title ?? t("Measurements"))}</h4><button class="sb-btn sb-ghost" data-csv>${icon("download")}<span>${t("Export CSV")}</span></button></div><div class="sb-markdown-table" tabindex="0"><table class="sb-table"><thead><tr>${head.map((c) => `<th>${c}</th>`).join("")}</tr></thead><tbody>${b.rows.map((r, i) => `<tr><td>${r.ref ? `<button class="sb-btn sb-ghost sb-nb-ref" data-ref="${i}" title="${esc(t("Show {ref} on the PCB", { ref: r.ref }))}">${esc(r.ref)}</button>` : ""}</td><td>${esc(r.pin ?? "")}</td><td>${esc(r.net ?? "")}</td><td>${esc(r.quantity)}</td><td class="sb-num">${esc(String(r.value))}${r.unit ? ` ${esc(r.unit)}` : ""}</td><td>${esc(r.note ?? "")}</td></tr>`).join("")}</tbody></table></div><p class="sb-note" data-ref-status aria-live="polite"></p>`;
+        $(el, "[data-csv]").onclick = () => download(`${(b.title ?? "measurements").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "measurements"}.csv`, measurementsCsv(b.rows), "text/csv;charset=utf-8");
+        el.querySelectorAll<HTMLButtonElement>("[data-ref]").forEach((btn) => {
+          btn.onclick = () => {
+            const ref = b.rows[Number(btn.dataset.ref)].ref;
+            $(el, "[data-ref-status]").textContent = this.bench()?.focusPart(ref) ? "" : t("{ref} is not on this PCB.", { ref });
+          };
+        });
+        break;
+      }
       case "fsm": {
         el.innerHTML = `${b.title ? `<h4>${esc(b.title)}</h4>` : ""}${fsmSvg(b.states, b.transitions)}<p class="sb-note" data-fsm-detail></p>`;
         const mask = (1n << BigInt(b.width ?? 4)) - 1n, detail = $(el, "[data-fsm-detail]");

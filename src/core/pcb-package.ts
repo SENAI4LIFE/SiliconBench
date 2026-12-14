@@ -1,7 +1,7 @@
 import { pcbSubstrate } from "./board-substrate.ts";
-import { assertPcb, pcbForScreen, pcbBounds, type PcbDocument } from "./pcb.ts";
+import { assertPcb, partBodyCorners, partConfidence, pcbForScreen, pcbBounds, type PcbDocument, type PcbPart, type PcbPoint } from "./pcb.ts";
 import type {
-  BoardPackage
+  Block3D, BoardPackage
 }
 from "./board.ts";
 import type {
@@ -14,10 +14,10 @@ export function pcbToBoard(doc:PcbDocument):BoardPackage {
   doc=pcbForScreen(doc);
   const padsById=new Map(doc.pads.map(p=>[p.id,p])),bbox=pcbBounds(doc),id="imported-"+crypto.randomUUID();
   const board=geometryToBoard({
-    units:"mm",thickness:doc.thickness,outline:doc.outline.length?doc.outline:[[[bbox[0],bbox[1]],[bbox[0]+bbox[2],bbox[1]],[bbox[0]+bbox[2],bbox[1]+bbox[3]],[bbox[0],bbox[1]+bbox[3]],[bbox[0],bbox[1]]]],bbox,footprints:doc.parts.map(p=>({
+    units:"mm",thickness:doc.thickness,outline:doc.outline.length?doc.outline:[[[bbox[0],bbox[1]],[bbox[0]+bbox[2],bbox[1]],[bbox[0]+bbox[2],bbox[1]+bbox[3]],[bbox[0],bbox[1]+bbox[3]],[bbox[0],bbox[1]]]],bbox,footprints:doc.parts.filter(p=>p.confidence!=="decorative").map(p=>({
       reference:p.ref,value:p.value,library:p.footprint,x:p.position[0],y:p.position[1],rotation:-p.rotation,side:p.side==="bottom"?"back":"front",pads:p.pins.flatMap(id=>{ const pad=padsById.get(id); return pad?[pad]:[]; }).map(pad=>({
         number:pad.number,x:pad.at[0],y:pad.at[1],width:pad.size[0],height:pad.size[1],rotation:-pad.rotation,shape:pad.shape,net:pad.net
-      })),bbox:[p.position[0]-1,p.position[1]-1,2,2]
+      })),bbox:bodyBox(p)
     })),tracks:doc.layers.filter(l=>l.kind==="copper").flatMap(l=>l.paths.filter(p=>!p.filled).flatMap(p=>p.points.slice(1).map((point,i)=>({
       x1:p.points[i][0],y1:p.points[i][1],x2:point[0],y2:point[1],width:p.width,layer:l.id,net:p.net
     })))),nets:Object.keys(doc.nets),silk:doc.layers.filter(l=>l.kind==="silk").flatMap(l=>l.texts.map(t=>({
@@ -26,6 +26,7 @@ export function pcbToBoard(doc:PcbDocument):BoardPackage {
   },{
     id,name:doc.name, substrate: pcbSubstrate(doc, bbox[0] - 2, bbox[1] - 2, 10)
   });
+  board.def.model3d={...board.def.model3d,blocks:partBlocks(doc,bbox)};
   board.pcbDocument=original;
   board.def.clock={
     pin:"PCB_INSPECTION",name:""
@@ -53,4 +54,28 @@ export function importedCircuitPart(board:BoardPackage):PartDef {
       color:"#24553a",headers:[],components:[],silk:[],substrate:pcbSubstrate(d,x,y,1/k)
     },groups:[...nets.values()].filter(g=>g.length>1),note:"Imported PCBs can be inspected and traced. Only digital logic would be simulated when parts are mapped; analog and power circuits are not simulated."
   };
+}
+
+const FINISH:Record<string,string>={cylinder:"metal","socket-lga":"metal","connector-stacked":"metal","slot-dimm":"black","slot-pcie":"black"};
+function bodyBox(p:PcbPart):[number,number,number,number]{
+  if(!p.body)return [p.position[0]-1,p.position[1]-1,2,2];
+  const pts=[p.body,...p.body.stack??[]].flatMap(b=>partBodyCorners(p,b)),xs=pts.map(q=>q[0]),ys=pts.map(q=>q[1]);
+  return [Math.min(...xs),Math.min(...ys),Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys)];
+}
+/** 3D blocks in board units (0.1 mm, 2 mm margin), as geometryToBoard lays out the art. */
+export function partBlocks(doc:PcbDocument,bbox:[number,number,number,number],k=10,margin=2):Block3D[]{
+  const X=(x:number)=>+((x-bbox[0]+margin)*k).toFixed(2),Y=(y:number)=>+((y-bbox[1]+margin)*k).toFixed(2),r=(n:number)=>+n.toFixed(2);
+  return doc.parts.flatMap(p=>{
+    const confidence=partConfidence(p),side=p.side;
+    if(!p.body){
+      if(side!=="top"||/^(R|C|L|FB)\d/.test(p.ref))return [];
+      const [x,y,w,h]=bodyBox(p);
+      return [{rect:[X(x),Y(y),r(w*k),r(h*k)],heightMm:/^(J|P|CN|SW)\d/.test(p.ref)?6:1.2,finish:/^SW\d/.test(p.ref)?"metal":"black",confidence,side,...(p.ref?{part:p.ref.slice(0,80)}:{})}];
+    }
+    return [p.body,...p.body.stack??[]].filter(b=>b.height>0||confidence==="decorative").map(b=>{
+      const [[ax,ay],,[cx,cy]]=partBodyCorners(p,b) as PcbPoint[],mx=(ax+cx)/2,my=(ay+cy)/2,shape=b.shape??(b===p.body?undefined:p.body!.shape);
+      return {rect:[r(X(mx)-b.size[0]*k/2),r(Y(my)-b.size[1]*k/2),r(b.size[0]*k),r(b.size[1]*k)],heightMm:Math.max(0.05,b.height),finish:confidence==="decorative"?"grey":FINISH[shape??""]??(/^SW\d/.test(p.ref)?"metal":"black"),
+        ...(p.rotation?{rotation:+(((p.rotation%360)+360)%360).toFixed(3)}:{}),side,...("z" in b&&b.z?{zMm:b.z}:{}),...(shape&&shape!=="box"?{shape}:{}),confidence,...(p.ref?{part:p.ref.slice(0,80)}:{})} as Block3D;
+    });
+  });
 }

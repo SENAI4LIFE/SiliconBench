@@ -22,10 +22,11 @@ export function buildImport(el: HTMLElement, addBoard: (b: BoardPackage) => void
   let preview: PcbView | undefined;
   const showPcb = (doc:PcbDocument,existing?:BoardPackage) => {
     preview?.dispose();
-    out.innerHTML=`<div class="sb-links"><button class="sb-btn sb-primary" data-save-pcb>${t("Save as board package")}</button><button class="sb-btn" data-download-pcb>${t("Download board package")}</button><output data-save-status aria-live="polite"></output></div><div class="pcb-import-preview"></div>`;
+    out.innerHTML=`<div class="sb-links"><button class="sb-btn sb-primary" data-save-pcb>${t("Save as board package")}</button><button class="sb-btn" data-download-pcb>${t("Download board package")}</button><button class="sb-btn" data-inspect-pcb>${t("Inspect PCB")}</button><output data-save-status aria-live="polite"></output></div><div class="pcb-import-preview"></div>`;
     preview=new PcbView($(out,".pcb-import-preview"),doc);
     let board=existing;
     $(out,"[data-download-pcb]").onclick=()=>{board??=pcbToBoard(doc);download(`${board.def.id}.board.json`,JSON.stringify(board),"application/json");};
+    $(out,"[data-inspect-pcb]").onclick=async()=>{board??=pcbToBoard(doc);try{await saveImportedPcb(board);}catch{$(out,"[data-save-status]").textContent=t("Storage is unavailable or full.");}addBoard(board);document.dispatchEvent(new CustomEvent("siliconbench:inspect-pcb",{detail:board.def.id}));};
     $(out,"[data-save-pcb]").onclick=async()=>{board??=pcbToBoard(doc);try{await saveImportedPcb(board);addBoard(board);$(out,"[data-save-status]").textContent=t("Board package saved");}catch{$(out,"[data-save-status]").textContent=t("Storage is unavailable or full.");}};
   };
   document.addEventListener("siliconbench:open-pcb",event=>{const board=importedPcbPackages.get((event as CustomEvent<string>).detail);if(board?.pcbDocument)showPcb(board.pcbDocument,board);});

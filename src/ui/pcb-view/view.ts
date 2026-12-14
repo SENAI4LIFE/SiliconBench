@@ -1,4 +1,6 @@
-import { assertPcb, pcbForScreen, convertDistance, groupBom, pcbBounds, type PcbDocument, type PcbLayer, type PcbPoint } from "../../core/pcb.ts";
+import { assertPcb, pcbForScreen, convertDistance, groupBom, partBodyCorners, partConfidence, pcbBounds, PCB_CONFIDENCE, type PcbConfidence, type PcbDocument, type PcbLayer, type PcbPart, type PcbPoint } from "../../core/pcb.ts";
+import { CONFIDENCE_COLORS } from "../part-shapes3d.ts";
+import { CONFIDENCE_LABELS } from "./translations.ts";
 import { $, esc } from "../dom.ts";
 import { adaptedScale, cameraState, navigationKey, type FramedCamera } from "../camera.ts";
 import { t } from "../i18n.ts";
@@ -33,6 +35,11 @@ export class PcbView {
   private highlighted=new Set<string>();
   private selected?:string;
   private groups:Record<string,string>={};
+  private showParts=true;
+  private readonly shownConfidence:Record<PcbConfidence,boolean>={measured:true,region:true,decorative:true};
+  private selectedPart?:PcbPart;
+  private pendingFocus?:PcbPart;
+  private readonly bodies:{part:PcbPart;polygons:PcbPoint[][];circle:boolean;bounds:[number,number,number,number]}[]=[];
   private worker?:Worker;
   private resize:ResizeObserver;
   private frame=0;
@@ -58,7 +65,7 @@ export class PcbView {
     this.doc=doc;
     this.outlineLayers=new Set(doc.layers.filter(l=>l.kind==="outline").map(l=>l.id));
     root.classList.add("pcb-view");
-    root.innerHTML=`<div class="pcb-header"><div class="pcb-controls"><button class="sb-btn" data-fit>${t("Fit board")}</button><button class="sb-btn" data-flip aria-pressed="false">${t("Flip board")}</button><button class="sb-btn" data-measure aria-pressed="false">${t("Measure")}</button><select class="sb-select" data-unit aria-label="${t("Distance unit")}"><option>mm</option><option>mil</option><option>inch</option></select><label><input type="checkbox" data-silk checked> ${t("Silkscreen")}</label><label><input type="checkbox" data-mask> ${t("Mask")}</label><input class="sb-input" data-search placeholder="${t("Search parts")}" aria-label="${t("Search parts")}"></div><details class="pcb-help"><summary>${t("PCB navigation")}</summary><p class="sb-note">${t(PCB_SCOPE)}</p><p class="sb-note">${t("Pan with drag; pinch or scroll to zoom. Click copper to trace a net.")} ${t("Arrow keys move the keyboard cursor; Enter selects copper or a measurement point. Search lists parts and copper by name or net.")}</p><p class="sb-note">${t("Geometric connectivity is inferred from visible copper geometry, without zone fill computation.")}</p></details></div><div class="pcb-stage"><canvas tabindex="0" role="img" aria-label="${t("PCB canvas")}"></canvas></div><output data-status aria-live="polite">${t("Select copper to highlight a net.")}</output><div class="pcb-details"><div data-search-results class="pcb-results"></div><details><summary>${t("Layer stack")} · ${doc.layers.length} · ${doc.thickness} mm</summary><div class="pcb-stack" aria-label="${t("PCB layers")}">${[...doc.layers].sort((a,b)=>a.order-b.order).map(l=>`<label><input type="checkbox" data-layer="${esc(l.id)}"${l.kind==="mask"||l.kind==="paste"?"":" checked"}> <span>${esc(l.name)} · ${esc(t(l.kind))}${l.side?` · ${esc(t(l.side))}`:""}</span><input type="color" aria-label="${t("Colour")} ${esc(l.name)}" data-color="${esc(l.id)}" value="${l.color}"><input type="range" aria-label="${t("Opacity")} ${esc(l.name)}" data-opacity="${esc(l.id)}" min="0" max="1" step="0.05" value="0.8"></label>`).join("")}</div></details><details><summary>${t("BOM")} · ${doc.parts.length}</summary><div class="pcb-table"><table class="sb-table"><thead><tr>${["Ref.","Value","Footprint","Side","Quantity"].map(s=>`<th>${t(s)}</th>`).join("")}</tr></thead><tbody>${groupBom(doc).map(r=>`<tr><td>${esc(r.refs.join(", "))}</td><td>${esc(r.value)}</td><td>${esc(r.footprint)}</td><td>${esc(t(r.side))}</td><td>${r.quantity}</td></tr>`).join("")}</tbody></table></div></details></div>`;
+    root.innerHTML=`<div class="pcb-header"><div class="pcb-controls"><button class="sb-btn" data-fit>${t("Fit board")}</button><button class="sb-btn" data-flip aria-pressed="false">${t("Flip board")}</button><button class="sb-btn" data-measure aria-pressed="false">${t("Measure")}</button><select class="sb-select" data-unit aria-label="${t("Distance unit")}"><option>mm</option><option>mil</option><option>inch</option></select><label><input type="checkbox" data-silk checked> ${t("Silkscreen")}</label><label><input type="checkbox" data-mask> ${t("Mask")}</label><input class="sb-input" data-search placeholder="${t("Search parts")}" aria-label="${t("Search parts")}"></div>${doc.parts.length?`<div class="pcb-legend" aria-label="${t("Part confidence")}"><label><input type="checkbox" data-parts checked> ${t("Parts")}</label>${PCB_CONFIDENCE.map(c=>[c,doc.parts.filter(p=>partConfidence(p)===c).length] as const).filter(([,n])=>n).map(([c,n])=>`<label><input type="checkbox" data-confidence="${c}" checked><span class="sb-swatch" style="background:${CONFIDENCE_COLORS[c]}"></span>${esc(t(CONFIDENCE_LABELS[c]))} · ${n}</label>`).join("")}</div>`:""}<details class="pcb-help"><summary>${t("PCB navigation")}</summary><p class="sb-note">${t(PCB_SCOPE)}</p><p class="sb-note">${t("Pan with drag; pinch or scroll to zoom. Click copper to trace a net.")} ${t("Arrow keys move the keyboard cursor; Enter selects copper or a measurement point. Search lists parts and copper by name or net.")}</p><p class="sb-note">${t("Geometric connectivity is inferred from visible copper geometry, without zone fill computation.")}</p></details></div><div class="pcb-stage"><canvas tabindex="0" role="img" aria-label="${t("PCB canvas")}"></canvas></div><output data-status aria-live="polite">${t("Select copper to highlight a net.")}</output><div class="pcb-details"><div data-search-results class="pcb-results"></div><details><summary>${t("Layer stack")} · ${doc.layers.length} · ${doc.thickness} mm</summary><div class="pcb-stack" aria-label="${t("PCB layers")}">${[...doc.layers].sort((a,b)=>a.order-b.order).map(l=>`<label><input type="checkbox" data-layer="${esc(l.id)}"${l.kind==="mask"||l.kind==="paste"?"":" checked"}> <span>${esc(l.name)} · ${esc(t(l.kind))}${l.side?` · ${esc(t(l.side))}`:""}</span><input type="color" aria-label="${t("Colour")} ${esc(l.name)}" data-color="${esc(l.id)}" value="${l.color}"><input type="range" aria-label="${t("Opacity")} ${esc(l.name)}" data-opacity="${esc(l.id)}" min="0" max="1" step="0.05" value="0.8"></label>`).join("")}</div></details><details><summary>${t("BOM")} · ${doc.parts.filter(p=>p.confidence!=="decorative").length}</summary><div class="pcb-table"><table class="sb-table"><thead><tr>${["Ref.","Value","Footprint","Side","Quantity"].map(s=>`<th>${t(s)}</th>`).join("")}</tr></thead><tbody>${groupBom(doc).map(r=>`<tr><td>${esc(r.refs.join(", "))}</td><td>${esc(r.value)}</td><td>${esc(r.footprint)}</td><td>${esc(t(r.side))}</td><td>${r.quantity}</td></tr>`).join("")}</tbody></table></div></details></div>`;
     this.canvas=$(root,"canvas");
     this.ctx=this.canvas.getContext("2d")!;
     this.metadataPads=new Set(doc.pads.filter(p=>p.sourcePath).map(p=>p.id));
@@ -71,6 +78,13 @@ export class PcbView {
       this.opacity.set(l.id,0.8);
     }
     this.visible.set("Drill",true);
+    for(const part of doc.parts){
+      const blocks=part.body?[part.body,...part.body.stack??[]]:[{size:[1,1] as PcbPoint}],polygons=blocks.map(b=>partBodyCorners(part,b)),all=polygons.flat();
+      this.bodies.push({part,polygons,circle:part.body?.shape==="cylinder",bounds:[Math.min(...all.map(p=>p[0])),Math.min(...all.map(p=>p[1])),Math.max(...all.map(p=>p[0])),Math.max(...all.map(p=>p[1]))]});
+    }
+    const parts=root.querySelector<HTMLInputElement>("[data-parts]");
+    if(parts)parts.onchange=()=>{this.showParts=parts.checked;this.draw();};
+    for(const el of root.querySelectorAll<HTMLInputElement>("[data-confidence]"))el.onchange=()=>{this.shownConfidence[el.dataset.confidence as PcbConfidence]=el.checked;this.draw();};
     $(root,"[data-fit]").onclick=()=>this.fit();
     $(root,"[data-flip]").onclick=(e)=>{
       this.flip=!this.flip;
@@ -119,7 +133,7 @@ export class PcbView {
       results.replaceChildren();
       results.hidden = !q;
       if (!q) return;
-      const parts=doc.parts.filter(p=>`${p.ref} ${p.value} ${p.footprint}`.toLowerCase().includes(q)).slice(0,50);
+      const parts=doc.parts.filter(p=>p.ref&&`${p.ref} ${p.value} ${p.footprint}`.toLowerCase().includes(q)).slice(0,50);
       for(const p of parts){
         const b=document.createElement("button");
         b.className="sb-btn";
@@ -129,7 +143,7 @@ export class PcbView {
           this.automatic=false;
           [this.cx,this.cy]=p.position;
           this.scale=Math.max(this.scale,20);
-          this.highlighted=new Set(p.pins.flatMap(id=>[id,this.doc.pads.find(p=>p.id===id)?.sourcePath??id]));
+          this.markPart(p);
           this.draw();
         };
         results.append(b);
@@ -150,7 +164,11 @@ export class PcbView {
     this.bindCanvas();
     this.resize=new ResizeObserver(()=>{
       if(this.canvas.clientWidth&&this.canvas.clientHeight){
-        if (this.savedCamera) {
+        if (this.pendingFocus) {
+          const part=this.pendingFocus;
+          this.pendingFocus=undefined;
+          this.centre(part);
+        } else if (this.savedCamera) {
           const frame = { width: this.canvas.clientWidth, height: this.canvas.clientHeight };
           this.scale = Math.max(.001, Math.min(5000, adaptedScale(this.savedCamera, frame)));
           this.savedCamera = undefined;
@@ -341,10 +359,56 @@ export class PcbView {
     }
     for (const layer of layers.values()) if (layer.exact > layer.clear) { this.selectCopper(layer.hit); return; }
     for (const layer of layers.values()) if (layer.near > layer.clear) { this.selectCopper(layer.fallback); return; }
+    const body=this.bodies.filter(b=>this.partShown(b.part)&&b.polygons.some(poly=>inside(poly,point))).sort((a,b)=>(a.bounds[2]-a.bounds[0])*(a.bounds[3]-a.bounds[1])-(b.bounds[2]-b.bounds[0])*(b.bounds[3]-b.bounds[1]))[0];
+    if(body){this.markPart(body.part);this.draw();return;}
     this.selectCopper();
+  }
+  private partShown(p:PcbPart){
+    return this.showParts&&this.shownConfidence[partConfidence(p)];
+  }
+  private markPart(p:PcbPart){
+    this.selected=undefined;
+    this.selectedPart=p;
+    this.highlighted=new Set(p.pins.flatMap(id=>[id,this.doc.pads.find(q=>q.id===id)?.sourcePath??id]));
+    this.status([p.ref,p.value,t(CONFIDENCE_LABELS[partConfidence(p)]),p.body?`${p.body.size[0].toFixed(2)} × ${p.body.size[1].toFixed(2)} × ${p.body.height.toFixed(2)} mm`:""].filter(Boolean).join(" · "));
+  }
+  hasPart(ref:string){
+    return !!this.findPart(ref);
+  }
+  private findPart(ref:string){
+    const key=ref.trim().toLowerCase();
+    return key?this.doc.parts.find(p=>p.ref.toLowerCase()===key):undefined;
+  }
+  /** Centres the view on a part, turning the board to the side it is on. */
+  focusPart(ref:string){
+    const part=this.findPart(ref);
+    if(!part)return false;
+    if(this.measure)$(this.root,"[data-measure]").click();
+    const level=partConfidence(part),partsBox=this.root.querySelector<HTMLInputElement>("[data-parts]"),levelBox=this.root.querySelector<HTMLInputElement>(`[data-confidence="${level}"]`);
+    this.showParts=this.shownConfidence[level]=true;
+    if(partsBox)partsBox.checked=true;
+    if(levelBox)levelBox.checked=true;
+    if(this.flip!==(part.side==="bottom")){
+      this.flip=part.side==="bottom";
+      $(this.root,"[data-flip]").setAttribute("aria-pressed",String(this.flip));
+    }
+    this.markPart(part);
+    this.savedCamera=undefined;
+    if(!this.canvas.clientWidth||!this.canvas.clientHeight){this.automatic=false;this.pendingFocus=part;[this.cx,this.cy]=part.position;return true;}
+    this.centre(part);
+    return true;
+  }
+  private centre(part:PcbPart){
+    const body=this.bodies.find(b=>b.part===part),[x0,y0,x1,y1]=body?.bounds??[part.position[0]-1,part.position[1]-1,part.position[0]+1,part.position[1]+1];
+    this.automatic=false;
+    this.cx=(x0+x1)/2;
+    this.cy=(y0+y1)/2;
+    this.scale=Math.max(0.001,Math.min(5000,Math.min(this.canvas.clientWidth/Math.max(2,(x1-x0)*4),this.canvas.clientHeight/Math.max(2,(y1-y0)*4))));
+    this.draw();
   }
   private selectCopper(hit?: Primitive) {
     this.selected = hit?.id;
+    this.selectedPart = undefined;
     this.highlighted = hit ? highlightedNet(this.doc, hit.id, this.groups) : new Set();
     this.status(hit?.net ?? t(hit ? "Connected copper" : "Select copper to highlight a net."));
     this.draw();
@@ -523,6 +587,28 @@ export class PcbView {
     transform(ctx);
     ctx.fillStyle=ctx.strokeStyle="#101c22";
     for(const p of visible)if(p.kind==="drill"&&this.visible.get(p.layer))paint(ctx,p);
+    if(this.showParts){
+      const [qx0,qy0,qx1,qy1]=[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])];
+      for(const body of this.bodies){
+        const p=body.part,c=partConfidence(p);
+        if(!this.shownConfidence[c]||body.bounds[2]<qx0||body.bounds[0]>qx1||body.bounds[3]<qy0||body.bounds[1]>qy1)continue;
+        const near=(p.side==="bottom")===this.flip,selected=this.selectedPart===p;
+        ctx.globalAlpha=near?1:0.35;
+        ctx.strokeStyle=CONFIDENCE_COLORS[c];
+        ctx.fillStyle=CONFIDENCE_COLORS[c]+"22";
+        ctx.lineWidth=(selected?3:1.2)/this.scale;
+        ctx.setLineDash(c==="region"?[5/this.scale,3/this.scale]:c==="decorative"?[1.5/this.scale,2.5/this.scale]:[]);
+        for(const poly of body.polygons){
+          ctx.beginPath();
+          if(body.circle&&poly===body.polygons[0]){const [[ax,ay],,[bx,by]]=poly;ctx.arc((ax+bx)/2,(ay+by)/2,Math.min(Math.hypot(poly[1][0]-ax,poly[1][1]-ay),Math.hypot(poly[3][0]-ax,poly[3][1]-ay))/2,0,Math.PI*2);}
+          else{poly.forEach((q,i)=>i?ctx.lineTo(...q):ctx.moveTo(...q));ctx.closePath();}
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+      ctx.setLineDash([]);
+      ctx.globalAlpha=1;
+    }
     if (this.keyboardCursor) {
       ctx.strokeStyle="#ffffff";
       ctx.lineWidth=1/this.scale;
@@ -551,4 +637,13 @@ export class PcbView {
     this.resize.disconnect();
     cancelAnimationFrame(this.frame);
   }
+}
+
+function inside(poly:PcbPoint[],[x,y]:PcbPoint){
+  let hit=false;
+  for(let i=0,j=poly.length-1;i<poly.length;j=i++){
+    const [xi,yi]=poly[i],[xj,yj]=poly[j];
+    if((yi>y)!==(yj>y)&&x<(xj-xi)*(y-yi)/(yj-yi)+xi)hit=!hit;
+  }
+  return hit;
 }

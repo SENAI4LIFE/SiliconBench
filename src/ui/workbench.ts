@@ -848,6 +848,13 @@ export class Workbench {
 
   focusedView(): ViewId { return this.layout.views[this.focus]; }
 
+  /** Shows the PCB view and centres it on a part. */
+  focusPart(ref: string): boolean {
+    if (!this.pcbView?.hasPart(ref) || !this.views().includes("pcb")) return false;
+    if (!this.mountedViews().includes("pcb")) this.showBeside("pcb");
+    return this.pcbView.focusPart(ref);
+  }
+
   speed(): number { return Number(this.root.querySelector<HTMLSelectElement>("[data-act=speed]")?.value) || 1; }
 
   private drawWiring() {

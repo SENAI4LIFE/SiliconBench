@@ -13,7 +13,7 @@ export interface ProjectPackage {
   formatVersion: number;
   name: string;
   board?: string;
-  origin?: "boardview";
+  origin?: "boardview" | "inspection";
   top?: string;
   clockHz: number;
   netlist?: string;
@@ -56,9 +56,9 @@ export function validateBitstream(raw: unknown): Bitstream {
   return bit;
 }
 
-/** A board project imported from a boardview may have no netlist: it opens for PCB inspection only. */
+/** A boardview or inspection project may have no netlist: it opens for PCB inspection only. */
 export function isPcbOnly(project: Pick<ProjectPackage, "board" | "origin" | "netlist">): boolean {
-  return project.board !== undefined && project.origin === "boardview" && project.netlist === undefined;
+  return project.board !== undefined && (project.origin === "boardview" || project.origin === "inspection") && project.netlist === undefined;
 }
 
 const rate = (v: unknown) => { const n = Number(v); return Number.isFinite(n) && n > 0 && n <= 1e9 ? n : 1000; };
@@ -73,7 +73,7 @@ export function normalizeProject(raw: unknown): ProjectPackage {
     const p = r as unknown as ProjectPackage;
     if (!str(p.name)) throw new Error("Project package needs a name");
     if (p.board !== undefined && !str(p.board)) throw new Error("Project board id must be a non-empty string");
-    if (p.origin !== undefined && p.origin !== "boardview") throw new Error("Project origin must be \"boardview\"");
+    if (p.origin !== undefined && p.origin !== "boardview" && p.origin !== "inspection") throw new Error("Project origin must be \"boardview\" or \"inspection\"");
     const pcbOnly = isPcbOnly(p);
     if (p.board !== undefined ? !pcbOnly && !str(p.netlist) : p.netlist !== undefined && typeof p.netlist !== "string") throw new Error("Project package has no netlist");
     if ((p.board !== undefined && !pcbOnly) || p.constraints !== undefined) {
