@@ -426,7 +426,7 @@ npm run desktop:build
 
 ## Linux
 
-The web app, the single-file page, the tests, the MCP server and the bridges run on Linux as on Windows. CI runs the type check, the tests and both builds on Ubuntu; the bridges' own programs are not installed there, so the tests that need them are skipped. Paths are built with `node:path` and every bridge looks for its program under its Linux name.
+The web app, the single-file page, the tests, the MCP server and the bridges run on Linux as on Windows. CI runs the type check, the tests and both builds on Ubuntu and Windows; the bridges' own programs are not installed there, so the tests that need them are skipped. Paths are built with `node:path` and every bridge looks for its program under its Linux name.
 
 **Desktop app.** Tauri on Linux uses WebKitGTK. Install the build libraries and Rust, then build:
 
@@ -593,13 +593,13 @@ npm run typecheck
 npm test
 ```
 
-The tests cover the netlist compiler, the constraint readers, the engine and runner, every board package and its layout, the importers, documentation and test formats, the circuit model, the AVR runner, the analyser and VCD, the instruments, the CI command, the HTML export and the MCP server. To compare the compiled netlist with a GHDL waveform, cycle by cycle:
+The tests cover the netlist compiler, the constraint readers, the engine and runner, every board package and its layout, the importers, documentation and test formats, the circuit model, the AVR runner, the analyser and VCD, the instruments, the CI command, the HTML export and the MCP server. The browser layout test is skipped unless `SILICONBENCH_HEADLESS_BROWSER` holds the path of a Chrome or Edge executable. To compare the compiled netlist with a GHDL waveform, cycle by cycle:
 
 ```bash
 node tools/cli/equivalence.ts netlist.v simulation.vcd map.json
 ```
 
-GitHub Actions (`.github/workflows/ci.yml`) runs the type check, the tests and both builds on pushes to `main` and pull requests, and deploys `dist/` to GitHub Pages on a push to `main` while the repository is public.
+GitHub Actions (`.github/workflows/ci.yml`) runs the type check, the tests (including the browser layout test, in Chrome) and both builds on Ubuntu and Windows with Node.js 22.18 and 26, on pushes to `main` and pull requests, and deploys `dist/` to GitHub Pages on a push to `main` while the repository is public.
 
 ## Licences and attribution
 
