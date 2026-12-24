@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - run: npm ci --offline --ignore-scripts
       - run: node tools/ci/execution-integration.ts hdl
-      - run: node --test --test-isolation=none tests/core/synth.test.ts
+      - run: node --test --experimental-test-isolation=none tests/core/synth.test.ts
 
   avr:
     runs-on: [self-hosted, siliconbench-offline, avr]
