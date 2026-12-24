@@ -16,7 +16,7 @@ export interface CircuitPacket {
   levels: [string, 0 | 1 | null][]; voltages: [string, number | null][];
   leds: [string, boolean | null][]; segments: [string, Record<string, boolean | null>][]; warnings: string[];
   mcus: [string, McuSnapshot][];
-  /** Packed 128×64 base64 frame. Null means dark or unpowered. */
+  /** One frame per display: packed 128×64 base64, "rgb565:…" or "lcd:…". Null means dark or unpowered. */
   displays?: [string, string | null][];
   /** Program-counter samples since the previous packet, as [word address, count] per sampled MCU. */
   samples?: [string, [number, number][]][];
@@ -81,9 +81,11 @@ export class CircuitRuntime {
     this.resolve();
     return true;
   }
-  resolve() {
+  /** An LCD answers a read only after it sees E high, so its data bus outputs take a second pass. */
+  resolve(pass = 0) {
     if (!this.evaluator || this.resolving || this.inputs.testing) return;
     this.resolving = true;
+    let again = false;
     try {
       const drive = new Map<string, 0 | 1>(), weak = new Map<string, 0 | 1>(), voltages = new Map<string, number>(), unpowered = new Set<string>();
       for (const p of this.mappings) {
@@ -102,6 +104,7 @@ export class CircuitRuntime {
           if (state === "pullup") weak.set(key, 1);
         }
       }
+      for (const [key, bit] of this.displays.outputs) weak.set(key, bit);
       this.electricalInput = { drive, weak, voltages, unpowered };
       let st = this.evaluator.update(this.electricalInput).state;
       // Sample every GPIO edge because a safe interval breaks continuous overload.
@@ -127,8 +130,9 @@ export class CircuitRuntime {
           if (/^A[0-7]$/.test(pin.name)) uno.setAnalog(Number(pin.name.slice(1)), st.voltage(key) ?? 0);
         }
       }
-      this.serviceDisplays(st);
+      again = this.serviceDisplays(st);
     } finally { this.resolving = false; }
+    if (again && pass < 4) this.resolve(pass + 1);
   }
   private gpio(id: string, uno: AvrUno) {
     if (this.resolving || this.inputs.testing) return;
@@ -138,11 +142,11 @@ export class CircuitRuntime {
     }
     this.resolve();
   }
-  private serviceDisplays(st: { level(key: string): 0 | 1 | null; voltage(key: string): number | null }) {
-    if (!this.displays.size) return;
+  private serviceDisplays(st: { level(key: string): 0 | 1 | null; voltage(key: string): number | null }): boolean {
+    if (!this.displays.size) return false;
     const unos = new Map<string, AvrUno>(), pins = new Map<string, { name: string; key: string }[]>();
     for (const p of this.mappings) { const uno = this.mcus.get(p.id)?.uno; if (uno) { unos.set(p.id, uno); pins.set(p.id, p.pins.map(q => ({ name: q.name, key: pinKey(p.id, q.id) }))); } }
-    this.displays.service(k => st.level(k), k => st.voltage(k), id => !!this.doc.damage?.[id], unos, pins);
+    return this.displays.service(k => st.level(k), k => st.voltage(k), id => !!this.doc.damage?.[id], unos, pins);
   }
   packet(): CircuitPacket {
     const state = this.evaluator.state, levels = new Map<string, 0 | 1 | null>(), voltages = new Map<string, number | null>();

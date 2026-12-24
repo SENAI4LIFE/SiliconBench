@@ -19,6 +19,7 @@ import { assemblyIndex, assemblyChecks, autoArrange, connectRails, makeBreadboar
 // Register part names eagerly for viewer translations.
 import "./part-translations.ts";
 import { ribbonWires, type RouteObstacle } from "../circuit/ribbon-routing.ts";
+import { LCD_MODULE, drawLcdModule, lcdOutline, paintLcd } from "./lcd-drawing.ts";
 import { OLED_MODULES, drawOledModule, oledImage } from "./oled-drawing.ts";
 import { coloursByNet, findCrossings, tidyWires, wireGeometry, wirePath, type Body, type Crossing, type Point, type WireGeometry } from "../circuit/wire-routing.ts";
 import { WIRE_ROUTE_LIMIT, type WireStyle } from "../circuit/model.ts";
@@ -204,7 +205,7 @@ function drawBoardLabel(l: BoardLabel, dark = false): string {
 }
 
 export function boardViewBox(def: PartDef): string {
-  const boxes = def.style ? [...(def.style.outline ?? []).map(([x,y]) => [x,y,0,0]), ...boardObstacles(def).map(o => o.box), ...boardLabels(def).map(l => l.box)] : [];
+  const boxes = def.style ? [...(def.style.outline ?? []).map(([x,y]) => [x,y,0,0]), ...boardObstacles(def).map(o => o.box), ...boardLabels(def).map(l => l.box)] : def.type === LCD_MODULE ? [lcdOutline(def)] : [];
   const x = Math.min(-0.5, ...boxes.map(b => b[0])) - 0.3, y = Math.min(-0.5, ...boxes.map(b => b[1])) - 0.3;
   const right = Math.max(def.w - 0.5, ...boxes.map(b => b[0] + b[2])) + 0.3;
   const bottom = Math.max(def.h - 0.5, ...boxes.map(b => b[1] + b[3])) + 0.3;
@@ -299,6 +300,7 @@ export function drawPart(def: PartDef, inst: PartInst): string {
     return `<line x1="${x}" y1="${y}" x2="${pin.x}" y2="${pin.y}" class="cv-lead"/>`;
   };
   if (OLED_MODULES.includes(def.type)) return drawOledModule(def, inst);
+  if (def.type === LCD_MODULE) return drawLcdModule(def, inst);
   if (["logic", "component", "contacts", "indicator", "network", "custom"].includes(def.role)) {
     let drawing = body("cv-ic") + label((def.w - 1) / 2, .65, def.physical?.label || def.name, Math.min(.55, def.w / Math.max(1, def.name.length * .6)), "cv-silk");
     if (def.physical) {
@@ -1210,6 +1212,10 @@ export class CircuitView {
         const id = image.closest<SVGGElement>("[data-part]")?.dataset.part ?? "", part = this.doc.parts.find(q => q.id === id);
         const url = oledImage(this.displays.get(id) ?? null, part?.props?.colour);
         if (image.getAttribute("href") !== url) image.setAttribute("href", url);
+      });
+      this.world.querySelectorAll<SVGGElement>("[data-lcd]").forEach((group) => {
+        const id = group.closest<SVGGElement>("[data-part]")?.dataset.part ?? "";
+        paintLcd(group, this.displays.get(id) ?? null, this.doc.parts.find(q => q.id === id)?.props?.colour);
       });
       this.world.querySelectorAll<SVGGElement>(".cv-r-seg7,.cv-r-indicator").forEach((g) => { const seg = st.segments.get(g.dataset.part!); g.querySelectorAll<SVGElement>("[data-seg]").forEach((e) => e.classList.toggle("cv-on", !!seg?.[e.dataset.seg!])); });
       for (const p of this.doc.parts) {

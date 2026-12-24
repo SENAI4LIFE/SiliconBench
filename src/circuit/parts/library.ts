@@ -3,6 +3,7 @@ import type { PartDef, PinDef } from "../catalog.ts";
 const source = (url: string) => ({ label: "Datasheet", url });
 export const APPROXIMATE = "Leads sit on the 0.1 in grid; exact dimensions are in the cited package drawing.";
 export const MODULE_NOTE = "Headers on the 0.1 in grid; pin labels name the header signals. Behaviour is not modelled.";
+export const LCD_NOTE = "80 × 36 mm module with a simulated HD44780 controller: 4-bit or 8-bit parallel bus, reads, busy flag and custom characters. Text shows when VDD − VO exceeds 3 V and reaches full contrast at 4.5 V. The backlight lights with 3 V or more from A to K.";
 const base = (type: string, name: string, family: string, pins: PinDef[], w: number, h: number, url: string, simulated = false): PartDef => ({
   type, name, family, pins, w, h, category: "components", role: "component", simulation: simulated ? "simulated" : "placement only", source: source(url), note: APPROXIMATE
 });
@@ -171,5 +172,12 @@ const modules: PartDef[] = [
     "SSD1331, 96 x 64 pixels, 65k colours (also 256), 20.14 x 13.42 mm active area. Simulated in 4-wire SPI (all command arguments with D/C# low), including the line, rectangle, copy, dim and clear acceleration commands."));
   modules.push(rgb("oled-ssd1351", "SSD1351 1.5 in 128×128 RGB OLED", 15, 17, "https://download.mikroe.com/documents/datasheets/ssd1351-revision-1.3.pdf",
     "SSD1351, 128 x 128 pixels, 65k or 262k colours, 26.88 mm square active area (1.5 in diagonal). Simulated in 4-wire SPI: 15h/75h window, 5Ch RAM write, A0h remap and colour depth, start line, offset, display modes and the FDh lock."));
+}
+{
+  const lcd = modules.find(p => p.type === "lcd-16x2")!;
+  lcd.simulation = "simulated";
+  lcd.props = { colour: { label: "Panel colour", kind: "select", options: ["Blue", "Yellow-green"], default: "Blue" } };
+  lcd.pins = lcd.pins.map(pin => pin.label === "VSS" ? { ...pin, kind: "ground" } : pin.label === "VDD" ? { ...pin, kind: "power" } : pin);
+  lcd.note = LCD_NOTE;
 }
 export const PROFESSIONAL_PARTS: PartDef[] = [...logic, ...indicators, ...contacts, ...connectors, ...networks, ...passives, ...modules];

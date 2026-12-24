@@ -199,7 +199,7 @@ test("display and RTC module headers follow the cited module variants", () => {
   assert.deepEqual(oled.pins.map(p=>p.label),["GND","VCC","SCL","SDA"]);
   assert.deepEqual(rtc.pins.map(p=>p.label),["VIN","GND","SCL","SDA","VBAT","32K","SQW","RST"]);
   assert.equal(rtc.pins.find(p=>p.label==="32K")!.id,"1");
-  for(const d of [lcd,rtc])assert.equal(d.note,MODULE_NOTE);
+  assert.equal(rtc.note,MODULE_NOTE);
 });
 test("bussed SIP networks provide eight resistive branches without becoming ideal wires", () => {
   const doc = circuit("resistor-network-up"), nets = buildNets(doc), drive = new Map<string, 0 | 1>([["u:1", 1], ["u:2", 0]]);
