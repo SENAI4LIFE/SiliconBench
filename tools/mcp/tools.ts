@@ -177,7 +177,7 @@ export const tools: Tool[] = [
       const b = loadBoard(ctx, String(a.board));
       const errors = validateBoard(b.def);
       if (!errors.some((e) => e.startsWith("missing "))) errors.push(...validateArt(b.def, b.front, b.back));
-      const dir = boardsDir(ctx), inRepo = !relative(dir, b.dir).startsWith("..");
+      const rel = relative(boardsDir(ctx), b.dir), inRepo = !rel.startsWith("..") && !isAbsolute(rel);
       if (inRepo && !boardIndex(ctx).some((e) => e.id === b.def.id)) errors.push(`public/boards/index.json has no entry for ${b.def.id}`);
       return { board: b.def.id, valid: !errors.length, errors };
     }
