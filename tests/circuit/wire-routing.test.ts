@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { emptyCircuit, readCircuit, pinWorld, CIRCUIT_LIMITS, WIRE_ROUTE_LIMIT, type WireInst } from "../../src/circuit/model.ts";
 import { buildNets } from "../../src/circuit/nets.ts";
-import { avoidBodies, BODY_CLEARANCE, coloursByNet, crossesBody, findCrossings, LANE_SPACING, NET_PALETTE, tidyWires, wireGeometry, wirePath, type Body, type Point, type WireGeometry } from "../../src/circuit/wire-routing.ts";
+import { avoidBodies, BODY_CLEARANCE, coloursByNet, crossesBody, findCrossings, haloPath, LANE_SPACING, NET_PALETTE, routeWires, tidyWires, wireGeometry, wirePath, type Body, type Point, type WireGeometry } from "../../src/circuit/wire-routing.ts";
 import { CircuitView } from "../../src/ui/circuit-view.ts";
 import { normalizeProject } from "../../src/core/project.ts";
 import { buildViewer } from "../../src/ui/viewer-export.ts";
@@ -243,4 +243,52 @@ test("jumpers render above boards and breadboards but below raised parts, with v
   const out = g.points.findIndex((p: Point) => p[1] < uno.y);
   assert.ok(out > 0 && g.points.slice(0, out).every((p: Point) => p[0] === g.points[0][0]), "the jumper leaves the UNO straight up from its header");
   for (let i = out + 1; i < g.points.length; i++) assert.ok(!crossesBody(g.points[i - 1], g.points[i], uno), "jumper crosses the UNO");
+});
+
+test("jumpers around a display keep separate parallel lanes in a narrow gap and never run behind it", () => {
+  const board: Body = { x: 0, y: 19.5, w: 27, h: 21 }, display: Body = { x: 10.85, y: 2, w: 31.5, h: 14.2 };
+  const runs = [0, 1, 2, 3, 4].map(i => ({ wire: { id: `w${i}`, a: `u:${i}`, b: `l:${i}` } as WireInst, a: [13 + 2 * i, 20.5] as Point, b: [17 + 2 * i, 3] as Point }));
+  const { geometry, lanes } = routeWires(runs, [board, display]);
+  assert.equal(new Set(lanes.values()).size, runs.length);
+  for (const g of geometry) {
+    assert.equal(g.auto, true);
+    const first = g.points.findIndex(p => p[1] < board.y), last = g.points.length - 3;
+    for (let i = first + 1; i <= last; i++) for (const body of [board, display]) assert.ok(!crossesBody(g.points[i - 1], g.points[i], body), `${g.wire.id} runs behind a body`);
+  }
+  for (let i = 0; i < geometry.length; i++) for (let j = i + 1; j < geometry.length; j++) {
+    const p = geometry[i].points, q = geometry[j].points;
+    for (let k = 1; k < p.length; k++) for (let l = 1; l < q.length; l++) if ([0, 1].some(axis => [p[k - 1], p[k], q[l - 1], q[l]].every(v => v[axis] === p[k][axis])))
+      assert.equal(overlap(p[k - 1], p[k], q[l - 1], q[l]), false, `${i}/${j}`);
+  }
+  assert.deepEqual(routeWires(runs, [board, display]), { geometry, lanes });
+});
+
+test("lane search stays bounded for large circuits", () => {
+  const board: Body = { x: 0, y: 0, w: 60, h: 10 }, module: Body = { x: 0, y: 14, w: 60, h: 10 };
+  for (const count of [48, 2000]) {
+    const runs = Array.from({ length: count }, (_, i) => ({ wire: { id: `w${i}`, a: `a${i}`, b: `b${i}` } as WireInst, a: [1 + i % 58, 1] as Point, b: [1 + i * 7 % 58, 23] as Point }));
+    const start = performance.now(); assert.equal(routeWires(runs, [board, module]).geometry.length, count);
+    assert.ok(performance.now() - start < 3000, `${count} jumpers`);
+  }
+});
+
+test("crowded crossings stay flat, and halos cover isolated crossings only", () => {
+  const over = shape("over", [[0, 0], [20, 0]], 1), at = (x: number) => shape(`v${x}`, [[x, -5], [x, 5]]);
+  const crossings = findCrossings([over, at(4), at(10), at(10.35), at(16)]);
+  assert.equal(crossings.filter(c => c.crowded).length, 2);
+  assert.equal((wirePath(over, crossings).match(/A/g) ?? []).length, 2);
+  assert.deepEqual([...haloPath(over, crossings).matchAll(/M([\d.]+)/g)].map(m => Number(m[1])), [33, 153]);
+  const bend = shape("bend", [[0, 0], [5, 0], [5, 5]], 1), near = findCrossings([bend, shape("v", [[4.8, -5], [4.8, 5]])]);
+  assert.equal(near.length, 1); assert.doesNotMatch(wirePath(bend, near), /A/);
+});
+
+test("the LCD obstructs jumpers with its drawn outline in every rotation", () => {
+  for (const [rot, w, h] of [[0, 31.5, 14.17], [90, 14.17, 31.5], [180, 31.5, 14.17]] as const) {
+    const doc = { ...emptyCircuit(), parts: [{ id: "l", type: "lcd-16x2", x: 20, y: 20, rot }] };
+    const view = Object.assign(Object.create(CircuitView.prototype), { doc, extra: [] }), [box] = view.wireBodies();
+    assert.ok(Math.abs(box.w - w) < 0.01 && Math.abs(box.h - h) < 0.01, `${rot}`);
+    const def = view.def(doc.parts[0]);
+    for (const pin of def.pins) { const [x, y] = pinWorld(def, doc.parts[0], pin); assert.ok(x > box.x && x < box.x + box.w && y > box.y && y < box.y + box.h); }
+    assert.equal(view.routeObstacles()[0].w, box.w);
+  }
 });

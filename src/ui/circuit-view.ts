@@ -21,7 +21,7 @@ import "./part-translations.ts";
 import { ribbonWires, type RouteObstacle } from "../circuit/ribbon-routing.ts";
 import { LCD_MODULE, drawLcdModule, lcdOutline, paintLcd } from "./lcd-drawing.ts";
 import { OLED_MODULES, drawOledModule, oledImage } from "./oled-drawing.ts";
-import { coloursByNet, findCrossings, tidyWires, wireGeometry, wirePath, type Body, type Crossing, type Point, type WireGeometry } from "../circuit/wire-routing.ts";
+import { coloursByNet, findCrossings, haloPath, routeWires, tidyWires, wireGeometry, wirePath, type Body, type Crossing, type Point, type WireGeometry } from "../circuit/wire-routing.ts";
 import { WIRE_ROUTE_LIMIT, type WireStyle } from "../circuit/model.ts";
 import { SEGMENTS, type CircuitState, type SimInput } from "../circuit/sim.ts";
 import { ALLOYS, AMBIENT, heatColor, MAX_MOLTEN, solderAt, TAU, WETTING_MARGIN, type Alloy } from "../circuit/solder.ts";
@@ -438,6 +438,7 @@ export class CircuitView {
   private crossingCount = 0;
   private wireCacheKey = "";
   private wireGeometryCache: WireGeometry[] = [];
+  private wireLanes = new Map<string, number>();
   private wireCrossings: Crossing[] = [];
   private wireHighlight = "";
   private selectedWires = new Set<string>();
@@ -840,12 +841,19 @@ export class CircuitView {
     const [id, pin] = splitKey(key), part = this.doc.parts.find(p => p.id === id), d = part && this.def(part);
     return `${id}:${d?.pins.find(q => q.id === pin)?.label ?? pin}`;
   }
+  /** Drawn footprint. The module outline of the LCD is larger than its header grid. */
+  private partBox(p: PartInst, d: PartDef): Body {
+    if (d.type !== LCD_MODULE) { const [w, h] = sizeOf(d, p.rot); return { x: p.x - 0.5, y: p.y - 0.5, w, h }; }
+    const [x, y, w, h] = lcdOutline(d), corner = (x: number, y: number) => pinWorld(d, p, { id: "", x, y });
+    const a = corner(x, y), b = corner(x + w, y + h);
+    return { x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), w: Math.abs(b[0] - a[0]), h: Math.abs(b[1] - a[1]) };
+  }
   /** Ribbons only weakly avoid breadboards and perfboards. */
   private routeObstacles(): RouteObstacle[] {
     return this.doc.parts.flatMap(p => {
       const d = this.def(p); if (!d) return [];
-      const [w, h] = sizeOf(d, p.rot), soft = d.role === "breadboard" || d.role === "perfboard";
-      return [{ x: p.x - 0.5, y: p.y - 0.5, w, h, cost: soft ? 8 : 30, part: p.id }];
+      const soft = d.role === "breadboard" || d.role === "perfboard";
+      return [{ ...this.partBox(p, d), cost: soft ? 8 : 30, part: p.id }];
     });
   }
 
@@ -857,8 +865,7 @@ export class CircuitView {
   private wireBodies(): Body[] {
     return this.doc.parts.flatMap(p => {
       const d = this.def(p); if (!d || this.partLayer(p) === 0) return [];
-      const [w, h] = sizeOf(d, p.rot);
-      return [{ x: p.x - 0.5, y: p.y - 0.5, w, h }];
+      return [this.partBox(p, d)];
     });
   }
 
@@ -866,7 +873,8 @@ export class CircuitView {
     const endpoints = this.wireEndpoints(), bodies = this.wireBodies(), key = JSON.stringify([bodies, this.doc.wires.map(w => [w.id, w.a, w.b, w.route, w.style, w.z, endpoints.get(w.a), endpoints.get(w.b)])]);
     if (key === this.wireCacheKey) return;
     this.wireCacheKey = key;
-    this.wireGeometryCache = this.doc.wires.flatMap((w, i) => { const a = endpoints.get(w.a), b = endpoints.get(w.b); return a && b ? [wireGeometry(w, a, b, bodies, i)] : []; });
+    const routed = routeWires(this.doc.wires.flatMap(wire => { const a = endpoints.get(wire.a), b = endpoints.get(wire.b); return a && b ? [{ wire, a, b }] : []; }), bodies);
+    this.wireGeometryCache = routed.geometry; this.wireLanes = routed.lanes;
     this.wireCrossings = findCrossings(this.wireGeometryCache);
     this.crossingCount = this.wireCrossings.length;
   }
@@ -880,7 +888,7 @@ export class CircuitView {
     const w = this.doc.wires.find(w => w.id === id), node = this.world.querySelector(`[data-wire="${CSS.escape(id)}"]`);
     if (!w || !node) return;
     const a = this.pins.find(p => p.key === w.a), b = this.pins.find(p => p.key === w.b); if (!a || !b) return;
-    const d = wirePath(wireGeometry(w, [a.x, a.y], [b.x, b.y], this.wireBodies(), this.doc.wires.indexOf(w)));
+    const d = wirePath(wireGeometry(w, [a.x, a.y], [b.x, b.y], this.wireBodies(), this.wireLanes.get(id)));
     node.querySelectorAll("path").forEach(path => path.setAttribute("d", d));
     [...node.querySelectorAll<SVGCircleElement>("[data-end]"), ...this.world.querySelectorAll<SVGCircleElement>(`[data-cap="${CSS.escape(id)}"]`)].forEach(circle => { const p = circle.dataset.end === "a" ? a : b; circle.setAttribute("cx", String(p.x * G)); circle.setAttribute("cy", String(p.y * G)); });
     node.querySelectorAll<SVGCircleElement>("[data-bend]").forEach(circle => { const p = w.route?.[Number(circle.dataset.bend)]; if (p) { circle.setAttribute("cx", String(p[0] * G)); circle.setAttribute("cy", String(p[1] * G)); } });
@@ -947,7 +955,7 @@ export class CircuitView {
         const part = parts.get(splitKey(key)[0]);
         if (part && this.partLayer(part) === 2) caps += `<circle class="cv-wire-cap" data-cap="${esc(w.id)}" data-end="${end}" cx="${p[0] * G}" cy="${p[1] * G}" r="1.8" fill="${color}"/>`;
       }
-      flat += `<g class="cv-wire${selected ? " cv-sel" : ""}" data-wire="${esc(w.id)}" data-net="${esc(this.nets?.net(w.a) ?? "")}"${hops.has(w.id) ? ` data-hops data-base="${wirePath(g)}"` : ""} tabindex="0" role="button" aria-label="${t("Jumper")} ${esc(w.id)}" aria-pressed="${selected}"><title>${esc(this.endpointName(w.a))} → ${esc(this.endpointName(w.b))}</title><path d="${d}" class="cv-wire-hit"/>${hops.has(w.id) ? `<path d="${d}" class="cv-wire-halo"/>` : ""}<path d="${d}" class="cv-wire-line" stroke="${color}"/><circle data-end="a" cx="${a[0] * G}" cy="${a[1] * G}" r="1.8" fill="${color}"/><circle data-end="b" cx="${b[0] * G}" cy="${b[1] * G}" r="1.8" fill="${color}"/>${selected ? (w.route ?? []).map((p, i) => `<circle class="cv-wire-bend" data-bend="${i}" cx="${p[0] * G}" cy="${p[1] * G}" r="4" tabindex="0" role="button" aria-label="${t("Bend")} ${i + 1}"/>`).join("") : ""}</g>`;
+      flat += `<g class="cv-wire${selected ? " cv-sel" : ""}" data-wire="${esc(w.id)}" data-net="${esc(this.nets?.net(w.a) ?? "")}"${hops.has(w.id) ? ` data-hops data-base="${wirePath(g)}"` : ""} tabindex="0" role="button" aria-label="${t("Jumper")} ${esc(w.id)}" aria-pressed="${selected}"><title>${esc(this.endpointName(w.a))} → ${esc(this.endpointName(w.b))}</title><path d="${d}" class="cv-wire-hit"/>${hops.has(w.id) ? `<path d="${haloPath(g, hops.get(w.id)!)}" class="cv-wire-halo"/>` : ""}<path d="${d}" class="cv-wire-line" stroke="${color}"/><circle data-end="a" cx="${a[0] * G}" cy="${a[1] * G}" r="1.8" fill="${color}"/><circle data-end="b" cx="${b[0] * G}" cy="${b[1] * G}" r="1.8" fill="${color}"/>${selected ? (w.route ?? []).map((p, i) => `<circle class="cv-wire-bend" data-bend="${i}" cx="${p[0] * G}" cy="${p[1] * G}" r="4" tabindex="0" role="button" aria-label="${t("Bend")} ${i + 1}"/>`).join("") : ""}</g>`;
     }
     s += flat + raised + (caps ? `<g class="cv-wire-caps">${caps}</g>` : "");
     // Preserve board nodes and geometry during movement.

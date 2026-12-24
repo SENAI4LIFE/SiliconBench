@@ -4,10 +4,12 @@ import type { Nets } from "./nets.ts";
 export type Point = [number, number];
 export interface WireGeometry { wire: WireInst; points: Point[]; insertAt: number[]; auto?: boolean }
 export interface Body { x: number; y: number; w: number; h: number }
-export interface Crossing { point: Point; over: string; under: string; segment: number; t: number }
+export interface Crossing { point: Point; over: string; under: string; segment: number; t: number; crowded?: boolean }
 const EPS = 1e-7;
 export const LANE_SPACING = 0.4;
-export const BODY_CLEARANCE = 0.6, LANE_STEP = 0.35;
+export const BODY_CLEARANCE = 0.6, LANE_STEP = 0.35, LANES = 8;
+/** NARROW_GAP and MIN_CLEARANCE are in board units, HIDDEN_COST is in crossings per unit of length. */
+const LANE_SEARCH_LIMIT = 48, HIDDEN_COST = 4, MIN_CLEARANCE = 0.25, NARROW_GAP = 12;
 const DIRECTIONS: Point[] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
 const within = (p: Point, r: Body) => p[0] > r.x + EPS && p[0] < r.x + r.w - EPS && p[1] > r.y + EPS && p[1] < r.y + r.h - EPS;
@@ -23,9 +25,31 @@ export function crossesBody(p: Point, q: Point, r: Body): boolean {
   return t1 - t0 > 1e-9;
 }
 
+/** Edge nearest to a point inside a body, as an index into DIRECTIONS. */
+const nearestEdge = (p: Point, r: Body) => { const gaps = [r.x + r.w - p[0], p[0] - r.x, r.y + r.h - p[1], p[1] - r.y]; return gaps.indexOf(Math.min(...gaps)); };
+
+/**
+ * Clearance around each body. In a narrow gap the body whose terminal faces the other one takes
+ * the space that the lane leaves, so jumpers run parallel along the other body.
+ */
+function clearances(a: Point, b: Point, bodies: readonly Body[], clearance: number): number[] {
+  const room = bodies.map(() => clearance), hold = [a, b].map(p => bodies.findIndex(r => within(p, r)));
+  if (hold[0] < 0 || hold[1] < 0 || hold[0] === hold[1]) return room;
+  for (const [near, far, p] of [[hold[0], hold[1], a], [hold[1], hold[0], b]] as const) {
+    const r = bodies[near], o = bodies[far], edge = nearestEdge(p, r);
+    const gap = [o.x - r.x - r.w, r.x - o.x - o.w, o.y - r.y - r.h, r.y - o.y - o.h][edge];
+    const apart = edge < 2 ? o.y >= r.y + r.h || o.y + o.h <= r.y : o.x >= r.x + r.w || o.x + o.w <= r.x;
+    if (apart || gap <= 2 * MIN_CLEARANCE || gap > NARROW_GAP) continue;
+    room[far] = Math.min(clearance, gap - MIN_CLEARANCE - 0.01); room[near] = gap - room[far] - 0.01;
+    break;
+  }
+  return room;
+}
+
 export function avoidBodies(a: Point, b: Point, bodies: readonly Body[], clearance = BODY_CLEARANCE, limit = 48): Point[] {
   if (Math.hypot(b[0] - a[0], b[1] - a[1]) < EPS) return [];
-  const grown = bodies.map(o => ({ x: o.x - clearance, y: o.y - clearance, w: o.w + 2 * clearance, h: o.h + 2 * clearance }));
+  const room = clearances(a, b, bodies, clearance);
+  const grown = bodies.map((o, i) => ({ x: o.x - room[i], y: o.y - room[i], w: o.w + 2 * room[i], h: o.h + 2 * room[i] }));
   const escape = (p: Point, toward: Point): Point => {
     const holder = grown.filter(r => within(p, r)).sort((r, s) => r.w * r.h - s.w * s.h)[0];
     if (!holder) return p;
@@ -90,7 +114,7 @@ export function wireGeometry(wire: WireInst, a: Point, b: Point, bodies?: readon
     const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
     const touching = bodies.filter(o => o.x < x1 && o.x + o.w > x0 && o.y < y1 && o.y + o.h > y0);
     if (touching.some(o => within(a, o) || within(b, o) || plain.points.some((p, i) => i > 0 && crossesBody(plain.points[i - 1], p, o)))) {
-      const points = rounded([a, ...avoidBodies(a, b, bodies, BODY_CLEARANCE + LANE_STEP * (lane % 4)), b]);
+      const points = rounded([a, ...avoidBodies(a, b, bodies, BODY_CLEARANCE + LANE_STEP * lane), b]);
       return { wire, points, insertAt: points.slice(1).map(() => 0), auto: true };
     }
     return plain;
@@ -113,6 +137,81 @@ export function wireGeometry(wire: WireInst, a: Point, b: Point, bodies?: readon
     }
   }
   return { wire, points, insertAt };
+}
+
+/** Crossings between two paths plus the length they run on top of each other. */
+function interference(p: readonly Point[], q: readonly Point[]): number {
+  let sum = 0;
+  for (let i = 1; i < p.length; i++) {
+    const a = p[i - 1], b = p[i], rx = b[0] - a[0], ry = b[1] - a[1], length = Math.hypot(rx, ry), room = LANE_STEP / 2;
+    const x0 = Math.min(a[0], b[0]) - room, x1 = Math.max(a[0], b[0]) + room, y0 = Math.min(a[1], b[1]) - room, y1 = Math.max(a[1], b[1]) + room;
+    for (let j = 1; j < q.length; j++) {
+      const c = q[j - 1], d = q[j];
+      if (Math.max(c[0], d[0]) < x0 || Math.min(c[0], d[0]) > x1 || Math.max(c[1], d[1]) < y0 || Math.min(c[1], d[1]) > y1) continue;
+      const vx = d[0] - c[0], vy = d[1] - c[1], dx = c[0] - a[0], dy = c[1] - a[1], det = rx * vy - ry * vx, other = Math.hypot(vx, vy);
+      if (Math.abs(det) < 0.05 * length * other) {
+        if (Math.abs(rx * dy - ry * dx) >= room * length) continue;
+        const s = (rx * dx + ry * dy) / length, e = s + (rx * vx + ry * vy) / length;
+        sum += Math.max(0, Math.min(length, Math.max(s, e)) - Math.max(0, Math.min(s, e)));
+      } else {
+        const t = (dx * vy - dy * vx) / det, u = (dx * ry - dy * rx) / det;
+        if (t >= 0 && t < 1 && u >= 0 && u < 1) sum++;
+      }
+    }
+  }
+  return sum;
+}
+
+/** Length of a path that runs behind bodies. */
+function hiddenLength(points: readonly Point[], bodies: readonly Body[]): number {
+  let sum = 0;
+  for (let i = 1; i < points.length; i++) {
+    const [ax, ay] = points[i - 1], [bx, by] = points[i], length = Math.hypot(bx - ax, by - ay);
+    for (const r of bodies) {
+      let from = 0, to = 1;
+      for (const [origin, delta, lo, hi] of [[ax, bx - ax, r.x, r.x + r.w], [ay, by - ay, r.y, r.y + r.h]]) {
+        if (Math.abs(delta) < 1e-12) { if (origin <= lo || origin >= hi) to = 0; continue; }
+        const s = (lo - origin) / delta, e = (hi - origin) / delta;
+        from = Math.max(from, Math.min(s, e)); to = Math.min(to, Math.max(s, e));
+      }
+      sum += Math.max(0, to - from) * length;
+    }
+  }
+  return sum;
+}
+
+/** Jumpers that go around bodies take the lanes with the fewest crossings and overlaps. */
+export function routeWires(runs: readonly { wire: WireInst; a: Point; b: Point }[], bodies: readonly Body[]): { geometry: WireGeometry[]; lanes: Map<string, number> } {
+  const geometry = runs.map((r, i) => wireGeometry(r.wire, r.a, r.b, bodies, i % 4)), lanes = new Map(runs.map((r, i) => [r.wire.id, i % 4]));
+  const movable = geometry.flatMap((g, i) => g.auto ? [i] : []);
+  // The search is quadratic in the jumpers that go around bodies.
+  if (movable.length < 2 || movable.length > LANE_SEARCH_LIMIT) return { geometry, lanes };
+  const options = movable.map(i => Array.from({ length: LANES }, (_, lane) => wireGeometry(runs[i].wire, runs[i].a, runs[i].b, bodies, lane)));
+  const fixed = geometry.filter(g => !g.auto), chosen = movable.map(i => i % 4), memo = new Map<number, number>(), count = movable.length;
+  const alone = options.map(o => o.map((g, lane) => fixed.reduce((sum, f) => sum + interference(g.points, f.points), 0.01 * lane + HIDDEN_COST * hiddenLength(g.points, bodies))));
+  const pair = (i: number, li: number, j: number, lj: number): number => {
+    if (i > j) return pair(j, lj, i, li);
+    const key = ((i * count + j) * LANES + li) * LANES + lj;
+    let value = memo.get(key);
+    if (value === undefined) memo.set(key, value = interference(options[i][li].points, options[j][lj].points));
+    return value;
+  };
+  const cost = (i: number, lane: number) => chosen.reduce((sum, other, j) => j === i ? sum : sum + pair(i, lane, j, other), alone[i][lane]);
+  for (let pass = 0, moved = true; moved && pass < 8; pass++) {
+    moved = false;
+    for (let i = 0; i < count; i++) {
+      let least = cost(i, chosen[i]);
+      for (let lane = 0; lane < LANES; lane++) { const c = cost(i, lane); if (c < least - EPS) { least = c; chosen[i] = lane; moved = true; } }
+    }
+    for (let i = 0; i < count; i++) for (let j = i + 1; j < count; j++) {
+      const li = chosen[i], lj = chosen[j]; if (li === lj) continue;
+      const before = cost(i, li) + cost(j, lj) - pair(i, li, j, lj);
+      chosen[i] = lj; chosen[j] = li;
+      if (cost(i, lj) + cost(j, li) - pair(i, lj, j, li) < before - EPS) moved = true; else { chosen[i] = li; chosen[j] = lj; }
+    }
+  }
+  movable.forEach((i, k) => { geometry[i] = options[k][chosen[k]]; lanes.set(runs[i].wire.id, chosen[k]); });
+  return { geometry, lanes };
 }
 
 /** Terminal escapes stop before adjacent contacts. */
@@ -230,37 +329,82 @@ export function findCrossings(geometry: WireGeometry[]): Crossing[] {
       for (const key of keys) { let bucket = grid.get(key); if (!bucket) grid.set(key, bucket = []); bucket.push(id); }
     }
   }
+  markCrowded(result);
   return result;
 }
 
-export function wirePath(g: WireGeometry, hops: Crossing[] = [], scale = 10): string {
-  if (!hops.length) {
-    const a = g.points[0], start = `M${a[0] * scale} ${a[1] * scale}`;
-    if (g.points.length === 1) return start;
-    if (g.auto || g.wire.style === "straight" || g.wire.style === "orthogonal" || g.wire.style === "breadboard") return start + g.points.slice(1).map(p => `L${p[0] * scale} ${p[1] * scale}`).join(" ");
-    const anchors = [a, ...(g.wire.route ?? []), g.points.at(-1)!];
-    return start + anchors.slice(1).map((b, i) => { const p = anchors[i], sag = Math.min(4, Math.hypot(b[0] - p[0], b[1] - p[1]) * 0.15); return `Q${(p[0] + b[0]) / 2 * scale} ${((p[1] + b[1]) / 2 + sag) * scale} ${b[0] * scale} ${b[1] * scale}`; }).join(" ");
+/** Marks crossings with another crossing closer than one hop. */
+function markCrowded(crossings: Crossing[]) {
+  const size = 2 * HOP_RADIUS, grid = new Map<string, Crossing[]>();
+  for (const c of crossings) {
+    const x = Math.floor(c.point[0] / size), y = Math.floor(c.point[1] / size);
+    for (let i = x - 1; i <= x + 1; i++) for (let j = y - 1; j <= y + 1; j++) for (const o of grid.get(`${i},${j}`) ?? []) {
+      const gap = Math.hypot(o.point[0] - c.point[0], o.point[1] - c.point[1]);
+      if (gap > EPS && gap < size) c.crowded = o.crowded = true;
+    }
+    const key = `${x},${y}`, cell = grid.get(key);
+    if (cell) cell.push(c); else grid.set(key, [c]);
   }
+}
+
+const SCALE = 10, HOP_RADIUS = 0.45, HALO_REACH = 0.7;
+interface Hop { at: number; arc: boolean; crowded: boolean }
+/** Distance along the wire for every hop. Crowded hops and hops on bends stay flat, because their arcs would run together. */
+function measureHops(g: WireGeometry, hops: Crossing[]) {
   const lengths = [0];
   for (let i = 1; i < g.points.length; i++) lengths.push(lengths[i - 1] + Math.hypot(g.points[i][0] - g.points[i - 1][0], g.points[i][1] - g.points[i - 1][1]));
-  const total = lengths.at(-1)!, commands = [`M${g.points[0][0] * scale} ${g.points[0][1] * scale}`];
+  const total = lengths.at(-1)!;
   const at = (distance: number): Point => {
     let i = 1; while (i < lengths.length - 1 && lengths[i] < distance) i++;
     if (lengths.length === 1) return g.points[0];
     const a = g.points[i - 1], b = g.points[i], t = (distance - lengths[i - 1]) / (lengths[i] - lengths[i - 1]); return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
   };
-  const line = (p: Point) => commands.push(`L${p[0] * scale} ${p[1] * scale}`);
-  let cursor = 0;
-  const walk = (end: number) => { for (let i = 1; i < lengths.length; i++) if (lengths[i] > cursor + EPS && lengths[i] < end - EPS) line(g.points[i]); line(at(end)); cursor = end; };
-  const distances = hops.map(h => lengths[h.segment] + h.t * (lengths[h.segment + 1] - lengths[h.segment])).sort((a, b) => a - b).filter((d, i, all) => !i || d - all[i - 1] > EPS);
-  for (let i = 0; i < distances.length; i++) {
-    const d = distances[i], radius = Math.min(0.45, d / 2, (total - d) / 2, (d - (distances[i - 1] ?? -Infinity)) / 2.1, ((distances[i + 1] ?? Infinity) - d) / 2.1);
-    if (radius < 0.03 || d - radius < cursor - EPS) continue;
-    walk(d - radius); const start = at(d - radius), end = at(d + radius), r = Math.hypot(end[0] - start[0], end[1] - start[1]) * scale / 2;
-    commands.push(`A${r} ${r} 0 0 1 ${end[0] * scale} ${end[1] * scale}`); cursor = d + radius;
+  const list = hops.map(h => ({ at: lengths[h.segment] + h.t * (lengths[h.segment + 1] - lengths[h.segment]), crowded: !!h.crowded })).sort((a, b) => a.at - b.at).filter((h, i, all) => !i || h.at - all[i - 1].at > EPS).map(({ at: d, crowded }): Hop => {
+    if (crowded || Math.min(d, total - d) < HOP_RADIUS) return { at: d, arc: false, crowded };
+    const p = at(d - HOP_RADIUS), q = at(d + HOP_RADIUS);
+    return { at: d, crowded, arc: Math.hypot(q[0] - p[0], q[1] - p[1]) > 2 * HOP_RADIUS * 0.98 };
+  });
+  /** Commands from one distance to another, with the arcs that lie wholly between them. */
+  const trace = (from: number, to: number): string => {
+    const start = at(from), commands = [`M${start[0] * SCALE} ${start[1] * SCALE}`];
+    let cursor = from;
+    const walk = (end: number) => {
+      for (let i = 1; i < lengths.length; i++) if (lengths[i] > cursor + EPS && lengths[i] < end - EPS) commands.push(`L${g.points[i][0] * SCALE} ${g.points[i][1] * SCALE}`);
+      const p = at(end); commands.push(`L${p[0] * SCALE} ${p[1] * SCALE}`); cursor = end;
+    };
+    for (const hop of list) {
+      if (!hop.arc || hop.at - HOP_RADIUS < from - EPS || hop.at + HOP_RADIUS > to + EPS) continue;
+      walk(hop.at - HOP_RADIUS);
+      const p = at(cursor), q = at(hop.at + HOP_RADIUS), r = Math.hypot(q[0] - p[0], q[1] - p[1]) * SCALE / 2;
+      commands.push(`A${r} ${r} 0 0 1 ${q[0] * SCALE} ${q[1] * SCALE}`); cursor = hop.at + HOP_RADIUS;
+    }
+    if (to > cursor + EPS) walk(to);
+    return commands.join(" ");
+  };
+  return { total, list, trace };
+}
+
+/** Background strokes that cut the lower wires, limited to isolated crossings: in a bundle they would erase the lower wire. */
+export function haloPath(g: WireGeometry, hops: Crossing[]): string {
+  const { total, list, trace } = measureHops(g, hops), spans: Point[] = [];
+  for (const { at, crowded } of list) {
+    if (crowded) continue;
+    const from = Math.max(0, at - HALO_REACH), to = Math.min(total, at + HALO_REACH), last = spans.at(-1);
+    if (last && from <= last[1]) last[1] = to; else spans.push([from, to]);
   }
-  if (total > cursor) walk(total);
-  return commands.join(" ");
+  return spans.map(([from, to]) => trace(from, to)).join(" ");
+}
+
+export function wirePath(g: WireGeometry, hops: Crossing[] = []): string {
+  if (!hops.length) {
+    const a = g.points[0], start = `M${a[0] * SCALE} ${a[1] * SCALE}`;
+    if (g.points.length === 1) return start;
+    if (g.auto || g.wire.style === "straight" || g.wire.style === "orthogonal" || g.wire.style === "breadboard") return start + g.points.slice(1).map(p => `L${p[0] * SCALE} ${p[1] * SCALE}`).join(" ");
+    const anchors = [a, ...(g.wire.route ?? []), g.points.at(-1)!];
+    return start + anchors.slice(1).map((b, i) => { const p = anchors[i], sag = Math.min(4, Math.hypot(b[0] - p[0], b[1] - p[1]) * 0.15); return `Q${(p[0] + b[0]) / 2 * SCALE} ${((p[1] + b[1]) / 2 + sag) * SCALE} ${b[0] * SCALE} ${b[1] * SCALE}`; }).join(" ");
+  }
+  const { total, trace } = measureHops(g, hops);
+  return trace(0, total);
 }
 
 export const NET_PALETTE = ["#22c55e", "#3b82f6", "#a855f7", "#eab308", "#06b6d4", "#ec4899"];
