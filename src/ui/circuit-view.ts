@@ -21,7 +21,7 @@ import "./part-translations.ts";
 import { ribbonWires, type RouteObstacle } from "../circuit/ribbon-routing.ts";
 import { LCD_MODULE, drawLcdModule, lcdOutline, paintLcd } from "./lcd-drawing.ts";
 import { OLED_MODULES, drawOledModule, oledImage } from "./oled-drawing.ts";
-import { coloursByNet, findCrossings, haloPath, routeWires, tidyWires, wireGeometry, wirePath, type Body, type Crossing, type Point, type WireGeometry } from "../circuit/wire-routing.ts";
+import { bridgePath, coloursByNet, findCrossings, haloPath, routeWires, tidyWires, wireGeometry, wirePath, type Body, type Crossing, type Point, type WireGeometry } from "../circuit/wire-routing.ts";
 import { WIRE_ROUTE_LIMIT, type WireStyle } from "../circuit/model.ts";
 import { SEGMENTS, type CircuitState, type SimInput } from "../circuit/sim.ts";
 import { ALLOYS, AMBIENT, heatColor, MAX_MOLTEN, solderAt, TAU, WETTING_MARGIN, type Alloy } from "../circuit/solder.ts";
@@ -948,16 +948,20 @@ export class CircuitView {
     const hops = new Map<string, Crossing[]>();
     if (this.showCrossings) for (const crossing of this.wireCrossings) { if (!hops.has(crossing.over)) hops.set(crossing.over, []); hops.get(crossing.over)!.push(crossing); }
     const wires = new Map(this.doc.wires.map(w => [w.id, w])), parts = new Map(this.doc.parts.map(p => [p.id, p]));
-    let flat = "", caps = "";
+    let flat = "", bridgeHalos = "", bridges = "", caps = "";
     for (const g of [...this.wireGeometryCache].sort((a, b) => (a.wire.z ?? 0) - (b.wire.z ?? 0))) {
-      const w = wires.get(g.wire.id)!, a = g.points[0], b = g.points.at(-1)!, selected = w.id === this.selected || this.selectedWires.has(w.id), d = wirePath(g, hops.get(w.id)), color = esc(w.color ?? COLORS[0]);
+      const w = wires.get(g.wire.id)!, a = g.points[0], b = g.points.at(-1)!, selected = w.id === this.selected || this.selectedWires.has(w.id), d = wirePath(g, hops.get(w.id)), color = esc(w.color ?? COLORS[0]), bridge = hops.has(w.id) ? bridgePath(g, hops.get(w.id)!) : "";
+      if (bridge) {
+        const open = `<g class="cv-wire cv-wire-bridge${selected ? " cv-sel" : ""}" data-bridge data-net="${esc(this.nets?.net(w.a) ?? "")}"><path d="${bridge}" class="cv-wire-`;
+        bridgeHalos += `${open}halo"/></g>`; bridges += `${open}line" stroke="${color}"/></g>`;
+      }
       for (const [end, key, p] of [["a", w.a, a], ["b", w.b, b]] as const) {
         const part = parts.get(splitKey(key)[0]);
         if (part && this.partLayer(part) === 2) caps += `<circle class="cv-wire-cap" data-cap="${esc(w.id)}" data-end="${end}" cx="${p[0] * G}" cy="${p[1] * G}" r="1.8" fill="${color}"/>`;
       }
       flat += `<g class="cv-wire${selected ? " cv-sel" : ""}" data-wire="${esc(w.id)}" data-net="${esc(this.nets?.net(w.a) ?? "")}"${hops.has(w.id) ? ` data-hops data-base="${wirePath(g)}"` : ""} tabindex="0" role="button" aria-label="${t("Jumper")} ${esc(w.id)}" aria-pressed="${selected}"><title>${esc(this.endpointName(w.a))} → ${esc(this.endpointName(w.b))}</title><path d="${d}" class="cv-wire-hit"/>${hops.has(w.id) ? `<path d="${haloPath(g, hops.get(w.id)!)}" class="cv-wire-halo"/>` : ""}<path d="${d}" class="cv-wire-line" stroke="${color}"/><circle data-end="a" cx="${a[0] * G}" cy="${a[1] * G}" r="1.8" fill="${color}"/><circle data-end="b" cx="${b[0] * G}" cy="${b[1] * G}" r="1.8" fill="${color}"/>${selected ? (w.route ?? []).map((p, i) => `<circle class="cv-wire-bend" data-bend="${i}" cx="${p[0] * G}" cy="${p[1] * G}" r="4" tabindex="0" role="button" aria-label="${t("Bend")} ${i + 1}"/>`).join("") : ""}</g>`;
     }
-    s += flat + raised + (caps ? `<g class="cv-wire-caps">${caps}</g>` : "");
+    s += flat + bridgeHalos + bridges + raised + (caps ? `<g class="cv-wire-caps">${caps}</g>` : "");
     // Preserve board nodes and geometry during movement.
     const fragment = document.createElementNS("http://www.w3.org/2000/svg", "g");
     fragment.innerHTML = s;
@@ -1699,7 +1703,7 @@ export class CircuitView {
     const highlight = `${selected?.id ?? ""}:${selected ? net : ""}`;
     if (this.wireHighlight !== highlight) {
       this.wireHighlight = highlight;
-      this.world.querySelectorAll<SVGGElement>("[data-wire]").forEach(node => {
+      this.world.querySelectorAll<SVGGElement>("[data-wire], [data-bridge]").forEach(node => {
         node.classList.toggle("cv-net-dim", !!selected && node.dataset.net !== net);
         node.classList.toggle("cv-net-selected", !!selected && node.dataset.net === net);
       });

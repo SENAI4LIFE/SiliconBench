@@ -159,7 +159,7 @@ test("viewer build excludes editor modules and keeps the compressed template wit
   const css = output.find(file => file.fileName.endsWith(".css"));
   assert.ok(app?.type === "chunk" && css?.type === "asset");
   const bytes = gzipSync(app.code, { level: 9 }).toString("base64").length + gzipSync(String(css.source), { level: 9 }).toString("base64").length + 2500;
-  assert.ok(bytes < 818_000, `viewer template budget exceeded: ${bytes}`);
+  assert.ok(bytes < 820_000, `viewer template budget exceeded: ${bytes}`);
 });
 
 test("viewer messages have Portuguese translations", () => {

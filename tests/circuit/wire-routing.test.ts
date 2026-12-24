@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { emptyCircuit, readCircuit, pinWorld, CIRCUIT_LIMITS, WIRE_ROUTE_LIMIT, type WireInst } from "../../src/circuit/model.ts";
 import { buildNets } from "../../src/circuit/nets.ts";
-import { avoidBodies, BODY_CLEARANCE, coloursByNet, crossesBody, findCrossings, haloPath, LANE_SPACING, NET_PALETTE, routeWires, tidyWires, wireGeometry, wirePath, type Body, type Point, type WireGeometry } from "../../src/circuit/wire-routing.ts";
+import { avoidBodies, BODY_CLEARANCE, bridgePath, coloursByNet, crossesBody, findCrossings, haloPath, LANE_SPACING, NET_PALETTE, routeWires, tidyWires, wireGeometry, wirePath, type Body, type Point, type WireGeometry } from "../../src/circuit/wire-routing.ts";
 import { CircuitView } from "../../src/ui/circuit-view.ts";
 import { normalizeProject } from "../../src/core/project.ts";
 import { buildViewer } from "../../src/ui/viewer-export.ts";
@@ -291,4 +291,32 @@ test("the LCD obstructs jumpers with its drawn outline in every rotation", () =>
     for (const pin of def.pins) { const [x, y] = pinWorld(def, doc.parts[0], pin); assert.ok(x > box.x && x < box.x + box.w && y > box.y && y < box.y + box.h); }
     assert.equal(view.routeObstacles()[0].w, box.w);
   }
+});
+
+test("jumpers that go around parts use right angles only", () => {
+  const bodies: Body[] = [{ x: 0, y: 19.5, w: 27, h: 21 }, { x: 10.85, y: 2, w: 31.5, h: 14.2 }, { x: 37.5, y: 21.5, w: 3, h: 3 }];
+  const pins: [Point, Point][] = [[[17, 39.5], [14, 3]], [[39, 23], [16, 3]], [[17, 39.5], [29, 3]], [[16, 39.5], [40, 23]], [[42, 28], [28, 3]], [[24, 20.5], [27, 3]]];
+  for (const [a, b] of pins) for (const clearance of [0.6, 1.3, 2.7]) {
+    const path = [a, ...avoidBodies(a, b, bodies, clearance), b];
+    for (let i = 1; i < path.length; i++) {
+      const dx = Math.abs(path[i][0] - path[i - 1][0]), dy = Math.abs(path[i][1] - path[i - 1][1]);
+      assert.ok(Math.min(dx, dy) < 0.05, `${a} to ${b} at ${clearance}: ${path[i - 1]} to ${path[i]}`);
+      if (i > 1 && i < path.length - 1) for (const body of bodies) assert.ok(!crossesBody(path[i - 1], path[i], body));
+    }
+  }
+});
+
+test("a wire that crosses a tight row passes over the whole row, and the stack order still wins", () => {
+  const row = [0, 1, 2, 3].map(i => shape(`r${i}`, [[0, i * 0.35], [20, i * 0.35]])), single = shape("single", [[10, -5], [10, 6]]);
+  for (const geometry of [[single, ...row], [...row, single]]) {
+    const crossings = findCrossings(geometry); assert.equal(crossings.length, 4);
+    assert.ok(crossings.every(c => c.over === "single" && c.crowded));
+    assert.equal((bridgePath(single, crossings).match(/M/g) ?? []).length, 1); assert.equal(haloPath(single, crossings), "");
+  }
+  const pair = [shape("p0", [[10, -5], [10, 6]]), shape("p1", [[10.35, -5], [10.35, 6]])];
+  assert.ok(findCrossings([...pair, ...row]).every(c => c.over.startsWith("p")));
+  row[1].wire.z = 1;
+  assert.deepEqual(findCrossings([single, ...row]).filter(c => c.over !== "single").map(c => c.over), ["r1"]);
+  const beside = shape("beside", [[0, 0.4], [9, 0.4]]);
+  assert.doesNotMatch(wirePath(single, findCrossings([shape("r", [[0, 0], [20, 0]]), beside, shape("single", [[8.8, -5], [8.8, 0.2], [8.8, 0.3]])]).filter(c => c.over === "single")), /A/);
 });

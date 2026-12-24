@@ -4,12 +4,12 @@ import type { Nets } from "./nets.ts";
 export type Point = [number, number];
 export interface WireGeometry { wire: WireInst; points: Point[]; insertAt: number[]; auto?: boolean }
 export interface Body { x: number; y: number; w: number; h: number }
-export interface Crossing { point: Point; over: string; under: string; segment: number; t: number; crowded?: boolean }
+export interface Crossing { point: Point; over: string; under: string; segment: number; t: number; underSegment: number; underT: number; crowded?: boolean }
 const EPS = 1e-7;
 export const LANE_SPACING = 0.4;
 export const BODY_CLEARANCE = 0.6, LANE_STEP = 0.35, LANES = 8;
 /** NARROW_GAP and MIN_CLEARANCE are in board units, HIDDEN_COST is in crossings per unit of length. */
-const LANE_SEARCH_LIMIT = 48, HIDDEN_COST = 4, MIN_CLEARANCE = 0.25, NARROW_GAP = 12;
+const LANE_SEARCH_LIMIT = 48, HIDDEN_COST = 4, MIN_CLEARANCE = 0.25, NARROW_GAP = 12, HAIR = 0.02;
 const DIRECTIONS: Point[] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
 const within = (p: Point, r: Body) => p[0] > r.x + EPS && p[0] < r.x + r.w - EPS && p[1] > r.y + EPS && p[1] < r.y + r.h - EPS;
@@ -46,6 +46,39 @@ function clearances(a: Point, b: Point, bodies: readonly Body[], clearance: numb
   return room;
 }
 
+/** Replaces diagonal runs with right angles that stay clear of the bodies, using few bends and no reversals. */
+function squared(path: readonly Point[], bodies: readonly Body[]): Point[] {
+  const heading = (p: Point, q: Point) => Math.abs(q[0] - p[0]) > Math.abs(q[1] - p[1]) ? (q[0] > p[0] ? 0 : 1) : q[1] > p[1] ? 2 : 3;
+  const at = path.map(p => [...p] as Point);
+  // Offsets of a hair would leave bends too short to round.
+  for (let i = at.length - 2; i > 0; i--) for (const k of [0, 1]) if (Math.abs(at[i][k] - at[i + 1][k]) <= HAIR) at[i][k] = at[i + 1][k];
+  let states = new Map<number, { points: Point[]; cost: number }>([[-1, { points: [at[0]], cost: 0 }]]);
+  for (let i = 1; i < path.length; i++) {
+    const p = at[i - 1], q = at[i], runs: Point[][] = [[q]];
+    if (Math.min(Math.abs(q[0] - p[0]), Math.abs(q[1] - p[1])) > HAIR) {
+      const between = (v: number, axis: number) => v > Math.min(p[axis], q[axis]) + HAIR && v < Math.max(p[axis], q[axis]) - HAIR;
+      const xs = bodies.flatMap(r => [r.x, r.x + r.w]).filter(x => between(x, 0)), ys = bodies.flatMap(r => [r.y, r.y + r.h]).filter(y => between(y, 1));
+      const square = [[[q[0], p[1]], q], [[p[0], q[1]], q], ...xs.map(x => [[x, p[1]], [x, q[1]], q]), ...ys.map(y => [[p[0], y], [q[0], y], q])] as Point[][];
+      const clear = square.filter(run => run.every((v, k) => !bodies.some(r => crossesBody(k ? run[k - 1] : p, v, r))));
+      if (clear.length) runs.splice(0, 1, ...clear);
+    }
+    const next: typeof states = new Map();
+    for (const [last, state] of states) for (const run of runs) {
+      let { cost } = state, from = last, here = p;
+      for (const v of run) {
+        const to = heading(here, v);
+        if (from >= 0 && to !== from) cost += to === (from ^ 1) ? 10 : 1;
+        from = to; here = v;
+      }
+      if (cost < (next.get(from)?.cost ?? Infinity)) next.set(from, { points: [...state.points, ...run], cost });
+    }
+    states = next;
+  }
+  const { points } = [...states.values()].reduce((a, b) => b.cost < a.cost ? b : a);
+  const straight = (a: Point, b: Point, c: Point) => [0, 1].some(k => a[k] === b[k] && b[k] === c[k]);
+  return points.filter((v, i) => !i || i === points.length - 1 || !straight(points[i - 1], v, points[i + 1]));
+}
+
 export function avoidBodies(a: Point, b: Point, bodies: readonly Body[], clearance = BODY_CLEARANCE, limit = 48): Point[] {
   if (Math.hypot(b[0] - a[0], b[1] - a[1]) < EPS) return [];
   const room = clearances(a, b, bodies, clearance);
@@ -65,7 +98,8 @@ export function avoidBodies(a: Point, b: Point, bodies: readonly Body[], clearan
     return [Number(q[0].toFixed(6)), Number(q[1].toFixed(6))];
   };
   const ea = escape(a, b), eb = escape(b, a), ends = [ea, eb].filter((p, i) => p !== (i ? b : a));
-  if (!grown.some(r => crossesBody(ea, eb, r))) return ends;
+  const square = (via: Point[]) => squared([a, ...via, b], grown.map(r => ({ x: r.x + 2 * HAIR, y: r.y + 2 * HAIR, w: r.w - 4 * HAIR, h: r.h - 4 * HAIR }))).slice(1, -1).map(p => [Number(p[0].toFixed(6)), Number(p[1].toFixed(6))] as Point);
+  if (!grown.some(r => crossesBody(ea, eb, r))) return square(ends);
   const margin = Math.max(10, Math.hypot(eb[0] - ea[0], eb[1] - ea[1]) / 2);
   const x0 = Math.min(ea[0], eb[0]) - margin, x1 = Math.max(ea[0], eb[0]) + margin, y0 = Math.min(ea[1], eb[1]) - margin, y1 = Math.max(ea[1], eb[1]) + margin;
   const near = grown.length <= limit ? grown : grown.filter(r => r.x < x1 && r.x + r.w > x0 && r.y < y1 && r.y + r.h > y0);
@@ -91,7 +125,7 @@ export function avoidBodies(a: Point, b: Point, bodies: readonly Body[], clearan
   if (cost[1] === Infinity) return ends;
   const path: Point[] = [];
   for (let k = 1; k >= 0; k = from[k]) path.unshift(nodes[k]);
-  return path.filter(p => p !== a && p !== b).map(p => [Number(p[0].toFixed(6)), Number(p[1].toFixed(6))] as Point);
+  return square(path.filter(p => p !== a && p !== b));
 }
 
 function rounded(points: Point[]): Point[] {
@@ -323,13 +357,23 @@ export function findCrossings(geometry: WireGeometry[]): Crossing[] {
         const key = `${q.wire}:${wi}:${point[0].toFixed(5)}:${point[1].toFixed(5)}`;
         if (found.has(key)) continue; found.add(key);
         const top = (g.wire.z ?? 0) >= (other.wire.z ?? 0);
-        result.push({ point, over: top ? g.wire.id : other.wire.id, under: top ? other.wire.id : g.wire.id, segment: top ? s.index : q.index, t: top ? t : u });
+        result.push({ point, over: top ? g.wire.id : other.wire.id, under: top ? other.wire.id : g.wire.id, segment: top ? s.index : q.index, t: top ? t : u, underSegment: top ? q.index : s.index, underT: top ? u : t });
       }
       const id = segments.length; segments.push(s);
       for (const key of keys) { let bucket = grid.get(key); if (!bucket) grid.set(key, bucket = []); bucket.push(id); }
     }
   }
   markCrowded(result);
+  // An arc needs room beside the wire as well.
+  for (const c of result) if (!c.crowded) {
+    const [x, y] = c.point, near = [x - HOP_ROOM, x + HOP_ROOM].flatMap(u => [y - HOP_ROOM, y + HOP_ROOM].map(v => `${Math.floor(u / 8)},${Math.floor(v / 8)}`));
+    c.crowded = [...new Set(near)].some(key => grid.get(key)?.some(id => {
+      const { wire, a, b } = segments[id], { id: owner } = geometry[wire].wire; if (owner === c.over || owner === c.under) return false;
+      const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+      const gap = Math.hypot(a[0] + t * dx - x, a[1] + t * dy - y); return gap > EPS && gap < HOP_ROOM;
+    }));
+  }
+  orderCrowded(result, geometry);
   return result;
 }
 
@@ -347,13 +391,43 @@ function markCrowded(crossings: Crossing[]) {
   }
 }
 
-const SCALE = 10, HOP_RADIUS = 0.45, HALO_REACH = 0.7;
+/** The wire that crosses the tighter or longer row passes over all of it, unless the stack order says otherwise. */
+function orderCrowded(crossings: Crossing[], geometry: WireGeometry[]) {
+  const crowded = crossings.filter(c => c.crowded); if (!crowded.length) return;
+  const shapes = new Map(geometry.map(g => [g.wire.id, { z: g.wire.z ?? 0, lengths: runLengths(g) }])), marks = new Map<string, { at: number; crossing: Crossing }[]>();
+  for (const c of crossings) for (const [id, segment, t] of [[c.over, c.segment, c.t], [c.under, c.underSegment, c.underT]] as const) {
+    const { lengths } = shapes.get(id)!, mark = { at: lengths[segment] + t * (lengths[segment + 1] - lengths[segment]), crossing: c }, list = marks.get(id);
+    if (list) list.push(mark); else marks.set(id, [mark]);
+  }
+  const rows = new Map<string, Map<Crossing, { gap: number; count: number }>>();
+  for (const [id, list] of marks) {
+    list.sort((a, b) => a.at - b.at);
+    const row = new Map<Crossing, { gap: number; count: number }>();
+    for (let from = 0, to = 0; from < list.length; from = to) {
+      for (to = from + 1; to < list.length && list[to].at - list[to - 1].at < 2 * HOP_RADIUS;) to++;
+      for (let i = from; i < to; i++) row.set(list[i].crossing, { count: to - from, gap: Math.min(list[i].at - (list[i - 1]?.at ?? -Infinity), (list[i + 1]?.at ?? Infinity) - list[i].at) });
+    }
+    rows.set(id, row);
+  }
+  for (const c of crowded) {
+    if (shapes.get(c.over)!.z !== shapes.get(c.under)!.z) continue;
+    const over = rows.get(c.over)!.get(c)!, under = rows.get(c.under)!.get(c)!;
+    if (Math.abs(over.gap - under.gap) > 0.05 ? under.gap < over.gap : under.count > over.count) Object.assign(c, { over: c.under, under: c.over, segment: c.underSegment, t: c.underT, underSegment: c.segment, underT: c.t });
+  }
+}
+
+/** Distance along the wire at every point. */
+function runLengths(g: WireGeometry): number[] {
+  const lengths = [0];
+  for (let i = 1; i < g.points.length; i++) lengths.push(lengths[i - 1] + Math.hypot(g.points[i][0] - g.points[i - 1][0], g.points[i][1] - g.points[i - 1][1]));
+  return lengths;
+}
+
+const SCALE = 10, HOP_RADIUS = 0.45, HOP_ROOM = 0.6, BRIDGE_REACH = 0.3, HALO_REACH = 0.7;
 interface Hop { at: number; arc: boolean; crowded: boolean }
 /** Distance along the wire for every hop. Crowded hops and hops on bends stay flat, because their arcs would run together. */
 function measureHops(g: WireGeometry, hops: Crossing[]) {
-  const lengths = [0];
-  for (let i = 1; i < g.points.length; i++) lengths.push(lengths[i - 1] + Math.hypot(g.points[i][0] - g.points[i - 1][0], g.points[i][1] - g.points[i - 1][1]));
-  const total = lengths.at(-1)!;
+  const lengths = runLengths(g), total = lengths.at(-1)!;
   const at = (distance: number): Point => {
     let i = 1; while (i < lengths.length - 1 && lengths[i] < distance) i++;
     if (lengths.length === 1) return g.points[0];
@@ -384,16 +458,20 @@ function measureHops(g: WireGeometry, hops: Crossing[]) {
   return { total, list, trace };
 }
 
-/** Background strokes that cut the lower wires, limited to isolated crossings: in a bundle they would erase the lower wire. */
-export function haloPath(g: WireGeometry, hops: Crossing[]): string {
+/** Stretches of the wire within a distance of the given hops. */
+function stretches(g: WireGeometry, hops: Crossing[], wanted: (hop: Hop) => boolean, reach: number): string {
   const { total, list, trace } = measureHops(g, hops), spans: Point[] = [];
-  for (const { at, crowded } of list) {
-    if (crowded) continue;
-    const from = Math.max(0, at - HALO_REACH), to = Math.min(total, at + HALO_REACH), last = spans.at(-1);
+  for (const hop of list) {
+    if (!wanted(hop)) continue;
+    const from = Math.max(0, hop.at - reach), to = Math.min(total, hop.at + reach), last = spans.at(-1);
     if (last && from <= last[1]) last[1] = to; else spans.push([from, to]);
   }
   return spans.map(([from, to]) => trace(from, to)).join(" ");
 }
+/** Background strokes that cut the lower wire at isolated crossings, so parallel neighbours stay whole. */
+export const haloPath = (g: WireGeometry, hops: Crossing[]) => stretches(g, hops, hop => !hop.crowded, HALO_REACH);
+/** Stretches that pass over a tight row. They are drawn above all wires, because the wire can pass under others elsewhere. */
+export const bridgePath = (g: WireGeometry, hops: Crossing[]) => stretches(g, hops, hop => hop.crowded, BRIDGE_REACH);
 
 export function wirePath(g: WireGeometry, hops: Crossing[] = []): string {
   if (!hops.length) {

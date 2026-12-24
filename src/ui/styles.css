@@ -648,7 +648,9 @@ body.sb-capturing .sb-pane { border-radius: 0; }
 .cv-wire:hover { opacity: 1; }
 @media (prefers-reduced-motion: no-preference) { .cv-wire .cv-wire-line { transition: stroke-width .12s; } }
 .cv-wire-halo { fill: none; stroke: var(--sb-bg); stroke-width: 4.6; stroke-linecap: butt; stroke-linejoin: round; pointer-events: none; }
-.cv-routing-preview .cv-wire-halo { visibility: hidden; }
+.cv-wire-bridge { pointer-events: none; }
+.cv-wire-bridge .cv-wire-line { filter: none; }
+.cv-routing-preview .cv-wire-halo, .cv-routing-preview .cv-wire-bridge { visibility: hidden; }
 .cv-wire-line { stroke-linejoin: round; pointer-events: none; }
 .cv-wire.cv-net-dim { opacity: .22; }
 .cv-wire.cv-net-selected .cv-wire-line { stroke-width: 3; }
