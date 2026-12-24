@@ -65,7 +65,7 @@ test("headless browser measures a stable canvas and wrapping properties", { skip
     return node && Object.assign(node, { addEventListener() {} });
   };
   props.querySelector = input;
-  const view = Object.assign(Object.create(CircuitView.prototype), { doc, selected: "U1", extra: [], remoteMcus: new Map(), root: { querySelector: () => props } });
+  const view = Object.assign(Object.create(CircuitView.prototype), { doc, selected: "U1", extra: [], remoteMcus: new Map(), modelReports: new Map(), root: { querySelector: () => props } });
   view.renderProps();
   const directory = mkdtempSync(join(import.meta.dirname, ".headless-layout-"));
   try {
@@ -116,5 +116,5 @@ test("headless browser measures a stable canvas and wrapping properties", { skip
     assert.ifError(result.error);
     assert.equal(result.status, 0);
     assert.equal(result.stdout.match(/<body[^>]*data-result="([^"]+)"/)?.[1], "pass");
-  } finally { rmSync(directory, { recursive: true, force: true }); }
+  } finally { rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
