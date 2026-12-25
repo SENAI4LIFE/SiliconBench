@@ -1149,7 +1149,7 @@ const espLicence = "Espressif reference design; no explicit hardware licence sta
 export const espCadLicence = "Espressif reference design package (schematic, PADS layout, Gerber, BOM); no licence file is included in the package.";
 const espStyle = (type: string, w: number, gap: number, count: number): BoardStyle => ({
   color: "#202326", finish: "matte", outline: rectangularOutline(w, gap + 1), holes: [],
-  headers: [[-0.5, -0.5, count, 1], [-0.5, gap - 0.5, count, 1]],
+  headers: [[-0.5, gap - 0.5, count, 1], [-0.5, -0.5, count, 1]],
   silk: [{ x: w / 2, y: gap / 2, text: type, size: 0.28 }],
   components: sourcedComponents(type)
 });

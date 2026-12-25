@@ -294,6 +294,18 @@ test("C3 fitted pull-up is on GPIO8 and a released enable button returns high", 
   assert.ok(Math.abs(pressed.branchCurrents["b.R5"]!+.00033)<1e-6,"10k pull-up current follows the schematic");
 });
 
+test("each header strip and its tooltip cover the pins of that connector", () => {
+  for (const def of CATALOG.filter(d => d.style?.components?.some(c => c.headerIndex !== undefined))) {
+    for (const c of def.style!.components!.filter(c => c.headerIndex !== undefined)) {
+      const [x, y, w, h] = def.style!.headers[c.headerIndex!];
+      const pins = def.pins.filter(p => p.x > x && p.x < x + w && p.y > y && p.y < y + h);
+      assert.ok(pins.length > 0, `${def.type} ${c.ref}`);
+      if (/^J\d+_/.test(pins[0].id)) assert.ok(pins.every(p => p.id.startsWith(c.ref + "_")), `${def.type} ${c.ref}`);
+      else assert.ok(Math.abs(y + h / 2 - c.y) < 0.6, `${def.type} ${c.ref}`);
+    }
+  }
+});
+
 test("regulator diagnostics preserve the published device ratings",()=>{
   const v4=CATALOG.find(d=>d.type==="esp32-devkitc-v4")!;
   assert.equal(v4.style!.components!.find(c=>c.ref==="U2")!.dc!.maxAmps,1);
