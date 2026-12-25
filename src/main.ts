@@ -367,7 +367,15 @@ function buildHelp(el: HTMLElement) {
     <h3>${t("Limits")}</h3><ul><li>${t("Synchronous logic with one rising-edge clock.")}</li><li>${t("Simulated peripherals: switches, buttons, LEDs and 7-segment displays. Video, audio, memories and expansion headers are drawn but not simulated.")}</li><li>${t("Sized X literals are converted to zero; Z literals are rejected.")}</li></ul>
     <h3>${t("Licences")}</h3><p>${t("SiliconBench is open source under the MIT License. The Arduino and iCEBreaker layouts are under CC BY-SA 4.0.")}</p>
     <details><summary>${t("Copyright and licence notices")}</summary><pre class="sb-cmd" data-notices tabindex="0"></pre></details></div>`;
-  void import("../THIRD-PARTY-NOTICES.txt?raw").then(notices => { $(el, "[data-notices]").textContent = notices.default; });
+  void licenceNotices().then(text => { $(el, "[data-notices]").textContent = text; });
+}
+
+async function licenceNotices(): Promise<string> {
+  const text = (await import("../THIRD-PARTY-NOTICES.txt?raw")).default;
+  if (!("__TAURI_INTERNALS__" in window)) return text;
+  // The desktop app also links Rust libraries. It answers index.html for a file that is missing.
+  const crates = await fetch("crate-notices.txt");
+  return crates.headers.get("content-type")?.startsWith("text/plain") ? `${text}\n\n${await crates.text()}` : text;
 }
 
 void start();

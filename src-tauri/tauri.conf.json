@@ -7,7 +7,7 @@
     "frontendDist": "../dist",
     "devUrl": "http://127.0.0.1:5173",
     "beforeDevCommand": "npm run dev",
-    "beforeBuildCommand": "npm run build"
+    "beforeBuildCommand": "npm run build && node tools/build/crate-notices.mjs"
   },
   "app": {
     "windows": [{ "label": "main", "title": "SiliconBench", "width": 1400, "height": 900, "minWidth": 360, "minHeight": 480, "dragDropEnabled": false }],

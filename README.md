@@ -632,7 +632,7 @@ The drawings of the other boards are original.
 | Tauri | MIT or Apache-2.0 |
 | Espressif QEMU (separate program, not bundled) | GPL-2.0 |
 
-[THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) holds the copyright notices of the layouts and libraries. The Help page shows them, and every single-file and exported page carries them.
+[THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) holds the copyright notices of the layouts and libraries. The Help page shows them, with those of the Rust libraries in the desktop app, and every single-file and exported page carries them.
 
 Product names and trademarks belong to their owners and only identify the hardware. SiliconBench is not affiliated with these companies or endorsed by them.
 
@@ -660,7 +660,7 @@ SiliconBench/
 │   └── main.ts             app shell
 ├── tools/
 │   ├── bridges/            GHDL, Arduino CLI, FPGA programmer and ESP32 bridges
-│   ├── build/              single-file build, viewer template and desktop copy
+│   ├── build/              single-file build, viewer template, Rust notices and desktop copy
 │   ├── ci/                 toolchain integration runs
 │   ├── cli/                project packaging, test command, JUnit schema, equivalence check
 │   ├── mcp/                MCP server and its tools
