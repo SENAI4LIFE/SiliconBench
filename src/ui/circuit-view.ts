@@ -1634,7 +1634,7 @@ export class CircuitView {
   private setTool(tool: Tool) {
     this.seatingPreview = null; this.seatingIndex = null;
     this.tool = tool; this.placing = null; this.wireFrom = null; this.overlay.innerHTML = "";
-    this.root.querySelectorAll<HTMLElement>("[data-tool]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tool === tool)));
+    this.root.querySelectorAll<HTMLElement>("button[data-tool]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tool === tool)));
     this.root.querySelectorAll<HTMLElement>("[data-place]").forEach((b) => b.classList.remove("cv-active"));
     $(this.root, ".cv-canvas").dataset.tool = tool;
     $(this.root, "[data-solder-set]").hidden = tool !== "solder";
@@ -1842,7 +1842,7 @@ export class CircuitView {
     canvas.dataset.tool = this.tool;
     $(this.root, "[data-act=fit]").onclick = () => { this.userView = false; this.fit(); };
     if (!(typeof __VIEWER_BUILD__ !== "undefined" && __VIEWER_BUILD__) && !this.bench.viewer) {
-    this.root.querySelectorAll<HTMLElement>("[data-tool]").forEach((b) => { b.onclick = () => this.setTool(b.dataset.tool as Tool); });
+    this.root.querySelectorAll<HTMLElement>("button[data-tool]").forEach((b) => { b.onclick = () => this.setTool(b.dataset.tool as Tool); });
     this.root.querySelectorAll<HTMLElement>("[data-color]").forEach((b) => { b.onclick = () => { this.wireColor = b.dataset.color!; this.root.querySelectorAll("[data-color]").forEach((o) => o.setAttribute("aria-pressed", String(o === b))); const w = this.doc.wires.find((q) => q.id === this.selected); if (w) { this.snapshot(); w.color = this.wireColor; this.changed(); } }; });
     $<HTMLSelectElement>(this.root, "[data-wire-default]").onchange = e => { this.wireStyle = (e.target as HTMLSelectElement).value as WireStyle; };
     this.root.querySelectorAll<HTMLInputElement>("[data-kit-colour]").forEach(input => { input.onchange = () => { this.kitColours[Number(input.dataset.kitColour)] = input.value; }; });

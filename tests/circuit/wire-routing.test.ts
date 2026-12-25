@@ -130,15 +130,15 @@ class Surface extends EventTarget {
   nodes = new Map<string, Surface>();
   classList = { add() {}, remove() {}, toggle() {}, contains() { return false; } };
   querySelector(s: string): Surface { if (!this.nodes.has(s)) this.nodes.set(s, new Surface()); return this.nodes.get(s)!; }
-  querySelectorAll(): Surface[] { return []; }
+  querySelectorAll(_selector: string): Surface[] { return []; }
   closest(_selector: string): Surface | null { return null; }
   setAttribute() {} focus() {} setPointerCapture() {} appendChild() {}
   getBoundingClientRect() { return { left: 0, top: 0, width: 500, height: 400 }; }
   emit(type: string, data: Record<string, unknown>) { const e = new Event(type, { cancelable: true }); Object.assign(e, data); this.dispatchEvent(e); }
 }
 
-function editor() {
-  const root = new Surface(), canvas = root.querySelector(".cv-canvas"), doc = circuit();
+function editor(root = new Surface()) {
+  const canvas = root.querySelector(".cv-canvas"), doc = circuit();
   doc.parts.push({ id: "s", type: "resistor", x: 10, y: 0 });
   doc.wires = [{ id: "w", a: "r:1", b: "s:1", color: "#123456" }, { id: "other", a: "r:2", b: "s:2", color: "#123456" }];
   const pins = [{ key: "r:1", x: 0, y: 0 }, { key: "r:2", x: 4, y: 0 }, { key: "s:1", x: 10, y: 0 }, { key: "s:2", x: 14, y: 0 }];
@@ -158,6 +158,20 @@ test("toolbar actions target selected wires, are atomic undo steps and invalidat
   Reflect.get(root.querySelector("[data-act=net-colours]"), "onclick")();
   assert.equal(view.undo.length, 2); assert.ok(view.doc.wires.every((w: WireInst) => w.color !== "#123456"));
   view.selected = null; Reflect.get(root.querySelector("[data-act=tidy]"), "onclick")(); assert.ok(view.doc.wires.every((w: WireInst) => w.style === "orthogonal"));
+});
+
+test("two clicks with the Wire tool join two pins", () => {
+  const root = new Surface(), canvas = root.querySelector(".cv-canvas"), button = new Surface();
+  button.dataset.tool = "wire";
+  // As in a browser, the bare attribute selector also matches the canvas, which carries the tool name for its cursor.
+  root.querySelectorAll = selector => selector === "button[data-tool]" ? [button] : selector === "[data-tool]" ? [button, canvas] : [];
+  const { view } = editor(root), before = view.doc.wires.length;
+  const click = (target: Surface, x = 0) => { target.emit("pointerdown", { pointerId: 1, clientX: x, clientY: 0 }); target.emit("pointerup", { pointerId: 1, clientX: x, clientY: 0 }); Reflect.get(target, "onclick")?.(); };
+  click(button); assert.equal(view.tool, "wire");
+  click(canvas, 0); assert.equal(view.wireFrom.key, "r:1");
+  click(canvas, 140); assert.equal(view.wireFrom, null);
+  assert.equal(view.doc.wires.length, before + 1);
+  assert.deepEqual([view.doc.wires.at(-1).a, view.doc.wires.at(-1).b], ["r:1", "s:2"]);
 });
 
 test("dragging a selected segment creates one snapped bend and one undo step; handles move and delete", context => {
