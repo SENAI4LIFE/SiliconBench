@@ -35,7 +35,7 @@ Simulator of synthesised FPGA designs on virtual development boards, run cycle b
 </p>
 <p align="center">
   <img src="docs/readme-assets/screenshots/3d-analyser.png" width="396" alt="3D view of the board under its acrylic cover with the USB and power cables plugged in, next to the logic analyser.">
-  <img src="docs/readme-assets/screenshots/library.png" width="396" alt="Library tab with board cards showing each board, its processor, licence and links to the schematic and design files.">
+  <img src="docs/readme-assets/screenshots/library.png" width="396" alt="Library tab with eight board cards: picture, size, processor, what is simulated and a pinout button.">
 </p>
 
 ## Quick start
