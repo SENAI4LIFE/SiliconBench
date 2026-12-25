@@ -229,7 +229,7 @@ test("performance 3: electrical partitions update incrementally and AVR input re
   const evaluator = createEvaluator(doc,buildNets(doc)); evaluator.update();assert.equal(evaluator.update().evaluated,0);
   assert.equal(evaluator.update({drive:new Map([["u:D13",1]])}).evaluated,1);
   const runtime = new CircuitRuntime();runtime.configure(doc);runtime.update({powered:true,running:true,testing:false,pins:{}});runtime.advance(0.01,1000);
-  const uno = runtime.mcus.get("u")!.uno!;assert.equal(uno.cpu.data[16]&4,4);assert.equal(uno.cpu.data[17]&4,0);assert.equal(runtime.packet().mcus.length,1);
+  const uno = runtime.mcus.get("u")!.avr!;assert.equal(uno.cpu.data[16]&4,4);assert.equal(uno.cpu.data[17]&4,0);assert.equal(runtime.packet().mcus.length,1);
 });
 
 test("performance 4: zero AVR budget executes nothing and preserves timing debt", () => {

@@ -26,7 +26,7 @@ import { bridgePath, coloursByNet, findCrossings, haloPath, routeWires, tidyWire
 import { WIRE_ROUTE_LIMIT, type WireStyle } from "../circuit/model.ts";
 import { SEGMENTS, type CircuitState, type SimInput } from "../circuit/sim.ts";
 import { ALLOYS, AMBIENT, heatColor, MAX_MOLTEN, solderAt, TAU, WETTING_MARGIN, type Alloy } from "../circuit/solder.ts";
-import { UNO_PINS } from "../mcu/avr.ts";
+import { AVR_BOARDS } from "../mcu/avr-boards.ts";
 import { Esp32Link } from "../mcu/esp32-link.ts";
 import { $, esc, storage, svg } from "./dom.ts";
 import { bridgeAddress } from "./bridge-address.ts";
@@ -1391,11 +1391,12 @@ export class CircuitView {
 
   private instrumentSnapshot(): InstrumentSnapshot {
     const drive = this.drive(), weak = new Map<string, 0 | 1>(), opaquePins = new Set<string>();
-    for (const p of this.doc.parts) if (this.def(p)?.role === "avr") {
-      for (const pin of this.def(p)?.pins ?? []) {
+    for (const p of this.doc.parts) {
+      const board = AVR_BOARDS.get(p.type);
+      if (board) for (const pin of this.def(p)?.pins ?? []) {
         const name = pin.label ?? pin.id, key = pinKey(p.id, pin.id);
         if (name === "RESET") weak.set(key, 1);
-        if (!Object.hasOwn(UNO_PINS, name)) continue;
+        if (!Object.hasOwn(board.pins, name)) continue;
         if (this.remote && this.doc.firmware?.[p.id]) opaquePins.add(key);
       }
     }

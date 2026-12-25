@@ -1,4 +1,4 @@
-import { UNO_PINS } from "../mcu/avr.ts";
+import { UNO_PINS } from "../mcu/avr-boards.ts";
 import { toIntelHex } from "../hw/stk500.ts";
 import { AvrAssembler } from "./avr-asm.ts";
 import type { EmbeddedModel, QuantModel } from "./model.ts";

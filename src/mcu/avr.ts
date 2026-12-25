@@ -1,9 +1,9 @@
-import { adcConfig, AVREEPROM, EEPROMMemoryBackend, AVRADC, avrInstruction, AVRIOPort, AVRSPI, AVRTimer, AVRTWI, AVRUSART, CPU, PinState, portBConfig, portCConfig, portDConfig, timer0Config, timer1Config, spiConfig, timer2Config, twiConfig, usart0Config } from "avr8js";
+import { AVREEPROM, EEPROMMemoryBackend, AVRADC, avrInstruction, AVRIOPort, AVRSPI, AVRTimer, AVRTWI, AVRUSART, CPU, PinState } from "avr8js";
+import { UNO, type AvrBoard } from "./avr-boards.ts";
 
-export const UNO_HZ = 16_000_000;
-const FLASH = 0x8000;
+export const UNO_HZ = UNO.hz;
 
-export function parseHex(text: string, size = FLASH): Uint8Array {
+export function parseHex(text: string, size = UNO.flash): Uint8Array {
   const out = new Uint8Array(size).fill(0xff);
   let base = 0, records = 0, ended = false;
   for (const raw of text.split(/\r?\n/)) {
@@ -35,32 +35,25 @@ const reverseBits = (v: number) => { let r = 0; for (let i = 0; i < 8; i++) r |=
 /** Each I²C phase returns true for ACK. */
 export interface I2cTarget { start(): void; stop(): void; connect(address: number, write: boolean): boolean; write(byte: number): boolean }
 
-export type UnoPinState = "high" | "low" | "input" | "pullup";
-
-export const UNO_PINS: Record<string, ["B" | "C" | "D", number]> = (() => {
-  const m: Record<string, ["B" | "C" | "D", number]> = {};
-  for (let i = 0; i < 8; i++) m[`D${i}`] = ["D", i];
-  for (let i = 8; i < 14; i++) m[`D${i}`] = ["B", i - 8];
-  for (let i = 0; i < 6; i++) m[`A${i}`] = ["C", i];
-  return m;
-})();
+export type AvrPinState = "high" | "low" | "input" | "pullup";
 
 /** The host serial buffer fits a few seconds of RGB565 video. */
 export const SERIAL_QUEUE_LIMIT = 16 << 20;
-export class AvrUno {
+export class Avr {
+  readonly board: AvrBoard;
   cpu!: CPU;
-  private ports!: Record<"B" | "C" | "D", AVRIOPort>;
+  private ports!: Record<string, AVRIOPort>;
   serial = "";
   serialOffset = 0;
   serialStartsLine = true;
   private adc!: AVRADC;
   onSerial: ((s: string) => void) | null = null;
 
-  readonly eeprom = new EEPROMMemoryBackend(1024);
+  readonly eeprom: EEPROMMemoryBackend;
   onGPIOChange: (() => void) | null = null;
-  /** SDA=A4, SCL=A5. An empty bus NACKs all addresses. */
+  /** An empty bus NACKs all addresses. */
   i2c: I2cTarget[] = [];
-  /** D13=SCK, D11=MOSI, D12=MISO. An undriven MISO reads 0xFF. */
+  /** An undriven MISO reads 0xFF. */
   spi: ((latched: number) => number) | null = null;
   private usart!: AVRUSART;
   private rxQueue: Uint8Array[] = []; private rxHead = 0; private rxPending = 0;
@@ -73,25 +66,26 @@ export class AvrUno {
   get pendingCycles() { return Math.max(0, this.targetCycles - this.cpu.cycles); }
   get speedRatio() { return this.targetCycles ? Math.min(1, this.cpu.cycles / this.targetCycles) : 1; }
 
-  constructor(hex: string) { this.flash = parseHex(hex); this.reset(); }
+  constructor(hex: string, board: AvrBoard) {
+    this.board = board; this.eeprom = new EEPROMMemoryBackend(board.eeprom); this.flash = parseHex(hex, board.flash); this.reset();
+  }
 
   diagnostic: string | null = null;
 
   reset(external = false) {
-    const retained = external ? this.cpu?.data.slice(0x100) : undefined;
+    const { board } = this, [ram, ramEnd] = board.sram;
+    const retained = external ? this.cpu?.data.slice(ram) : undefined;
     const cause = external ? (this.cpu?.data[0x54] ?? 0) | 2 : 1;
     this.diagnostic = null;
-    this.cpu = new CPU(new Uint16Array(this.flash.buffer), 2048);
-    if (retained) this.cpu.data.set(retained, 0x100);
+    this.cpu = new CPU(new Uint16Array(this.flash.buffer), ramEnd + 1 - 0x100); // avr8js adds 0x100 bytes of registers
+    if (retained) this.cpu.data.set(retained, ram);
     this.cpu.data[0x54] = cause;
     this.targetCycles = 0;
-    new AVREEPROM(this.cpu, this.eeprom);
-    new AVRTimer(this.cpu, timer0Config);
-    new AVRTimer(this.cpu, timer1Config);
-    new AVRTimer(this.cpu, timer2Config);
-    this.adc = new AVRADC(this.cpu, adcConfig);
+    new AVREEPROM(this.cpu, this.eeprom, board.eepromRegisters);
+    for (const timer of board.timers) new AVRTimer(this.cpu, timer);
+    this.adc = new AVRADC(this.cpu, board.adc);
     // ATmega328P §19 and SSD1306 §8.1.3: rising-edge sampling shifts modes 1 and 2 one bit late.
-    const spi = new AVRSPI(this.cpu, spiConfig, UNO_HZ);
+    const spi = new AVRSPI(this.cpu, board.spi, board.hz);
     let previous = 0;
     spi.onByte = (value) => {
       const ordered = spi.dataOrder === "lsbFirst" ? reverseBits(value) : value;
@@ -100,10 +94,10 @@ export class AvrUno {
       const back = this.spi?.(latched) ?? 0xff;
       this.cpu.addClockEvent(() => spi.completeTransfer(back), spi.transferCycles);
     };
-    const twi = new AVRTWI(this.cpu, twiConfig, UNO_HZ);
+    const twi = new AVRTWI(this.cpu, board.twi, board.hz);
     let current: I2cTarget[] = [];
     // ATmega328P §21.5.2: SCL = F_CPU / (16 + 2 × TWBR × prescaler). START takes one clock and each byte takes nine.
-    const after = (periods: number, done: () => void) => this.cpu.addClockEvent(done, Math.max(1, Math.round(periods * UNO_HZ / twi.sclFrequency)));
+    const after = (periods: number, done: () => void) => this.cpu.addClockEvent(done, Math.max(1, Math.round(periods * board.hz / twi.sclFrequency)));
     twi.eventHandler = {
       start: () => { current = []; this.i2c.forEach(d => d.start()); after(1, () => twi.completeStart()); },
       stop: () => { this.i2c.forEach(d => d.stop()); current = []; twi.completeStop(); }, // the hardware accepts a new START while STOP is on the bus
@@ -118,9 +112,10 @@ export class AvrUno {
     };
     const adcRead = this.adc.onADCRead;
     this.adc.onADCRead = input => { if (!(this.cpu.data[0x7c] & 0xc0)) this.unsupported("external AREF"); else adcRead(input); };
-    this.ports = { B: new AVRIOPort(this.cpu, portBConfig), C: new AVRIOPort(this.cpu, portCConfig), D: new AVRIOPort(this.cpu, portDConfig) };
+    this.ports = Object.fromEntries(Object.entries(board.ports).map(([name, registers]) => [name, new AVRIOPort(this.cpu, registers)]));
     for (const port of Object.values(this.ports)) port.addListener(() => this.onGPIOChange?.());
-    const usart = this.usart = new AVRUSART(this.cpu, usart0Config, UNO_HZ);
+    const [usart] = board.usarts.map(registers => new AVRUSART(this.cpu, registers, board.hz));
+    this.usart = usart;
     this.rxQueue = []; this.rxHead = 0; this.rxPending = 0;
     usart.onRxComplete = () => this.pumpRx();
     usart.onByteTransmit = (b) => {
@@ -137,10 +132,12 @@ export class AvrUno {
     this.pumpRx();
   }
   get serialPending() { return this.rxPending; }
-  /** Equal snapshots imply equal pin drive, including RESET. */
-  driveSignature(mask: readonly [number, number, number]): string {
-    const d = this.cpu.data;
-    return `${this.resetHeld ? 1 : 0}.${(d[0x24] | d[0x25] << 8) & ~(mask[0] | mask[0] << 8)}.${(d[0x27] | d[0x28] << 8) & ~(mask[1] | mask[1] << 8)}.${(d[0x2a] | d[0x2b] << 8) & ~(mask[2] | mask[2] << 8)}`;
+  /** Equal snapshots imply equal drive, including RESET, on the pins outside the mask (bits by port). */
+  driveSignature(mask: Readonly<Record<string, number>>): string {
+    const { data } = this.cpu, { ports } = this.board;
+    let signature = this.resetHeld ? "1" : "0";
+    for (const name in ports) { const keep = ~(mask[name] ?? 0); signature += `.${data[ports[name].DDR] & keep | (data[ports[name].PORT] & keep) << 8}`; }
+    return signature;
   }
   private pumpRx() {
     if (!this.rxPending || this.usart.rxBusy) return;
@@ -157,7 +154,7 @@ export class AvrUno {
   /** Wall-clock budget can stop a simulated interval early. */
   run(ms: number, budgetMs = 12): number {
     if (this.resetHeld) return this.cpu.cycles;
-    this.targetCycles += UNO_HZ * Math.max(0, ms) / 1000;
+    this.targetCycles += this.board.hz * Math.max(0, ms) / 1000;
     if (!(budgetMs > 0) || this.diagnostic) return this.cpu.cycles;
     const target = Math.floor(this.targetCycles);
     const stop = performance.now() + budgetMs;
@@ -174,25 +171,27 @@ export class AvrUno {
     return this.cpu.cycles;
   }
 
-  pin(name: string): UnoPinState | null {
-    const p = UNO_PINS[name];
+  pin(name: string): AvrPinState | null {
+    const p = this.board.pins[name];
     if (!p) return null;
     if (this.resetHeld) return "input";
     const s = this.ports[p[0]].pinState(p[1]);
     return s === PinState.High ? "high" : s === PinState.Low ? "low" : s === PinState.InputPullUp ? "pullup" : "input";
   }
 
-  /** Nano ADC-only inputs are A6 and A7. */
-  setAnalog(channel: number, volts: number) { if (channel >= 0 && channel < 8) this.adc.channelValues[channel] = volts; }
+  /** Pin An is ADC channel n. A6 and A7 of the Nano are inputs of the ADC only. */
+  setAnalog(channel: number, volts: number) { if (channel >= 0 && channel < this.board.adc.numChannels) this.adc.channelValues[channel] = volts; }
 
   private unsupported(feature: string) { this.diagnostic ??= feature; }
 
   setReferences(avcc: number, aref: number | null) { this.adc.avcc = avcc; this.adc.aref = aref ?? NaN; }
 
   setInput(name: string, high: boolean, volts = high ? 5 : 0) {
-    const p = UNO_PINS[name];
+    const p = this.board.pins[name];
     if (!p) return;
     this.ports[p[0]].setPin(p[1], high);
-    if (p[0] === "C") this.adc.channelValues[p[1]] = volts;
+    if (name[0] === "A") this.setAnalog(Number(name.slice(1)), volts);
   }
 }
+
+export class AvrUno extends Avr { constructor(hex: string) { super(hex, UNO); } }

@@ -66,7 +66,7 @@ test("B2/B4/B10: Circuit view exchanges actual AVR nets, shares pull-ups and sam
   const d = circuit([part("u", "arduino-uno-r3")], [["u:D13", "u:D2"]]);
   d.firmware = { u: firmware([0x9a25, 0x9a2d, 0xb109, 0x982d, 0xb119, 0xcfff]) };
   const runtime = new CircuitRuntime(); runtime.configure(d);
-  const uno = runtime.mcus.get("u")!.uno!;
+  const uno = runtime.mcus.get("u")!.avr!;
   uno.run(0.01, 1e9); assert.equal(uno.cpu.data[16] & 4, 4); assert.equal(uno.cpu.data[17] & 4, 0);
   d.wires = [{ id: "w", a: "u:D2", b: "u:D3" }]; runtime.configure(d);
   uno.cpu.writeData(0x2b, 4); runtime.resolve();
