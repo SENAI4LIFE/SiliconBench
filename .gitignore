@@ -21,6 +21,7 @@ coverage/
 *.mkv
 *.gif
 frames/
+!docs/readme-assets/recordings/*.mp4
 
 *.log
 npm-debug.log*

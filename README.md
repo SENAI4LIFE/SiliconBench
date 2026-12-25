@@ -16,18 +16,22 @@ Simulator of synthesised FPGA designs on virtual development boards, run cycle b
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/readme-assets/screenshots/workbench-dark.png">
-    <img src="docs/readme-assets/screenshots/workbench-light.png" width="800" alt="SiliconBench workbench with the counter example on the Cyclone V GX Starter Kit: the top of the board with its switches, LEDs and 7-segment displays, next to the project card and the live top-level ports.">
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/readme-assets/recordings/build-circuit-still.webp">
+    <img src="docs/readme-assets/recordings/build-circuit.webp" width="800" alt="Recording: an LED, a resistor and an Arduino Nano go on a breadboard and are wired, an Arduino sketch is compiled in the Code view beside the circuit, and the LED blinks.">
   </picture>
+</p>
+<p align="center">
+  <a href="docs/readme-assets/recordings/siliconbench-tour.mp4">Full tour</a> (MP4, 1 min 35 s, captions, no sound). Compile times are cut from the recordings.
 </p>
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/readme-assets/screenshots/circuit-dark.png">
-    <img src="docs/readme-assets/screenshots/circuit.png" width="800" alt="Circuit view: an Arduino UNO wired to a resistor and a lit green LED on a half breadboard, a push button, and a perfboard with one good and one cold solder joint; the board library on the left.">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme-assets/screenshots/workbench-dark.png">
+    <img src="docs/readme-assets/screenshots/workbench-light.png" width="396" alt="SiliconBench workbench with the counter example on the Cyclone V GX Starter Kit: the top of the board with its switches, LEDs and 7-segment displays, next to the project card and the live top-level ports.">
   </picture>
-</p>
-<p align="center">
-  <img src="docs/readme-assets/screenshots/analyser.png" width="800" alt="Logic analyser with the counter example: the VCD files, trigger, navigation and cursor groups above the waveforms of sw, key, ledr, ledg and hex0 to hex3, and the port table with values at cursors A and B and the reference comparison.">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme-assets/screenshots/circuit-dark.png">
+    <img src="docs/readme-assets/screenshots/circuit.png" width="396" alt="Circuit view: an Arduino UNO writes hello, world! on a 16×2 LCD; the selected contrast potentiometer has a wiper slider in the inspector on the right, and the parts library is on the left.">
+  </picture>
 </p>
 <p align="center">
   <img src="docs/readme-assets/screenshots/3d-analyser.png" width="396" alt="3D view of the board under its acrylic cover with the USB and power cables plugged in, next to the logic analyser.">
@@ -156,6 +160,12 @@ npm run build:single
 | **Import** | PCB (KiCad, Eagle, PADS, Gerber and Excellon), boardview and glTF importers |
 | **Help** | Keyboard shortcuts and how to package a project |
 
+The same workbench on a phone:
+
+<p align="center">
+  <img src="docs/readme-assets/screenshots/phones.png" width="800" alt="Three phone screens: the 16×2 LCD circuit, the logic analyser with the waveforms of the counter example, and the 3D view of the Cyclone V GX Starter Kit.">
+</p>
+
 ## Boards and parts
 
 | Board | What is simulated |
@@ -199,6 +209,21 @@ The library has collapsible categories, accent-insensitive English/Portuguese se
 | Probe | Probe tool (`P`), click a pin or wire |
 | Serial plotter | **Serial plotter** button in the circuit toolbar |
 | Zoom and pan | Wheel or pinch; drag the background |
+
+On a perfboard every lead needs a joint. Here the first one wets, the second is released too early and stays cold, and heating it again repairs it:
+
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/readme-assets/recordings/solder-joints-still.webp">
+    <img src="docs/readme-assets/recordings/solder-joints.webp" width="800" alt="Recording: the soldering iron heats the two leads of an LED on a perfboard while a readout shows the joint temperature; after the cold joint is repaired, the green LED lights.">
+  </picture>
+</p>
+
+An LED across 5 V without a resistor exceeds its 30 mA limit and fails. The inspector states the cause, and **Replace** puts in a new one:
+
+<p align="center">
+  <img src="docs/readme-assets/screenshots/limits.png" width="800" alt="Circuit view with a cracked LED on a breadboard: the inspector reports 193.5 mA above the 30 mA absolute maximum of the LED and offers the Replace button.">
+</p>
 
 - **Live logic.** FPGA output ports drive the GPIO header, input ports read it through the constraints, and Arduino pins drive and read the same nets. Hovering a pin shows its net and level. The status line warns about shorts, joined 3.3 V and 5 V rails, LEDs or segments without a current-limiting resistor and holes still to solder.
 - **Probe.** Shows the digital logic level separately from the DC operating-point voltage, signed component-branch current and total part power. Current follows resistor pin 1 to 2 or LED anode to cathode; supply/output branch current follows the pin toward board ground (negative when delivering current). Board power is the sum of absolute terminal powers, not internal dissipation. Unknown measurements show **not modelled**.
@@ -250,6 +275,10 @@ The **Code** view holds the source of an Arduino UNO, Nano or Mega 2560 in the c
 - **Run/Pause, Reset and the serial monitor** act on the same simulation as the circuit.
 - **Show execution** samples the program counter of the emulated AVR after instruction batches of random length (500 to 1500 instructions) and marks the source lines where it was found, with the share of samples; the strongest mark is the most frequent location over the last few tenths of a second. Samples outside the sketch, such as `delay()` in `wiring.c`, are reported by file. Firmware without a line table (a loaded `.hex`, or a build without `avr-objdump`) and source edited after the build show no marks and say why. With *Show execution* off, the emulator takes no samples.
 
+<p align="center">
+  <img src="docs/readme-assets/screenshots/code.png" width="800" alt="Circuit and Code views side by side: a sketch fades an LED with a software PWM, and Show execution marks the loop lines where the processor spends its time.">
+</p>
+
 ## Embedded models
 
 A dense neural network runs as real firmware on the emulated ATmega328P. Load a `siliconbench-model` file with **Load model (.json)** in the *Firmware and serial* section of an UNO or Nano, or use `compile_model` on the MCP server. The model is quantised to int8, compiled to AVR machine code and executed on the emulated CPU, where its cycles, flash and SRAM are measured.
@@ -279,7 +308,14 @@ A dense neural network runs as real firmware on the emulated ATmega328P. Load a 
 
 The report lists flash, SRAM, inference cycles, ADC time, the loop period and the top-1 agreement between the int8 and float models on the calibration set. Inference cycles come from the emulator and count every AVR instruction at its datasheet cycle count.
 
-`public/examples/tinyml/joystick.sbproj` is a ready project: two potentiometers on A0 and A1 act as joystick axes and a 2-12-5 network lights one of five LEDs. Drag a wiper slider in the inspector to move the stick.
+`public/examples/tinyml/joystick.sbproj` is a ready project: two potentiometers on A0 and A1 act as joystick axes and a 2-12-5 network lights one of five LEDs. Drag a wiper slider in the inspector to move the stick:
+
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/readme-assets/recordings/joystick-model-still.webp">
+    <img src="docs/readme-assets/recordings/joystick-model.webp" width="800" alt="Recording: dragging the wiper sliders of two potentiometers makes the network light the right, left, up and down LEDs in turn.">
+  </picture>
+</p>
 
 ### Agents on the bench
 
@@ -296,11 +332,21 @@ Open **Logic analyser** in the view bar. Ports are sampled every clock cycle whi
 | **Navigation** | Zoom, pan, fit and follow; wheel zooms, Shift+wheel or drag pans, two fingers pinch |
 | **Cursors** | Cursors A and B with Δt and every port and reference value at each cursor |
 
+The dashed rows below are an imported reference VCD; the shaded second does not match it:
+
+<p align="center">
+  <img src="docs/readme-assets/screenshots/analyser.png" width="800" alt="Logic analyser with the counter example: the waveforms of sw, key, ledr, ledg and hex0 to hex3, each over its dashed reference, cursors A and B one second apart, and a shaded mismatch in ledg, hex0 and hex1.">
+</p>
+
 Each port keeps up to 8192 transitions. Imported files stay on the device (20 MB maximum).
 
 ## Automated tests
 
 A project can carry test suites in `tests`. They run from the **Tests** view, which can sit in a pane next to the board, in real time (at the toolbar speed) or fast. Every scenario powers the board off and on first, and any interaction with the board stops a run.
+
+<p align="center">
+  <img src="docs/readme-assets/screenshots/tests.png" width="800" alt="Tests view beside the board: 7 of 7 checks passed in 2 scenarios, with the expected values of every step.">
+</p>
 
 - **Step scenarios** list `steps`, each of which can `set` inputs, `press` a button, `run` a number of cycles and `expect` values.
 - **Replay scenarios** take the suite `stimulus`, a timeline of `[ms, input, bit string]` pin levels such as a testbench drives, and replay it between `from` and `to`. They then compare `checks` at given times. Levels go through the board's active level, so a `0` on an active-low button presses it.
@@ -359,6 +405,10 @@ A project can carry its own documentation pages in `docs`. They appear in the **
 | `fsm` | A state diagram tied to the running design. The state whose `code` equals bits `lsb`…`lsb + width - 1` of `port` is highlighted live. Each transition (`from`, `to`, `label`, optional `bend` in pixels) is clickable: it applies its `set` entries to the board inputs, then holds its `press` button for 200 ms |
 | `measurements` | A table of readings: each row has `ref`, `quantity` and `value`, with optional `pin`, `net`, `unit` and `note`. Clicking a ref centres that part in the PCB view, turning the board to its side. **Export CSV** writes the rows as RFC 4180 CSV; text a spreadsheet would run as a formula is quoted |
 
+<p align="center">
+  <img src="docs/readme-assets/screenshots/docs.png" width="800" alt="Docs view beside the board: the page of the counter example with a table of the controls, live signals and buttons that act on the board.">
+</p>
+
 Pages are edited in the app: **Edit** opens the blocks as JSON with a live preview, **Add block** inserts a template and **Add PDF** turns a PDF on the device into a page. Edits are saved in the browser, and **Restore original** goes back to the project's pages. The pages move as `docs.json`, which `package_project.py --docs` and `build-single.mjs --docs` add to a package.
 
 ## Project packages
@@ -382,6 +432,13 @@ A package (`format: "siliconbench-project"`) carries `name`, `board`, `top`, `cl
 ### Compile Verilog in the app
 
 Choose **Write Verilog** beside the drop area on the start page. Add, rename, remove or upload `.v` / `.sv` sources, paste or upload `.qsf`, `.xdc` or `.pcf` constraints, select the board, top entity and clock, then choose **Compile and simulate**. Sources are limited to 32 files, 1 MiB each and 4 MiB total; their order is the compilation order.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/readme-assets/recordings/compile-verilog-still.webp">
+    <img src="docs/readme-assets/recordings/compile-verilog.webp" width="800" alt="Recording: a Verilog module and its pin constraints are entered in the app and compiled, and a light sweeps across the ten red LEDs of the Cyclone V GX Starter Kit.">
+  </picture>
+</p>
 
 The first compile asks before downloading about 80 MB of YoWASP Yosys 0.70.1258 (ISC licence) from jsDelivr. HDL is processed locally on your device and is not uploaded. jsDelivr receives your IP address and request metadata, such as browser and requested files; compiler downloads omit credentials and referrer information. Every JavaScript, WASM and resource file is checked against its pinned byte size and SHA-256 before execution. Synthesis runs in a dedicated Web Worker with verified blobs, a fetch allowlist and several network and storage APIs disabled. Messages are validated, and the worker is terminated after each compile. Download progress is shown; **Cancel** or Escape aborts downloads, terminates synthesis and restores the editor. Downloads and synthesis have a two-minute timeout.
 
@@ -680,7 +737,7 @@ SiliconBench/
 │   ├── fixtures/           firmware and HDL inputs
 │   └── junit/              expected JUnit reports
 ├── release/                desktop app copied by npm run desktop:build (not tracked)
-└── docs/readme-assets/     README screenshots
+└── docs/readme-assets/     README screenshots and recordings
 ```
 
 ## Troubleshooting
