@@ -182,11 +182,11 @@ The same workbench on a phone:
 |---|---|
 | Breadboards (830 and 400 points) | Columns a–e and f–j joined, rails along each edge |
 | Perfboard and stripboard | Pads or copper strips; a part connects only once its hole is soldered |
-| LED, resistor, push button, slide switch, jumper, 7-segment display | Digital levels plus DC voltage/current/power, open/closed contacts and persistent component damage |
+| LED, resistor, potentiometer, push button, slide switch, jumper, 7-segment display | Digital levels plus DC voltage/current/power, open/closed contacts and persistent component damage |
 | RGB LEDs (common cathode/anode), 10-segment bar graph, multiplexed 4-digit displays, 1088AS 8×8 matrix | Individual LED branches in digital and DC models; each segment needs current limiting |
 | DIP switches (4/8), removable 2/3-pin shunts, headers/sockets (1×1–20, 2×1–20), tactile/toggle switches, 4×4 keypad, encoder with push button, bussed SIP resistor networks | Electrical contacts, quadrature and resistive branches |
 | 74HC00/02/04/08/32/86, 74HC74/138/161/165/595, CD4511 | Datasheet logic tables and input-net clock edges; VCC/GND required, unpowered outputs float |
-| Potentiometer, LDR, capacitors, inductor, HC-49 crystal, 1N4148/1N4007/Zener, BC547/2N2222/BC557/IRLZ44N, NE555/LM358, LM7805/AMS1117 | Placement and wiring; behaviour **not modelled**, DC open circuits (electrolytic reverse-voltage failure retained) |
+| LDR, capacitors, inductor, HC-49 crystal, 1N4148/1N4007/Zener, BC547/2N2222/BC557/IRLZ44N, NE555/LM358, LM7805/AMS1117 | Placement and wiring; behaviour **not modelled**, DC open circuits (electrolytic reverse-voltage failure retained) |
 | LCD 1602 (16×2, HD44780) | Text from Arduino firmware or other digital signals over the 4-bit or 8-bit parallel bus, contrast from VO, backlight on or off |
 | Relays, buzzer, SG90, DC motor/L298N, 28BYJ-48/ULN2003, DHT22, HC-SR04/501, VS1838B, DS3231, microSD | Placement and wiring; behaviour **not modelled** |
 | JST-XH 2–6, 5 mm screw terminals 2/3, USB-B/C breakouts, barrel jack, IDC 2×5 | Placement and wiring |
