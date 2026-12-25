@@ -95,7 +95,7 @@ for (const type of ["ldr", "ceramic-capacitor", "crystal-hc49", "inductor", "1n4
 }
 const pot = passives.find(p => p.type === "potentiometer")!;
 Object.assign(pot, { simulation: "simulated", divider: true, resistors: [["1", "2"], ["2", "3"]], ratings: { resistorWatts: 0.5, packageWatts: 0.5 },
-  props: { value: { label: "Value", kind: "text", default: "10k" }, position: { label: "Wiper (% from CCW)", kind: "text", default: "50" } } });
+  props: { value: { label: "Value", kind: "text", default: "10k" }, position: { label: "Wiper (% from CCW)", kind: "range", range: [0, 100], default: "50" } } });
 const ams = passives.find(p => p.type === "ams1117")!;
 ams.w = 3; ams.h = 4; ams.pins = [{ id: "1", number: "1", label: "GND/ADJ", x: 0, y: 3 }, { id: "2", number: "2", label: "OUT", x: 1, y: 3 }, { id: "3", number: "3", label: "IN", x: 2, y: 3 }, { id: "tab", number: "2 (tab)", label: "OUT", x: 1, y: 0 }]; ams.groups = [["2", "tab"]];
 passives.push({ ...base("ne555", "NE555 timer", "Analog ICs", dipPins(["GND", "TRIG", "OUT", "RESET", "CTRL", "THRES", "DISCH", "VCC"]), 4, 4, ti("ne555")) });

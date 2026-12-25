@@ -10,12 +10,13 @@ import { loadBoardGeometry } from "../circuit/pcb-load.ts";
 import { pushHistory } from "./history.ts";
 import { resistanceBands } from "../circuit/resistance.ts";
 import { projectIdentity, readCache } from "./identity.ts";
-import { CATALOG, fpgaTemplate, partDef, type PartDef, type PinDef } from "../circuit/catalog.ts";
+import { CATALOG, fpgaTemplate, partDef, type PartDef, type PinDef, type PropDef } from "../circuit/catalog.ts";
 import { boardLabels, boardObstacles, boardLedState, boardButtonContacts, boardDCReport, type BoardComponent, type BoardLabel } from "../circuit/boards.ts";
 import { CIRCUIT_GRID as G, CIRCUIT_LIMITS, releaseLegacySeating, rotate, assemblyPin, snapOrigin, validEndpoint, emptyCircuit, nextId, pinKey, pinWorld, readCircuit, sizeOf, splitKey, MAX_CODE, type CircuitCode, type CircuitDoc, type JointQuality, type PartInst, type Rot } from "../circuit/model.ts";
 import { circuitArtwork } from "./drawing-export.ts";
 import { buildNets, type Nets } from "../circuit/nets.ts";
 import { assemblyIndex, assemblyChecks, autoArrange, connectRails, makeBreadboardJumper, previewSeating, railGroups, snapHole, KIT_LENGTHS, KIT_COLOURS, type AssemblyIndex, type Seating } from "../circuit/breadboard.ts";
+import { applyGroup, copyParts, pasteParts, previewGroup, removeParts, type CircuitClip } from "../circuit/group.ts";
 // Register part names eagerly for viewer translations.
 import "./part-translations.ts";
 import { ribbonWires, type RouteObstacle } from "../circuit/ribbon-routing.ts";
@@ -74,7 +75,9 @@ addTranslations("pt", {
   "Iron": "Ferro", "Model": "Modelo",
   "First-order heating of the pad toward the tip temperature (time constant {tau} s, ambient {amb} °C). As a teaching heuristic, the joint counts as wetted at the liquidus plus {wet} °C, and staying molten for more than {max} s bridges to a neighbouring joint when one is there. Liquidus: Sn63/Pb37 183 °C, Sn60/Pb40 190 °C, SAC305 220 °C. Real wetting and bridging depend on flux, solder amount, tip size, pad copper and lead mass.": "Aquecimento de primeira ordem do pad até a temperatura da ponta (constante de tempo {tau} s, ambiente {amb} °C). Como heurística didática, a junta conta como molhada no liquidus mais {wet} °C, e ficar derretida por mais de {max} s faz ponte com uma junta vizinha quando houver. Liquidus: Sn63/Pb37 183 °C, Sn60/Pb40 190 °C, SAC305 220 °C. Molhagem e pontes reais dependem do fluxo, da quantidade de solda, da ponta, do cobre do pad e da massa do terminal.", "heating": "aquecendo", "melting": "derretendo", "wetted": "molhou", "too long": "tempo demais", "peak": "pico", "melts at {t} °C · tip {tip} °C": "funde a {t} °C · ponta {tip} °C",
   "Click a part, wire or joint to delete it.": "Clique num componente, fio ou solda para apagar.",
-  "Drag parts to move them. R rotates, Delete removes. Click buttons and switches to use them.": "Arraste para mover. R gira, Delete apaga. Clique em botões e chaves para usá-los.",
+  "Drag parts to move them. Shift-click selects several. R rotates, Delete removes, Ctrl+D duplicates. Click buttons and switches to use them.": "Arraste para mover. Shift+clique seleciona vários. R gira, Delete apaga, Ctrl+D duplica. Clique em botões e chaves para usá-los.",
+  "{count} parts selected": "{count} componentes selecionados", "Copy": "Copiar", "Duplicate": "Duplicar",
+  "Drag one of them or use the arrow keys to move the group. Wires between the parts are copied with them.": "Arraste um deles ou use as setas para mover o grupo. Os fios entre os componentes são copiados junto.",
   "Good joint": "Solda boa", "Cold joint: no contact": "Solda fria: sem contato", "Solder bridge to the next pad": "Ponte de solda com o furo vizinho",
   "Your HDL design drives this header.": "O seu projeto HDL controla este conector.",
   "Load model (.json)": "Carregar modelo (.json)", "Edit code beside the circuit": "Editar o código ao lado do circuito", "A siliconbench-model file is quantised to int8 and compiled to ATmega328P firmware. Inputs are read by the ADC; the class drives its pin and is printed at 115200 Bd.": "Um arquivo siliconbench-model é quantizado em int8 e compilado para firmware do ATmega328P. As entradas são lidas pelo ADC; a classe aciona o seu pino e é enviada pela serial a 115200 Bd.",
@@ -443,6 +446,8 @@ export class CircuitView {
   private wireHighlight = "";
   private selectedWires = new Set<string>();
   private selectedParts = new Set<string>();
+  private clipboard: CircuitClip | null = null;
+  private adjusting: string | null = null;
   private assembly: AssemblyIndex | null = null;
   private seatingIndex: AssemblyIndex | null = null;
   private seatingPreview: Seating | null = null;
@@ -894,6 +899,23 @@ export class CircuitView {
     node.querySelectorAll<SVGCircleElement>("[data-bend]").forEach(circle => { const p = w.route?.[Number(circle.dataset.bend)]; if (p) { circle.setAttribute("cx", String(p[0] * G)); circle.setAttribute("cy", String(p[1] * G)); } });
   }
 
+  /** Moves the group from its positions in base and shows the holes it would use. */
+  private moveGroup(base: CircuitDoc, ids: ReadonlySet<string>, dx: number, dy: number) {
+    if (typeof __VIEWER_BUILD__ !== "undefined" && __VIEWER_BUILD__) return;
+    const move = previewGroup(base, ids, dx, dy, this.definitions);
+    applyGroup(this.doc, move);
+    this.drawSeating({ part: move.parts[0], board: move.pins.find(pin => pin.hole)?.hole!.board, pins: move.pins, problems: move.problems, valid: move.valid });
+    this.assemblyMessage(move.problems.map(p => t(p)).join(" · "));
+  }
+
+  private nudgeGroup(dx: number, dy: number): boolean {
+    if (typeof __VIEWER_BUILD__ !== "undefined" && __VIEWER_BUILD__) return false;
+    const move = previewGroup(this.doc, this.group(), dx, dy, this.definitions);
+    if (!move.valid) { this.assemblyMessage(move.problems.map(p => t(p)).join(" · ")); return false; }
+    this.snapshot(); applyGroup(this.doc, move); this.changed();
+    return true;
+  }
+
   private queueMovement(id: string) {
     this.moving = id;
     if (!this.movementFrame) this.movementFrame = requestAnimationFrame(() => { this.movementFrame = 0; this.updateMovement(); });
@@ -906,12 +928,11 @@ export class CircuitView {
     if (!p || !def) return;
     this.nets = buildNets(this.doc, this.definitions);
     this.remote?.configure(this.doc, this.definitions);
-    for (const pin of this.pins) if (splitKey(pin.key)[0] === id) {
-      const q = def.pins.find(q => q.id === splitKey(pin.key)[1]);
-      if (q) [pin.x, pin.y] = pinWorld(def, p, q);
-    }
-    this.world.querySelector(`[data-part="${CSS.escape(id)}"]`)?.setAttribute("transform", `translate(${p.x * G} ${p.y * G}) scale(${G})`);
-    for (const w of this.doc.wires) if (splitKey(w.a)[0] === id || splitKey(w.b)[0] === id) {
+    const ids = this.selectedParts?.has(id) ? this.group() : new Set([id]), moved = new Map(this.doc.parts.filter(p => ids.has(p.id)).map(p => [p.id, p]));
+    const pins = new Map([...moved.values()].flatMap(p => { const d = this.def(p); return d?.pins.map(pin => [pinKey(p.id, pin.id), pinWorld(d, p, pin)] as const) ?? []; }));
+    for (const pin of this.pins) { const at = pins.get(pin.key); if (at) [pin.x, pin.y] = at; }
+    for (const p of moved.values()) this.world.querySelector(`[data-part="${CSS.escape(p.id)}"]`)?.setAttribute("transform", `translate(${p.x * G} ${p.y * G}) scale(${G})`);
+    for (const w of this.doc.wires) if (moved.has(splitKey(w.a)[0]) || moved.has(splitKey(w.b)[0])) {
       this.previewWire(w.id);
     }
     this.world.querySelectorAll(".cv-todo").forEach(node => node.remove());
@@ -1099,7 +1120,7 @@ export class CircuitView {
         return `<li><button class="sb-btn" data-text-pin="${esc(key)}">${esc(pin.label ?? pin.id)}</button> ${t("Net")}: ${esc(this.nets?.net(key) ?? key)}; ${esc(connections)} <span data-text-state="${esc(key)}"></span></li>`;
       }).join("")}</ul></details>`;
     }).join("");
-    container.querySelectorAll<HTMLElement>("[data-text-part]").forEach(button => { button.onclick = () => { this.selected = button.dataset.textPart!; this.render(); this.simulate(); }; });
+    container.querySelectorAll<HTMLElement>("[data-text-part]").forEach(button => { button.onclick = () => { this.selected = button.dataset.textPart!; this.selectedParts?.clear(); this.render(); this.simulate(); }; });
     container.querySelectorAll<HTMLElement>("[data-text-pin]").forEach(button => { button.onclick = () => { this.highlightNet(button.dataset.textPin!); }; });
   }
 
@@ -1335,7 +1356,7 @@ export class CircuitView {
     const hint = $(this.root, "[data-hint]");
     if (this.bench?.viewer) { hint.textContent = t("Pan and zoom to explore. Click buttons and switches to use them."); return; }
     if (this.tool === "probe") { hint.textContent = t("Click a pin or wire, or select a pin here."); return; }
-    hint.textContent = this.placing ? "" : t(this.tool === "wire" ? "Click a pin, then another pin, to run a wire. Esc cancels." : this.tool === "solder" ? "Hold the iron on a hole and watch the joint temperature. Release once the solder has wetted (past the green mark); releasing earlier leaves a cold joint, and staying molten too long can bridge to a neighbouring joint." : this.tool === "delete" ? "Click a part, wire or joint to delete it." : "Drag parts to move them. R rotates, Delete removes. Click buttons and switches to use them.");
+    hint.textContent = this.placing ? "" : t(this.tool === "wire" ? "Click a pin, then another pin, to run a wire. Esc cancels." : this.tool === "solder" ? "Hold the iron on a hole and watch the joint temperature. Release once the solder has wetted (past the green mark); releasing earlier leaves a cold joint, and staying molten too long can bridge to a neighbouring joint." : this.tool === "delete" ? "Click a part, wire or joint to delete it." : "Drag parts to move them. Shift-click selects several. R rotates, Delete removes, Ctrl+D duplicates. Click buttons and switches to use them.");
   }
 
   private readonly profiled = new Set<string>();
@@ -1434,8 +1455,22 @@ export class CircuitView {
       el.querySelectorAll<HTMLButtonElement>("[data-remove-bend]").forEach(button => { button.onclick = () => { this.snapshot(); wire.route!.splice(Number(button.dataset.removeBend), 1); this.changed(); }; });
       return;
     }
+    const group = this.group();
+    if (group.size > 1) {
+      delete el.dataset.part;
+      el.innerHTML = `<h4>${t("{count} parts selected", { count: group.size })}</h4><p class="sb-note">${[...group].map(id => `<code>${esc(id)}</code>`).join(", ")}</p>
+        <button class="sb-btn" data-group="copy">${t("Copy")}</button><button class="sb-btn" data-group="duplicate">${t("Duplicate")}</button><button class="sb-btn" data-group="delete">${t("Delete")}</button>
+        <p class="sb-note">${t("Drag one of them or use the arrow keys to move the group. Wires between the parts are copied with them.")}</p>`;
+      el.querySelector<HTMLButtonElement>('[data-group="copy"]')!.onclick = () => { this.copySelection(); };
+      el.querySelector<HTMLButtonElement>('[data-group="duplicate"]')!.onclick = () => this.duplicateSelection();
+      el.querySelector<HTMLButtonElement>('[data-group="delete"]')!.onclick = () => this.removeSelection();
+      return;
+    }
     const p = this.doc.parts.find((q) => q.id === this.selected);
     const d = p && this.def(p);
+    // Rebuilding the panel would take the slider from under the pointer.
+    if (p && this.adjusting === p.id) return;
+    this.adjusting = null;
     if (!p || !d) { delete el.dataset.part; el.innerHTML = `<p class="sb-note">${t("Nothing selected. Pick a part from the library, then click the canvas to place it.")}</p>`; return; }
     const samePart = el.dataset.part === p.id;
     const open = (name: string, defaultOpen = false) =>
@@ -1444,7 +1479,7 @@ export class CircuitView {
     el.innerHTML = `<h4>${esc(t(d.name))}</h4><p class="sb-note"><code>${esc(p.id)}</code> · ${t(simulationFlag(d))}${simulationFlag(d) === "placement only" ? ` · ${t("not modelled")}` : ""}</p>
       ${Object.entries(this.doc.damage ?? {}).filter(([key]) => key === p.id || splitKey(key)[0] === p.id).map(([key, damage]) => `<p class="sb-error">${esc(damageLabel(key, damage))}</p>`).join("")}
       <button class="sb-btn" data-replace>${t("Replace")}</button>
-      ${Object.entries(d.props ?? {}).map(([k, pd]) => `<label class="cv-prop">${t(pd.label)}${pd.kind === "select" ? `<select class="sb-select" data-prop="${esc(k)}">${pd.options!.map((o) => `<option${(p.props?.[k] ?? pd.default) === o ? " selected" : ""} value="${esc(o)}">${esc(t(o))}</option>`).join("")}</select>` : `<input class="sb-input" data-prop="${esc(k)}" maxlength="24" value="${esc(p.props?.[k] ?? pd.default)}">`}</label>`).join("")}
+      ${Object.entries(d.props ?? {}).map(([k, pd]) => `<label class="cv-prop">${t(pd.label)}${pd.kind === "select" ? `<select class="sb-select" data-prop="${esc(k)}">${pd.options!.map((o) => `<option${(p.props?.[k] ?? pd.default) === o ? " selected" : ""} value="${esc(o)}">${esc(t(o))}</option>`).join("")}</select>` : pd.kind === "range" ? this.rangeFields(k, pd, p) : `<input class="sb-input" data-prop="${esc(k)}" maxlength="24" value="${esc(p.props?.[k] ?? pd.default)}">`}</label>`).join("")}
       <details data-property-section="overview"${open("overview", true)}><summary>${t("Overview")}</summary>
       ${d.note ? `<p class="sb-note">${esc(t(d.note))}</p>` : ""}
       ${d.contacts ? `<p class="sb-note">${t("Click a segment to toggle a DIP switch; click a key to press or release it. Click the encoder arrows or drag its dial; click the centre to toggle its push button.")}</p>` : ""}
@@ -1513,6 +1548,33 @@ export class CircuitView {
     el.querySelectorAll<HTMLInputElement | HTMLSelectElement>("[data-prop]").forEach((inp) => {
       inp.onchange = () => { this.snapshot(); (p.props ??= {})[inp.dataset.prop!] = inp.value.slice(0, 24); this.changed(); };
     });
+    el.querySelectorAll<HTMLInputElement>("[data-range]").forEach(range => {
+      const k = range.dataset.range!, number = el.querySelector<HTMLInputElement>(`[data-range-number="${CSS.escape(k)}"]`)!;
+      // One undo step per gesture, while the simulation follows every position.
+      range.oninput = () => {
+        if (this.adjusting !== p.id) { this.snapshot(); this.adjusting = p.id; }
+        number.value = range.value; (p.props ??= {})[k] = range.value; this.rebuild();
+      };
+      const finish = () => {
+        if (this.adjusting !== p.id) return;
+        const focused = document.activeElement === range;
+        this.adjusting = null; this.changed();
+        if (focused) this.root.querySelector<HTMLInputElement>(`[data-range="${CSS.escape(k)}"]`)?.focus();
+      };
+      range.onchange = finish; range.onpointerup = finish; range.onblur = finish;
+      number.onchange = () => {
+        const value = Number(number.value);
+        if (!number.value || !Number.isFinite(value)) { this.renderProps(); return; }
+        this.snapshot(); (p.props ??= {})[k] = String(Math.max(Number(range.min), Math.min(Number(range.max), value))).slice(0, 24); this.changed();
+      };
+    });
+  }
+
+  private rangeFields(k: string, pd: PropDef, p: PartInst): string {
+    if (typeof __VIEWER_BUILD__ !== "undefined" && __VIEWER_BUILD__) return "";
+    const [min, max] = pd.range!, saved = Number.parseFloat(p.props?.[k] ?? pd.default), value = Number.isFinite(saved) ? Math.max(min, Math.min(max, saved)) : Number(pd.default);
+    const limits = `min="${min}" max="${max}" value="${value}" aria-label="${esc(t(pd.label))}"`;
+    return `<span class="cv-range"><input type="range" step="1" data-range="${esc(k)}" ${limits}><input class="sb-input" type="number" step="any" data-range-number="${esc(k)}" ${limits}></span>`;
   }
 
   /** A report shows while its firmware is the part's firmware; an error shows until the next upload. */
@@ -1598,8 +1660,57 @@ export class CircuitView {
     if (!seat.valid) { this.drawSeating(seat); return; }
     this.snapshot(); this.clearSeating();
     this.doc.parts.push(seat.part);
+    this.selectedParts?.clear();
     this.selected = id;
     this.changed();
+  }
+
+  /** Selected parts that still exist; undo and loading can remove some. */
+  private group(): Set<string> {
+    return new Set(this.doc.parts.filter(p => p.id === this.selected || this.selectedParts?.has(p.id)).map(p => p.id));
+  }
+
+  private copySelection(): boolean {
+    if (typeof __VIEWER_BUILD__ !== "undefined" && __VIEWER_BUILD__) return false;
+    const ids = this.group();
+    if (ids.size) this.clipboard = copyParts(this.doc, ids);
+    return !!ids.size;
+  }
+
+  private paste(clip: CircuitClip | null) {
+    if (typeof __VIEWER_BUILD__ !== "undefined" && __VIEWER_BUILD__) return;
+    if (!clip) return;
+    const next = structuredClone(this.doc);
+    let ids: string[];
+    try { ids = pasteParts(next, clip, this.definitions, (p, d) => this.partBox(p, d)); }
+    catch (error) { this.assemblyMessage(t((error as Error).message)); return; }
+    if (!ids.length) return;
+    this.snapshot(); this.doc = next;
+    this.selectedWires.clear(); this.selectedParts = new Set(ids); this.selected = ids.at(-1)!;
+    this.changed();
+  }
+
+  private duplicateSelection() {
+    if (typeof __VIEWER_BUILD__ !== "undefined" && __VIEWER_BUILD__) return;
+    const ids = this.group();
+    if (ids.size) this.paste(copyParts(this.doc, ids));
+  }
+
+  private removeSelection() {
+    if (typeof __VIEWER_BUILD__ !== "undefined" && __VIEWER_BUILD__) return;
+    const parts = this.group(), wires = new Set(this.doc.wires.filter(w => w.id === this.selected || this.selectedWires.has(w.id)).map(w => w.id));
+    if (!parts.size && !wires.size) return;
+    this.snapshot();
+    this.doc.wires = this.doc.wires.filter(w => !wires.has(w.id));
+    this.dropParts(parts);
+    this.selected = null; this.selectedParts.clear(); this.selectedWires.clear();
+    this.changed();
+  }
+
+  private dropParts(ids: ReadonlySet<string>) {
+    if (typeof __VIEWER_BUILD__ !== "undefined" && __VIEWER_BUILD__) return;
+    removeParts(this.doc, ids);
+    for (const id of ids) { this.uploadGeneration.delete(id); replacePart(this.doc, id); }
   }
 
   private remove(target: Element | null) {
@@ -1609,14 +1720,9 @@ export class CircuitView {
     if (joint) this.doc.joints = this.doc.joints.filter((j) => j.at !== joint);
     else if (wire) { this.doc.wires = this.doc.wires.filter((w) => w.id !== wire); this.selectedWires.delete(wire); if (this.selected === wire) this.selected = null; }
     else if (part) {
-      this.doc.parts = this.doc.parts.filter((p) => p.id !== part);
-      const keep = (k: string) => splitKey(k)[0] !== part;
-      this.doc.wires = this.doc.wires.filter((w) => keep(w.a) && keep(w.b));
-      this.doc.joints = this.doc.joints.filter((j) => keep(j.at) && (!j.bridge || keep(j.bridge)));
+      this.dropParts(new Set([part]));
+      this.selectedParts?.delete(part);
       if (this.selected === part) this.selected = null;
-      this.uploadGeneration.delete(part);
-      delete this.doc.firmware?.[part]; delete this.doc.code?.[part];
-      replacePart(this.doc, part);
     }
     this.changed();
   }
@@ -1795,7 +1901,7 @@ export class CircuitView {
     };
     let encoderDrag: { id: string; x: number; steps: number; phase: number; snap: string } | null = null;
     let bendDrag: { id: string; index: number | null; insertAt: number; x: number; y: number; snap: string; moved: boolean } | null = null;
-    let drag: { id: string; dx: number; dy: number; moved: boolean; snap: string } | null = null, pan: { x: number; y: number; vx: number; vy: number } | null = null, pinch: { d: number; k: number } | null = null;
+    let drag: { id: string; dx: number; dy: number; moved: boolean; snap: string; group?: { base: CircuitDoc; ids: Set<string>; at: string } } | null = null, pan: { x: number; y: number; vx: number; vy: number } | null = null, pinch: { d: number; k: number } | null = null;
     let pendingTouch: PointerEvent | null = null;
     const act = (e: PointerEvent) => {
       this.bench.interact();
@@ -1850,10 +1956,13 @@ export class CircuitView {
           this.selected = this.selectedParts.has(p.id) ? p.id : [...this.selectedParts].at(-1) ?? null;
           this.render(); this.simulate(); return;
         }
-        this.selectedParts.clear(); this.selectedParts.add(p.id);
-        this.selected = p.id;
         const d = this.def(p)!, control = target.closest<SVGElement>("[data-contact],[data-encoder]");
         const onboard = target.closest<SVGElement>("[data-board-button]");
+        // A press on a selected part may start a group drag; the release without movement narrows the selection.
+        const ids = this.group(), grouped = ids.size > 1 && ids.has(p.id) && !control && !onboard;
+        if (!grouped) this.selectedParts.clear();
+        this.selectedParts.add(p.id);
+        this.selected = p.id;
         if (onboard?.dataset.boardButton) {
           const ref = onboard.dataset.boardButton;
           if (!this.heldBoardButtons.has(p.id)) this.heldBoardButtons.set(p.id, new Set());
@@ -1872,6 +1981,7 @@ export class CircuitView {
           this.changed(); return;
         }
         drag = { id: p.id, dx: gx - p.x, dy: gy - p.y, moved: false, snap: JSON.stringify(this.doc) };
+        if (grouped) drag.group = { base: JSON.parse(drag.snap) as CircuitDoc, ids, at: "0,0" };
         this.seatingIndex = assemblyIndex(this.doc, this.definitions, new Set([p.id]));
         canvas.setPointerCapture(e.pointerId);
         const role = this.def(p)?.role;
@@ -1880,6 +1990,7 @@ export class CircuitView {
         return;
       }
       const wireId = wireEl?.dataset.wire;
+      if (wireId || !e.shiftKey) this.selectedParts.clear();
       if (wireId && e.shiftKey) {
         if (this.selected && this.doc.wires.some(w => w.id === this.selected)) this.selectedWires.add(this.selected);
         if (this.selectedWires.has(wireId)) this.selectedWires.delete(wireId); else this.selectedWires.add(wireId);
@@ -1950,6 +2061,14 @@ export class CircuitView {
         const p = this.doc.parts.find((q) => q.id === drag!.id);
         if (!p) { cancel(); return; }
         const [sx, sy] = snapOrigin(this.def(p)!, gx - drag.dx, gy - drag.dy, p.rot);
+        if (drag.group) {
+          const { base, ids, at } = drag.group, start = base.parts.find(q => q.id === p.id)!, dx = sx - start.x, dy = sy - start.y;
+          if (at === `${dx},${dy}`) return;
+          drag.group.at = `${dx},${dy}`; drag.moved = true;
+          if (p.pressed) p.pressed = false;
+          this.moveGroup(base, ids, dx, dy); this.queueMovement(p.id);
+          return;
+        }
         this.seatingIndex ??= assemblyIndex(this.doc, this.definitions, new Set([p.id]));
         const seat = previewSeating(this.seatingIndex, this.def(p)!, { ...p, x: sx, y: sy });
         this.drawSeating(seat);
@@ -2021,6 +2140,7 @@ export class CircuitView {
         }
         if (p && role === "switch" && !drag.moved) { p.pos = p.pos === 1 ? 0 : 1; }
         if (p && this.def(p)?.contacts === "shunt" && !drag.moved) { const props = p.props ??= {}, options = this.def(p)!.props!.shunt.options!; props.shunt = options[(options.indexOf(props.shunt ?? "1-2") + 1) % options.length]; }
+        if (drag.group && !drag.moved) this.selectedParts = new Set([drag.id]);
         if (drag.moved || role === "switch" || p && this.def(p)?.contacts === "shunt") { this.recordUndo(drag.snap); this.persist(); }
         drag = null;
         this.clearSeating();
@@ -2067,6 +2187,8 @@ export class CircuitView {
           if (!e.shiftKey) this.selectedParts.clear();
           if (e.shiftKey && this.selectedParts.has(part.id)) this.selectedParts.delete(part.id); else this.selectedParts.add(part.id);
           this.selected = this.selectedParts.has(part.id) ? part.id : [...this.selectedParts].at(-1) ?? null;
+        } else if (this.group().size > 1 && this.group().has(part.id)) {
+          if (!this.nudgeGroup(k === "arrowleft" ? -1 : k === "arrowright" ? 1 : 0, k === "arrowup" ? -1 : k === "arrowdown" ? 1 : 0)) return;
         } else {
           const candidate = { ...part, x: part.x + (k === "arrowleft" ? -1 : k === "arrowright" ? 1 : 0), y: part.y + (k === "arrowup" ? -1 : k === "arrowdown" ? 1 : 0) };
           const seat = previewSeating(assemblyIndex(this.doc, this.definitions, new Set([part.id])), this.def(part)!, candidate);
@@ -2085,11 +2207,16 @@ export class CircuitView {
         this.changed(); this.world.querySelector<SVGElement>(`[data-wire="${CSS.escape(w.id)}"] [data-bend="${i}"]`)?.focus(); return;
       }
       if ((e.ctrlKey || e.metaKey) && (k === "z" || k === "y")) { e.preventDefault(); if (e.shiftKey || k === "y") this.redoLast(); else this.undoLast(); return; }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
+        if (k === "c" && this.copySelection() || k === "v" && this.clipboard || k === "d" && this.group().size) e.preventDefault(); else return;
+        if (k === "v") this.paste(this.clipboard); else if (k === "d") this.duplicateSelection();
+        return;
+      }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (k === "enter" && this.placing) { const r = this.svgEl.getBoundingClientRect(), [x, y] = this.grid({ clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }); this.place(this.placing, x, y); this.placing = null; }
-      else if (k === "escape") { this.setTool(this.tool); this.selected = null; this.selectedWires.clear(); this.render(); this.simulate(); }
+      else if (k === "escape") { this.setTool(this.tool); this.selected = null; this.selectedParts.clear(); this.selectedWires.clear(); this.render(); this.simulate(); }
       else if (k === "r") this.rotateSelected();
-      else if (k === "delete" || k === "backspace") { const sel = this.selected && this.world.querySelector(`[data-part="${CSS.escape(this.selected)}"], [data-wire="${CSS.escape(this.selected)}"]`); if (sel) this.remove(sel); }
+      else if (k === "delete" || k === "backspace") this.removeSelection();
       else if (k === "v") this.setTool("select");
       else if (k === "w") this.setTool("wire");
       else if (k === "s") this.setTool("solder");

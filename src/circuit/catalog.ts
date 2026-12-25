@@ -21,7 +21,7 @@ export interface PinDef {
   source?: string;
 }
 
-export interface PropDef { label: string; kind: "text" | "select" | "color"; options?: string[]; default: string }
+export interface PropDef { label: string; kind: "text" | "select" | "color" | "range"; options?: string[]; range?: [min: number, max: number]; default: string }
 
 export interface PartDef {
   type: string;

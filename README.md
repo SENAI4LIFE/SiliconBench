@@ -191,6 +191,8 @@ The library has collapsible categories, accent-insensitive English/Portuguese se
 | Action | How |
 |---|---|
 | Move, rotate, delete, undo | Drag; `R`; `Delete`; `Ctrl+Z` |
+| Select several parts | `Shift`+click; dragging, arrow keys and `Delete` then act on the group |
+| Copy, paste, duplicate | `Ctrl+C`; `Ctrl+V`; `Ctrl+D`. Wires between the copied parts and loaded sketches are included; the copy goes to the nearest place that joins no existing connection |
 | Wire | Wire tool (`W`), click two pins |
 | Solder | Solder tool (`S`), hold on a perfboard hole |
 | Probe | Probe tool (`P`), click a pin or wire |
@@ -276,7 +278,7 @@ A dense neural network runs as real firmware on the emulated ATmega328P. Load a 
 
 The report lists flash, SRAM, inference cycles, ADC time, the loop period and the top-1 agreement between the int8 and float models on the calibration set. Inference cycles come from the emulator and count every AVR instruction at its datasheet cycle count.
 
-`public/examples/tinyml/joystick.sbproj` is a ready project: two potentiometers on A0 and A1 act as joystick axes and a 2-12-5 network lights one of five LEDs. Change a wiper position in the inspector to move the stick.
+`public/examples/tinyml/joystick.sbproj` is a ready project: two potentiometers on A0 and A1 act as joystick axes and a 2-12-5 network lights one of five LEDs. Drag a wiper slider in the inspector to move the stick.
 
 ### Agents on the bench
 

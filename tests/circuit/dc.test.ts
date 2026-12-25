@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { DC_MODEL, parseResistance, solveDC, type DCResult } from "../../src/circuit/dc.ts";
+import { DC_MODEL, parseResistance, solveDC, wiperFraction, type DCResult } from "../../src/circuit/dc.ts";
 import { FailureTracker, RATINGS, replacePart, stresses } from "../../src/circuit/ratings.ts";
 import { emptyCircuit, readCircuit, type CircuitDoc, type Damage, type PartInst } from "../../src/circuit/model.ts";
 import { buildNets } from "../../src/circuit/nets.ts";
@@ -261,4 +261,10 @@ test("repeated pin states reuse their DC solution until damage changes", () => {
   assert.equal(ev.update(high).state.dc, first);
   ev.update(low); doc.damage = { "u:D2": { kind: "pin", cause: "pin", measured: 50, limit: 40, unit: "mA" } };
   const broken = ev.update(high).state.dc; assert.notEqual(broken, first); assert.equal(broken?.branchCurrents["u:D2"], undefined);
+});
+
+test("the wiper slider starts at the position the solver uses and stays within the range", () => {
+  const wiper = CATALOG.find(d => d.type === "potentiometer")!.props!.position;
+  const shown = (position?: string) => /type="range"[^>]*value="([^"]*)"/.exec(Reflect.get(CircuitView.prototype, "rangeFields").call({}, "position", wiper, p("rv", "potentiometer", position === undefined ? {} : { position })))![1];
+  for (const position of [undefined, "0", "37.5", "100", "-5", "250", "25%", "abc"]) assert.equal(Number(shown(position)) / 100, wiperFraction(position, 0), String(position));
 });

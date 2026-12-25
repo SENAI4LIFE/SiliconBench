@@ -586,6 +586,8 @@ body.sb-capturing .sb-pane { border-radius: 0; }
 }
 .cv-props h4, .cv-cat h4 { margin: 4px 0 8px; font-size: var(--sb-text-xs); text-transform: uppercase; letter-spacing: .06em; color: var(--sb-text-3); }
 .cv-props h4 { font-size: var(--sb-text-m); text-transform: none; letter-spacing: 0; color: var(--sb-text); }
+.cv-range { display: grid; grid-template-columns: minmax(0, 1fr) 5.5em; gap: 8px; align-items: center; }
+.cv-range input[type="range"] { width: 100%; accent-color: var(--sb-accent); }
 .cv-prop { display: grid; gap: 4px; margin: 0 0 10px; color: var(--sb-text-2); }
 .cv-cat { display: grid; gap: 6px; margin-bottom: 12px; }
 .cv-item { display: grid; grid-template-columns: 44px 1fr; align-items: center; gap: 8px; padding: 6px; text-align: left; font: 500 var(--sb-text-s)/1.25 var(--sb-font); color: var(--sb-text); background: var(--sb-surface); border: 1px solid var(--sb-border); border-radius: var(--sb-radius-m); cursor: grab; }
