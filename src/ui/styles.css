@@ -73,6 +73,8 @@ code, pre, kbd { font-family: var(--sb-mono); font-size: .92em; }
 a { color: var(--sb-accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
 :focus-visible { outline: none; box-shadow: var(--sb-focus); border-radius: var(--sb-radius-s); }
+/* Chromium outlines an SVG element focused with the mouse, and the circuit scale enlarges that outline. */
+:focus:not(:focus-visible) { outline: none; }
 [hidden] { display: none !important; }
 .sb-icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .sb-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
