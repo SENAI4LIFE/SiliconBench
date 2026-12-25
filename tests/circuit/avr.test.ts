@@ -56,3 +56,33 @@ test("serial snapshots expose absolute buffer offsets and leading-line boundarie
   send("cde"); assert.equal(uno.serialOffset, 4); assert.equal(uno.serialStartsLine, true);
   assert.equal(uno.serial.length, 8000);
 });
+
+test("the flags of the serial port follow the data in UDR0, not the writes to its control registers", () => {
+  const UCSR0A = 0xc0, UCSR0B = 0xc1, UDR0 = 0xc6, RXC0 = 0x80, TXC0 = 0x40, UDRE0 = 0x20, RXEN0 = 0x10, TXEN0 = 8, U2X0 = 2;
+  const uno = new AvrUno(hex([0xcfff])), { cpu } = uno, flags = () => cpu.data[UCSR0A] & (RXC0 | TXC0 | UDRE0);
+  cpu.writeData(UCSR0B, RXEN0 | TXEN0);
+  uno.serialWrite([65]); uno.run(1);
+  // The same writes as a second Serial.begin().
+  cpu.writeData(UCSR0A, U2X0); assert.equal(flags(), RXC0 | UDRE0);
+  cpu.writeData(UCSR0B, RXEN0 | TXEN0); assert.equal(flags(), RXC0 | UDRE0);
+  assert.equal(cpu.readData(UDR0), 65); assert.equal(flags(), UDRE0);
+  cpu.writeData(UDR0, 66); assert.equal(flags(), 0);
+  uno.run(1); assert.equal(flags(), TXC0 | UDRE0);
+  cpu.writeData(UCSR0A, U2X0); assert.equal(flags(), TXC0 | UDRE0);
+  cpu.writeData(UCSR0A, U2X0 | TXC0); assert.equal(flags(), UDRE0);
+  uno.serialWrite([67]); uno.run(1); assert.equal(flags(), RXC0 | UDRE0);
+  cpu.writeData(UCSR0B, TXEN0); assert.equal(flags(), UDRE0);
+});
+
+test("the transmit interrupt repeats until UDR0 is written or it is disabled, one instruction of the program apart", () => {
+  // rjmp main ; USART_UDRE: inc r16 ; reti ; main: sei ; loop: inc r17 ; rjmp loop
+  const uno = new AvrUno(hex(Object.assign(Array(0x2b).fill(0), { 0: 0xc027, 0x26: 0x9503, 0x27: 0x9518, 0x28: 0x9478, 0x29: 0x9513, 0x2a: 0xcffe })));
+  const { cpu } = uno, UCSR0B = 0xc1, UDR0 = 0xc6, TXEN0 = 8, UDRIE0 = 0x20, count = () => { const before = [cpu.data[16], cpu.data[17]]; uno.run(0.01); return [16, 17].map((r, i) => (cpu.data[r] - before[i]) & 0xff); };
+  assert.equal(count()[0], 0);
+  cpu.writeData(UCSR0B, TXEN0 | UDRIE0);
+  const [interrupts, steps] = count(); assert.ok(interrupts > 10 && Math.abs(interrupts / 2 - steps) <= 1, `${interrupts} interrupts, ${steps} steps`);
+  cpu.writeData(0xc4, 0xff); cpu.writeData(UDR0, 66); assert.ok(count()[0] <= 1);
+  uno.run(3); assert.ok(count()[0] > 10);
+  cpu.writeData(UCSR0B, TXEN0); assert.ok(count()[0] <= 1);
+  cpu.writeData(UCSR0B, TXEN0 | UDRIE0); assert.ok(count()[0] > 10);
+});

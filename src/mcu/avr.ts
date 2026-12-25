@@ -30,6 +30,21 @@ export function parseHex(text: string, size = UNO.flash): Uint8Array {
   return out;
 }
 
+type Interrupt = Parameters<CPU["setInterruptFlag"]>[0];
+
+/** RXCn and UDREn are read-only and follow the data in UDRn. avr8js 0.21.1 clears UDREn when its interrupt runs, RXCn on a write to UCSRnB, and both on a write to UCSRnA. */
+function keepSerialFlags(cpu: CPU, usart: AVRUSART, { UCSRA, UCSRB }: AvrBoard["usarts"][number]) {
+  const { RXC, UDRE } = usart as unknown as Record<"RXC" | "UDRE", Interrupt>, writeA = cpu.writeHooks[UCSRA], writeB = cpu.writeHooks[UCSRB];
+  UDRE.constant = true;
+  cpu.writeHooks[UCSRA] = (value, old, address, mask) => { writeA(value, old, address, mask); cpu.data[UCSRA] |= old & 0xfc & ~(value & 0x40); return true; }; // writing one clears TXCn
+  cpu.writeHooks[UCSRB] = (value, old, address, mask) => {
+    const unread = cpu.data[UCSRA] & 0x80;
+    writeB(value, old, address, mask);
+    if (!(value & 0x10)) cpu.clearInterrupt(RXC); else if (unread) cpu.setInterruptFlag(RXC); // turning RXENn off drops the byte
+    return true;
+  };
+}
+
 const reverseBits = (v: number) => { let r = 0; for (let i = 0; i < 8; i++) r |= ((v >> i) & 1) << (7 - i); return r; };
 
 /** Each I²C phase returns true for ACK. */
@@ -114,7 +129,7 @@ export class Avr {
     this.adc.onADCRead = input => { if (!(this.cpu.data[0x7c] & 0xc0)) this.unsupported("external AREF"); else adcRead(input); };
     this.ports = Object.fromEntries(Object.entries(board.ports).map(([name, registers]) => [name, new AVRIOPort(this.cpu, registers)]));
     for (const port of Object.values(this.ports)) port.addListener(() => this.onGPIOChange?.());
-    const [usart] = board.usarts.map(registers => new AVRUSART(this.cpu, registers, board.hz));
+    const [usart] = board.usarts.map(registers => { const usart = new AVRUSART(this.cpu, registers, board.hz); keepSerialFlags(this.cpu, usart, registers); return usart; });
     this.usart = usart;
     this.rxQueue = []; this.rxHead = 0; this.rxPending = 0;
     usart.onRxComplete = () => this.pumpRx();
@@ -163,8 +178,11 @@ export class Avr {
       let batch = 2000;
       if (this.profile) { this.sampleSeed = (Math.imul(this.sampleSeed, 1664525) + 1013904223) >>> 0; batch = 500 + (this.sampleSeed >>> 16) % 1001; }
       for (let i = 0; i < batch && !this.resetHeld && !this.diagnostic && this.cpu.cycles < target; i++) {
-        if (this.cpu.progMem[this.cpu.pc] === 0x9588 && (this.cpu.data[0x53] & 1)) { this.unsupported("AVR SLEEP"); break; }
-        avrInstruction(this.cpu); this.cpu.tick();
+        const { cpu } = this, opcode = cpu.progMem[cpu.pc];
+        if (opcode === 0x9588 && (cpu.data[0x53] & 1)) { this.unsupported("AVR SLEEP"); break; }
+        avrInstruction(cpu);
+        // ATmega328P, "Reset and Interrupt Handling": one instruction runs after RETI before the next interrupt.
+        if (opcode === 0x9518) { cpu.data[0x5f] &= 0x7f; cpu.tick(); cpu.data[0x5f] |= 0x80; } else cpu.tick();
       }
       if (this.profile) this.profile.set(this.cpu.pc, (this.profile.get(this.cpu.pc) ?? 0) + 1);
     }
