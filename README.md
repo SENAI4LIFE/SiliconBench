@@ -21,7 +21,7 @@ Simulator of synthesised FPGA designs on virtual development boards, run cycle b
   </picture>
 </p>
 <p align="center">
-  <a href="docs/readme-assets/recordings/siliconbench-tour.mp4">Full tour</a> (MP4, 1 min 35 s, captions, no sound). Compile times are cut from the recordings.
+  <a href="docs/readme-assets/recordings/siliconbench-tour.mp4?raw=true">Download the full tour</a> (MP4, 8 MB, 1 min 35 s, captions, no sound). Compile times are cut from the recordings.
 </p>
 <p align="center">
   <picture>
