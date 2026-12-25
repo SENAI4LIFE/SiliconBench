@@ -609,7 +609,7 @@ The tests cover the netlist compiler, the constraint readers, the engine and run
 node tools/cli/equivalence.ts netlist.v simulation.vcd map.json
 ```
 
-GitHub Actions (`.github/workflows/ci.yml`) runs the type check, the tests (including the browser layout test, in Chrome) and both builds on Ubuntu and Windows with Node.js 22.18 and 26, on pushes to `main` and pull requests, and deploys `dist/` to GitHub Pages on a push to `main` while the repository is public.
+[CONTRIBUTING.md](CONTRIBUTING.md) holds the rules for a change. GitHub Actions (`.github/workflows/ci.yml`) runs the type check, the tests (including the browser layout test, in Chrome) and both builds on Ubuntu and Windows with Node.js 22.18 and 26, on pushes to `main` and pull requests, and deploys `dist/` to GitHub Pages on a push to `main` while the repository is public.
 
 ## Licences and attribution
 
