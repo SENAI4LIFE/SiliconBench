@@ -58,7 +58,7 @@ test("circuit text and selection occupy bounded siblings of the canvas", () => {
   assert.ok(canvas / frame >= .6, `${canvas}px canvas in a ${frame}px pane`);
 });
 
-test("headless browser measures a stable canvas and wrapping properties", { skip: !process.env.SILICONBENCH_HEADLESS_BROWSER }, () => {
+test("headless browser measures a stable canvas and wrapping properties", { skip: !process.env.SILICONBENCH_HEADLESS_BROWSER }, t => {
   const props = Object.assign(new MarkupSurface(), { dataset: {}, addEventListener() {} });
   const input = (selector: string) => {
     const node = MarkupSurface.prototype.querySelector.call(props, selector);
@@ -108,11 +108,17 @@ test("headless browser measures a stable canvas and wrapping properties", { skip
     `;
     const viewport = (content: string) => `<!doctype html><meta charset="utf-8"><style>${css}</style><div class="sb-app"><header class="sb-topbar"></header><main class="sb-main"><section class="sb-page sb-visible"><div data-app><div class="sb-workbench"><div class="sb-toolbar">Toolbar</div><nav class="sb-viewbar"><button>Views</button></nav><div class="sb-area"><section class="sb-pane"><header>Circuit</header><div class="sb-pane-body">${content}</div></section></div></div></div></section></main></div>`;
     writeFileSync(file, viewport(markup()) + `<script>${browserTest}</script>`);
-    const result = spawnSync(process.env.SILICONBENCH_HEADLESS_BROWSER!, [
+    const start = (profile: string) => spawnSync(process.env.SILICONBENCH_HEADLESS_BROWSER!, [
       "--headless", "--disable-background-networking", "--disable-component-update", "--disable-sync", "--no-first-run",
       "--no-default-browser-check", "--disable-extensions", "--disable-crash-reporter", "--disable-features=msEdgeSidebarV2,msEdgeRewards,MediaRouter", "--host-resolver-rules=MAP * ~NOTFOUND", "--window-size=1280,720", "--force-device-scale-factor=1",
-      `--user-data-dir=${join(directory, "profile")}`, "--dump-dom", pathToFileURL(file).href,
+      `--user-data-dir=${join(directory, profile)}`, "--dump-dom", pathToFileURL(file).href,
     ], { encoding: "utf8", windowsHide: true, timeout: 30_000, maxBuffer: 16 * 1024 * 1024 });
+    let result = start("profile");
+    // Chrome has hung on a Windows runner of CI, where it usually finishes in 5 to 11 s.
+    if ((result.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT") {
+      t.diagnostic("The browser did not finish within 30 s and was started again.");
+      result = start("second-profile");
+    }
     assert.ifError(result.error);
     assert.equal(result.status, 0);
     assert.equal(result.stdout.match(/<body[^>]*data-result="([^"]+)"/)?.[1], "pass");
