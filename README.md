@@ -12,6 +12,7 @@ Simulator of synthesised FPGA designs on virtual development boards, run cycle b
 ![Tauri](https://img.shields.io/badge/Desktop-Tauri%202-24C8DB?logo=tauri&logoColor=white)
 ![KiCad](https://img.shields.io/badge/Import-KiCad%20%C2%B7%20glTF-314CB0?logo=kicad&logoColor=white)
 ![Mobile](https://img.shields.io/badge/Desktop%20%C2%B7%20Tablet%20%C2%B7%20Phone-Responsive-2EA44F)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 <p align="center">
   <picture>
@@ -612,7 +613,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs the type check, the tests (incl
 
 ## Licences and attribution
 
-The board geometry in `src/circuit/pcb/` adapts the CAD layouts below and is distributed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Each module's `source` and its Library card carry the attribution.
+SiliconBench is released under the [MIT License](LICENSE), except the board geometry in `src/circuit/pcb/` and `src/circuit/pcb-metadata.ts`, which adapts the CAD layouts below and is distributed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Each module's `source` and its Library card carry the attribution.
 
 | Dataset | Creator and notice | Source |
 |---|---|---|
@@ -630,6 +631,10 @@ The drawings of the other boards are original.
 | wokwi-elements (LCD character ROM data, copied) | MIT |
 | Tauri | MIT or Apache-2.0 |
 | Espressif QEMU (separate program, not bundled) | GPL-2.0 |
+
+[THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) holds the copyright notices of the layouts and libraries. The Help page shows them, and every single-file and exported page carries them.
+
+Product names and trademarks belong to their owners and only identify the hardware. SiliconBench is not affiliated with these companies or endorsed by them.
 
 ## Folder structure
 

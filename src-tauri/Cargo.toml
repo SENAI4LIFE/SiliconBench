@@ -2,6 +2,7 @@
 name = "siliconbench"
 version = "0.1.0"
 description = "SiliconBench FPGA and circuit simulator"
+license = "MIT"
 edition = "2021"
 
 [build-dependencies]

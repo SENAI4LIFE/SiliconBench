@@ -9,7 +9,7 @@ import { boardViewBox, drawThumbnail } from "./circuit-view.ts";
 import type { BoardPcb } from "../circuit/pcb/types.ts";
 
 export function pcbAttribution(source: BoardPcb["source"]): string {
-  return `<p class="sb-note lib-attribution">${esc(source.creator)}<br>${source.copyright.map(esc).join("<br>")}<br><a href="${esc(source.licenceUrl)}" target="_blank" rel="noopener noreferrer">${esc(source.licence)}</a> · <a href="${esc(source.url)}" target="_blank" rel="noopener noreferrer">${esc(source.file)}</a> (${esc(source.revision)})</p>`;
+  return `<p class="sb-note lib-attribution">${esc(source.creator)}<br>${source.copyright.map(esc).join("<br>")}<br><a href="${esc(source.licenceUrl)}" target="_blank" rel="noopener noreferrer">${esc(source.licence)}</a> · ${t("adapted from")} <a href="${esc(source.url)}" target="_blank" rel="noopener noreferrer">${esc(source.file)}</a> (${esc(source.revision)})</p>`;
 }
 
 addTranslations("pt", {
@@ -18,14 +18,14 @@ addTranslations("pt", {
   "Open-source templates": "Modelos de código aberto",
   "Example code from the official vendor repositories. Each card shows the licence as the repository states it; check the notice in each file before reuse. The links open GitHub, and the ZIP holds source code only.": "Código de exemplo dos repositórios oficiais dos fabricantes. Cada cartão mostra a licença declarada no repositório; confira o aviso de cada arquivo antes de reutilizar. Os links abrem o GitHub, e o ZIP contém apenas código-fonte.",
   "Pinout": "Pinagem", "On-board components": "Componentes da placa", "Ref.": "Ref.", "Part": "Peça", "Function": "Função", "Hide pinout": "Ocultar pinagem", "Browse": "Ver", "Download ZIP": "Baixar ZIP", "Download": "Baixar", "Pin": "Pino", "Name": "Nome", "Type": "Tipo",
-  "power": "alimentação", "ground": "terra", "signal": "sinal", "Processor": "Processador", "Simulation": "Simulação", "Licence": "Licença", "Publisher": "Publicado por", "Boards": "Placas",
+  "power": "alimentação", "ground": "terra", "signal": "sinal", "Processor": "Processador", "Simulation": "Simulação", "Licence": "Licença", "adapted from": "adaptado de", "Publisher": "Publicado por", "Boards": "Placas",
   "FPGA design that ships with SiliconBench: netlist, pin constraints, docs and tests.": "Projeto de FPGA incluído no SiliconBench: netlist, restrições de pinos, documentação e testes."
 });
 
 interface Template { title: string; publisher: string; licence: string; boards: string; text: string; browse: string; zip?: string; local?: boolean }
 
 const TEMPLATES: Template[] = [
-  { title: "SiliconBench counter example", publisher: "SiliconBench", licence: "No licence chosen yet", boards: "Cyclone V GX Starter Kit", text: "FPGA design that ships with SiliconBench: netlist, pin constraints, docs and tests.", browse: "examples/counter/counter.json", local: true },
+  { title: "SiliconBench counter example", publisher: "SiliconBench", licence: "MIT", boards: "Cyclone V GX Starter Kit", text: "FPGA design that ships with SiliconBench: netlist, pin constraints, docs and tests.", browse: "examples/counter/counter.json", local: true },
   { title: "Arduino built-in examples", publisher: "Arduino (github.com/arduino)", licence: "CC0-1.0", boards: "Arduino UNO, Nano, Mega", text: "Blink, Button, AnalogReadSerial, Debounce and the other sketches from the Arduino IDE File > Examples menu.", browse: "https://github.com/arduino/arduino-examples/tree/main/examples", zip: "https://github.com/arduino/arduino-examples/archive/refs/heads/main.zip" },
   { title: "Raspberry Pi Pico examples", publisher: "Raspberry Pi (github.com/raspberrypi)", licence: "BSD-3-Clause", boards: "Raspberry Pi Pico, Raspberry Pi Pico 2 W", text: "C examples for the Pico SDK: GPIO, PWM, ADC, UART, I²C, SPI, PIO and more.", browse: "https://github.com/raspberrypi/pico-examples", zip: "https://github.com/raspberrypi/pico-examples/archive/refs/heads/master.zip" },
   { title: "ESP-IDF get-started examples", publisher: "Espressif (github.com/espressif)", licence: "Per-file notices (many examples CC0); framework Apache-2.0", boards: "ESP32-DevKitC", text: "Hello world, blink and the other first projects of the official ESP32 framework. The full repository is large, so browse the folder.", browse: "https://github.com/espressif/esp-idf/tree/master/examples/get-started" },

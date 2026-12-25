@@ -109,11 +109,13 @@ const body = `${extension}${viewer}<script type="application/gzip+base64" id="si
 <script type="application/gzip+base64" id="siliconbench-app"${viewerPage ? ' data-viewer="true"' : ""}>${pack(scripts.join("\n;\n"))}</script>
 ${boot}
 `;
+// The notices travel with every page, because the bundler drops the ones in the libraries.
+const notices = `<script type="text/plain" id="siliconbench-notices">\n${readFileSync(join(root, "THIRD-PARTY-NOTICES.txt"), "utf8")}</script>`;
 const css = styles.join("\n");
 const style = viewerPage && css
   ? `<style id="siliconbench-style"></style><script id="siliconbench-css" type="application/gzip+base64">${pack(css)}</script>`
   : `<style id="siliconbench-style">\n${css}\n</style>`;
-html = html.replace("</head>", () => `${style}\n</head>`).replace("</body>", () => `${body}</body>`);
+html = html.replace("</head>", () => `${notices}\n${style}\n</head>`).replace("</body>", () => `${body}</body>`);
 const out = a.out ?? join(root, "dist-single", "siliconbench.html");
 writeFileSync(out, html);
 console.log(`Wrote ${out} (${(Buffer.byteLength(html) / 1024).toFixed(0)} KB${data.board ? `, board ${data.board.def.id}` : ""}${project ? `, project ${project.name ?? project.nome}` : ""})`);

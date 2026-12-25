@@ -53,6 +53,7 @@ test("security 1: template executable elements must be direct HTML children with
   doc.body.children = [app, { ...boot, getAttribute: () => "application/json" }]; assert.equal(shell(), null);
   doc.body.children = [app, boot, boot]; assert.equal(shell(), null);
   doc.body.children = [app, boot]; doc.head.children = [{ ...style, localName: "text" }]; assert.equal(shell(), null);
+  doc.head.children = [style, node("siliconbench-notices", "script", "</script><script>attack()", "text/plain")]; assert.equal(shell(), null);
 });
 
 test("security 1: imported SVG IDs, hrefs and paint references receive a private namespace", () => {

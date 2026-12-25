@@ -364,7 +364,10 @@ function buildHelp(el: HTMLElement) {
     <p>${t("The tool reads the VHDL files, language version and top entity from the .qsf, synthesises with GHDL and writes a project package. With <code>--html</code> it also writes a single page that opens with the project loaded.")}</p>
     <h3>${t("2. Clock")}</h3><p>${t("A browser runs a few million cycles per second, well below a 50 MHz board clock. Synthesise with reduced timing generics and pass the same value to <code>--clock-hz</code>, so times on screen match the real board.")}</p>
     <h3>${t("Keyboard")}</h3><ul><li><kbd>Space</kbd> ${t("Run or pause")}</li><li>${t("Board definitions bind keys to inputs (C5G: <kbd>0</kbd>–<kbd>9</kbd> switches, <kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd> <kbd>R</kbd> buttons).")}</li></ul>
-    <h3>${t("Limits")}</h3><ul><li>${t("Synchronous logic with one rising-edge clock.")}</li><li>${t("Simulated peripherals: switches, buttons, LEDs and 7-segment displays. Video, audio, memories and expansion headers are drawn but not simulated.")}</li><li>${t("Sized X literals are converted to zero; Z literals are rejected.")}</li></ul></div>`;
+    <h3>${t("Limits")}</h3><ul><li>${t("Synchronous logic with one rising-edge clock.")}</li><li>${t("Simulated peripherals: switches, buttons, LEDs and 7-segment displays. Video, audio, memories and expansion headers are drawn but not simulated.")}</li><li>${t("Sized X literals are converted to zero; Z literals are rejected.")}</li></ul>
+    <h3>${t("Licences")}</h3><p>${t("SiliconBench is open source under the MIT License. The Arduino and iCEBreaker layouts are under CC BY-SA 4.0.")}</p>
+    <details><summary>${t("Copyright and licence notices")}</summary><pre class="sb-cmd" data-notices tabindex="0"></pre></details></div>`;
+  void import("../THIRD-PARTY-NOTICES.txt?raw").then(notices => { $(el, "[data-notices]").textContent = notices.default; });
 }
 
 void start();

@@ -35,10 +35,12 @@ export function templateFromDocument(doc: Document): string | null {
   const css = child(doc.head, "siliconbench-css", "script", "application/gzip+base64");
   if (css && !/^[A-Za-z0-9+/=\s]+$/.test(css.textContent ?? "")) return null;
   const packedCss = css ? `<script id="siliconbench-css" type="application/gzip+base64">${css.textContent}</script>` : "";
+  const notices = child(doc.head, "siliconbench-notices", "script", "text/plain")?.textContent ?? "";
+  if (/<\/script/i.test(notices)) return null;
   const icon = [...doc.head.children].find(el => el.namespaceURI === "http://www.w3.org/1999/xhtml" && el.localName === "link" && el.getAttribute("rel") === "icon" && el.getAttribute("type") === "image/svg+xml");
   const href = icon?.getAttribute("href") ?? "";
   const favicon = /^data:image\/svg\+xml;base64,[A-Za-z0-9+/]+={0,2}$/.test(href) ? `<link rel="icon" type="image/svg+xml" href="${href}">` : "";
-  return `<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SiliconBench</title>${favicon}<style id="siliconbench-style">${css ? "" : style.textContent}</style>${packedCss}</head><body>\n<script type="application/gzip+base64" id="siliconbench-data"></script>\n<script type="application/gzip+base64" id="siliconbench-app" data-viewer="true">${app.textContent}</script>\n<script id="siliconbench-boot">${boot.textContent}</script>\n</body></html>\n`;
+  return `<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SiliconBench</title>${favicon}<script type="text/plain" id="siliconbench-notices">${notices}</script><style id="siliconbench-style">${css ? "" : style.textContent}</style>${packedCss}</head><body>\n<script type="application/gzip+base64" id="siliconbench-data"></script>\n<script type="application/gzip+base64" id="siliconbench-app" data-viewer="true">${app.textContent}</script>\n<script id="siliconbench-boot">${boot.textContent}</script>\n</body></html>\n`;
 }
 
 function localTemplate(doc: Document): { html?: string; packed?: string } {

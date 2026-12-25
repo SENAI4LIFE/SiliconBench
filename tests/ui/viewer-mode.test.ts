@@ -61,7 +61,7 @@ test("viewer save and authoring exports are inert even when called directly", as
 test("single-file pages use their captured viewer template instead of the full editor runtime", async () => {
   const node = (id: string, tag: string, textContent: string, attributes: Record<string, string> = {}) => ({ id, localName: tag, namespaceURI: "http://www.w3.org/1999/xhtml", textContent, getAttribute: (key: string) => attributes[key] ?? null });
   const app = node("siliconbench-app", "script", "U01BTExfVklFV0VS", { type: "application/gzip+base64", "data-viewer": "true" });
-  const doc = { body: { children: [app, node("siliconbench-boot", "script", "boot()")] }, head: { children: [node("siliconbench-style", "style", "body{}" )] } };
+  const doc = { body: { children: [app, node("siliconbench-boot", "script", "boot()")] }, head: { children: [node("siliconbench-notices", "script", "NOTICES", { type: "text/plain" }), node("siliconbench-style", "style", "body{}" )] } };
   const packed = gzipSync("SMALL_VIEWER_HTML").toString("base64");
   const full = { body: { children: [node("siliconbench-app", "script", "FULL_EDITOR", { type: "application/gzip+base64" }), node("siliconbench-viewer-template", "script", packed, { type: "application/gzip+base64" })] } };
   const parser = Object.getOwnPropertyDescriptor(globalThis, "DOMParser");
@@ -69,7 +69,7 @@ test("single-file pages use their captured viewer template instead of the full e
   const fetcher = mock.method(globalThis, "fetch", () => { throw new Error("offline viewer export fetched a template"); });
   try {
     const html = await viewerTemplate("", full as unknown as Document);
-    assert.ok(html.includes(app.textContent)); assert.ok(!html.includes("FULL_EDITOR")); assert.equal(fetcher.mock.callCount(), 0);
+    assert.ok(html.includes(app.textContent)); assert.ok(html.includes(">NOTICES</script>")); assert.ok(!html.includes("FULL_EDITOR")); assert.equal(fetcher.mock.callCount(), 0);
   } finally { fetcher.mock.restore(); if (parser) Object.defineProperty(globalThis, "DOMParser", parser); else Reflect.deleteProperty(globalThis, "DOMParser"); }
 });
 

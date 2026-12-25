@@ -192,6 +192,7 @@ test("single-file CLI builds a KiCad inspection page with the PCB beside its doc
         if (path.endsWith(".kicad_pcb")) return KICAD;
         if (path.endsWith("docs.json")) return JSON.stringify([{ id: "m", title: "Measurements", blocks: [{ type: "measurements", rows: [{ ref: "U1", quantity: "V", value: 3.3 }] }] }]);
         if (path.endsWith("app.js")) return "globalThis.applicationLoaded = true";
+        if (path.endsWith("NOTICES.txt")) return "NOTICES";
         if (path.endsWith("app.css")) return "";
         return encoding ? '<html><head><title>Test</title><link rel="stylesheet" href="./app.css"></head><body><script src="./app.js"></script></body></html>' : "";
       },
@@ -200,6 +201,7 @@ test("single-file CLI builds a KiCad inspection page with the PCB beside its doc
     };
     const code = readFileSync("tools/build/build-single.mjs", "utf8").replace(/^import[^\n]+\n/gm, "").replaceAll("import.meta.url", JSON.stringify("file:///workspace/tools/build/build-single.mjs"));
     runInNewContext(code, context);
+    assert.match(output, /<script type="text\/plain" id="siliconbench-notices">\nNOTICES<\/script>/);
     return JSON.parse(gunzipSync(Buffer.from(output.match(/id="siliconbench-data">([^<]+)<\/script>/)![1], "base64")).toString());
   };
   const data = run(["--pcb", "Main Board.kicad_pcb", "--docs", "docs.json", "--pcb-view"]);

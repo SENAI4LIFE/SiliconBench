@@ -141,6 +141,7 @@ test("single-file CLI builds a boardview inspection page that opens in the PCB v
         if (path.endsWith(".brd")) return fixture("testlink.brd");
         if (path.endsWith("project.json")) return JSON.stringify({ format: PROJECT_FORMAT, formatVersion: PROJECT_FORMAT_VERSION, name: "Docs only", docs: [] });
         if (path.endsWith("app.js")) return "globalThis.applicationLoaded = true";
+        if (path.endsWith("NOTICES.txt")) return "NOTICES";
         if (path.endsWith(".svg")) return "<svg/>";
         if (path.endsWith("app.css")) return "";
         return encoding ? '<html><head><title>Test</title><link rel="stylesheet" href="./app.css"></head><body><script src="./app.js"></script></body></html>' : "";
@@ -150,6 +151,7 @@ test("single-file CLI builds a boardview inspection page that opens in the PCB v
     };
     const code = readFileSync("tools/build/build-single.mjs", "utf8").replace(/^import[^\n]+\n/gm, "").replaceAll("import.meta.url", JSON.stringify("file:///workspace/tools/build/build-single.mjs"));
     runInNewContext(code, context);
+    assert.match(output, /<script type="text\/plain" id="siliconbench-notices">\nNOTICES<\/script>/);
     return JSON.parse(gunzipSync(Buffer.from(output.match(/id="siliconbench-data">([^<]+)<\/script>/)![1], "base64")).toString());
   };
   const data = run(["--boardview", "My Board.brd", "--pcb-view"]);
