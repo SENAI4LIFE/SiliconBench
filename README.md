@@ -621,12 +621,7 @@ The board geometry in `src/circuit/pcb/` adapts the CAD layouts below and is dis
 | Arduino Mega 2560 Rev3e | Arduino LLC. Copyright (c) 2016-2017 Arduino LLC. All right reserved. | `MEGA2560_Rev3e.brd` in the [official Mega CAD archive](https://docs.arduino.cc/static/00ab83283ad8f7aae17832d0fe1b1d51/A000067-cad-files.zip) |
 | iCEBreaker v1.0e (PCB title block V1.0d) | Piotr Esden-Tempski; 1BitSquared. (C) 2019 Piotr Esden-Tempski; (C) 2019 1BitSquared. | [upstream iCEBreaker PCB](https://github.com/icebreaker-fpga/icebreaker/blob/master/hardware/v1.0e/icebreaker.kicad_pcb) |
 
-The Espressif layouts below carry no licence file and are outside the CC BY-SA notice; check Espressif's terms before public redistribution.
-
-| Dataset | Creator and notice | Source |
-|---|---|---|
-| ESP32-S3-DevKitC-1 PCB V1.1 (2022-04-29) | Espressif Systems | `PCB_ESP32-S3-DevKitC-1_V1.1_20220429.asc` in the [ESP32-S3-DevKitC-1 reference design](https://documentation.espressif.com/ESP32-S3-DevKitC-1_Reference_Design.zip) |
-| ESP32-DevKitC V4 (layout 2017-12-06A, package r2.1) | Espressif Systems | `ESP32_DevKitc_V4-ForPADS9.5_20171206A.asc` in the [ESP32-DevKitC V4 reference design](https://documentation.espressif.com/esp32-devkitc-v4_reference_design.zip) |
+The drawings of the other boards are original.
 
 | Dependency | Licence |
 |---|---|
@@ -664,7 +659,7 @@ SiliconBench/
 │   ├── ci/                 toolchain integration runs
 │   ├── cli/                project packaging, test command, JUnit schema, equivalence check
 │   ├── mcp/                MCP server and its tools
-│   └── pcb/                PCB converter, metadata and BOM
+│   └── pcb/                PCB converter and metadata
 ├── src-tauri/              desktop app (Tauri config, icons, Rust entry point)
 ├── tests/
 │   ├── analyser/           logic analyser and VCD

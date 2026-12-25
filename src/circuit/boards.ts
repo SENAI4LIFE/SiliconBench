@@ -4,7 +4,6 @@ import type { BoardPcb } from "./pcb/types.ts";
 const nanoPcb = PCB_METADATA["arduino-nano"];
 const megaPcb = PCB_METADATA["arduino-mega-2560"];
 const icePcb = PCB_METADATA["icebreaker"];
-const s3Pcb = PCB_METADATA["esp32-s3-devkitc-1"];
 
 /** Dimensions use 0.1 in hole pitches. */
 export interface BoardComponent {
@@ -59,8 +58,7 @@ export function pcbSize(pcb: BoardPcb): { w: number; h: number } {
 }
 
 type ComponentInfo = Pick<BoardComponent, "kind" | "name" | "detail"> & Partial<Omit<BoardComponent, "x" | "y" | "w" | "h" | "rot" | "side" | "pads" | "layoutSource" | "source" | "headerIndex">>;
-/** With a BOM, unlisted footprints render as bare copper. */
-export function pcbStyle(pcb: BoardPcb, color: string, info: Record<string, ComponentInfo> = {}, fitted?: ReadonlySet<string>): BoardStyle {
+export function pcbStyle(pcb: BoardPcb, color: string, info: Record<string, ComponentInfo> = {}): BoardStyle {
   const components = pcb.parts.map(p => {
       const pkg = p.package.toUpperCase();
       const kind: BoardComponent["kind"] = /USB/.test(pkg + p.value.toUpperCase()) ? "usb" : /POWERSUPPLY_DC/.test(pkg) ? "jack"
@@ -68,9 +66,9 @@ export function pcbStyle(pcb: BoardPcb, color: string, info: Record<string, Comp
         : /1117|2985/.test(p.value) ? "regulator" : /^U\d|^IC\d|^ZU\d/.test(p.ref) ? "ic"
         : /^Y\d/.test(p.ref) ? "crystal" : /HEADER|SOCKET|^1X|^2X|HEAD15/.test(pkg) ? "connector"
         : /JUMPER|^SJ$/.test(pkg) ? "jumper" : /^L\d/.test(p.ref) ? "inductor" : "passive";
-      const unfitted = !!fitted && !fitted.has(p.ref), bare = unfitted || /FID|^FD-|^TP|^SJ$|(?:^|:)J_|PKL_PADS:/.test(pkg);
+      const bare = /FID|^FD-|^TP|^SJ$|(?:^|:)J_|PKL_PADS:/.test(pkg);
       const w = bare ? 0 : p.w, h = bare ? 0 : p.h;
-      return { ...(unfitted ? { kind, name: "Not fitted", detail: "Footprint not fitted; absent from the official BOM.", populated: false } : info[p.ref] ?? { kind, name: p.value, detail: `${p.ref}: ${p.package}.` }),
+      return { ...(info[p.ref] ?? { kind, name: p.value, detail: `${p.ref}: ${p.package}.` }),
         source: pcb.source.url, package: p.package, ref: p.ref, x: p.x - w / 2, y: p.y - h / 2, w, h, rot: p.rot, side: p.side };
     });
   return { pcb, color, finish: "matte", outline: pcb.outline, holes: pcb.holes, headers: [], components };
@@ -581,39 +579,39 @@ export const BOARD_ASSEMBLIES: Record<string, { source: string; layout: string; 
     source: "https://dl.espressif.com/dl/schematics/esp32_devkitc_v4-sch.pdf",
     layout: "https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc/user_guide.html#functional-description",
     parts: [
-      {"kind": "passive", "ref": "C1", "name": "22uF/10V(20%)", "value": "22uF/10V(20%)", "package": "SMD; size not specified in source", "detail": "Module supply decoupling.", "x": 7.98, "y": 3.35, "w": 0.48, "h": 0.3},
-      {"kind": "passive", "ref": "C3", "name": "22uF/10V(20%)", "value": "22uF/10V(20%)", "package": "SMD; size not specified in source", "detail": "Regulator output decoupling.", "x": 7.98, "y": 2.55, "w": 0.48, "h": 0.3},
-      {"kind": "passive", "ref": "C9", "name": "0.1uF/50V(10%)", "value": "0.1uF/50V(10%)", "package": "SMD; size not specified in source", "detail": "Enable RC delay.", "x": 8.215, "y": 6.825, "w": 0.25, "h": 0.15},
-      {"kind": "passive", "ref": "C14", "name": "0.1uF/50V(10%)", "value": "0.1uF/50V(10%)", "package": "SMD; size not specified in source", "detail": "Boot switch filtering.", "x": 2.675, "y": 8.225, "w": 0.25, "h": 0.15},
-      {"kind": "passive", "ref": "C15", "name": "Not fitted", "value": "0.1uF/50V(10%)", "package": "SMD; size not specified in source", "detail": "Footprint not fitted; absent from the official BOM.", "x": 2.675, "y": 2.625, "w": 0, "h": 0, "populated": false},
-      {"kind": "passive", "ref": "C19", "name": "0.1uF/50V(10%)", "value": "0.1uF/50V(10%)", "package": "SMD; size not specified in source", "detail": "USB bridge supply decoupling.", "x": 5.775, "y": 3.625, "w": 0.25, "h": 0.15},
-      {"kind": "passive", "ref": "C20", "name": "4.7uF/6.3V(10%)", "value": "4.7uF/6.3V(10%)", "package": "SMD; size not specified in source", "detail": "USB bridge supply decoupling.", "x": 4.775, "y": 3.625, "w": 0.25, "h": 0.15},
-      {"kind": "passive", "ref": "C21", "name": "22uF/10V(20%)", "value": "22uF/10V(20%)", "package": "SMD; size not specified in source", "detail": "Regulator input decoupling.", "x": 6.26, "y": 2.55, "w": 0.48, "h": 0.3},
-      {"kind": "passive", "ref": "C22", "name": "0.1uF/50V(10%)", "value": "0.1uF/50V(10%)", "package": "SMD; size not specified in source", "detail": "Module supply decoupling.", "x": 8.215, "y": 6.465, "w": 0.25, "h": 0.15},
-      {"kind": "led", "ref": "D1", "name": "5 V power LED", "value": "RED LED", "package": "SMD; size not specified in source", "detail": "Indicates that the 5 V rail is powered.", "x": 4.775, "y": 2.565, "w": 0.45, "h": 0.27, "power": "5V"},
-      {"kind": "module", "ref": "D2", "name": "ESP32-WROOM-32", "value": "ESP-WROOM-32", "package": "Shielded module", "detail": "MCU, radio and memory module; rectangle shows the shield region.", "x": 8.55, "y": 2.2, "w": 10.5, "h": 6.4},
-      {"kind": "passive", "ref": "D3", "name": "BAT760-7", "value": "BAT760-7", "package": "SMD; size not specified in source", "detail": "USB supply isolation diode.", "x": 2.525, "y": 3.675, "w": 0.55, "h": 0.25},
-      {"kind": "passive", "ref": "D4", "name": "LESD5D5.0CT1G", "value": "LESD5D5.0CT1G", "package": "SMD; size not specified in source", "detail": "USB transient protection.", "x": 2.98, "y": 5.02, "w": 0.24, "h": 0.16},
-      {"kind": "passive", "ref": "D5", "name": "LESD5D5.0CT1G", "value": "LESD5D5.0CT1G", "package": "SMD; size not specified in source", "detail": "USB transient protection.", "x": 2.98, "y": 5.52, "w": 0.24, "h": 0.16},
-      {"kind": "passive", "ref": "D6", "name": "LESD5D5.0CT1G", "value": "LESD5D5.0CT1G", "package": "SMD; size not specified in source", "detail": "USB transient protection.", "x": 2.98, "y": 6.02, "w": 0.24, "h": 0.16},
-      {"kind": "usb", "ref": "J1", "name": "Micro-B USB (UART)", "value": "USB_CON8", "package": "Micro-B USB receptacle", "detail": "Supplies power and connects to the USB-to-UART bridge.", "x": -0.4, "y": 4.4, "w": 2.2, "h": 2.4},
-      {"kind": "connector", "ref": "J2", "name": "CON19X1_2P54", "value": "CON19X1_2P54", "package": "2.54 mm header", "detail": "GPIO and supply header.", "x": 10, "y": 1, "w": 0, "h": 0, "headerIndex": 0},
-      {"kind": "connector", "ref": "J3", "name": "CON19X1_2P54", "value": "CON19X1_2P54", "package": "2.54 mm header", "detail": "GPIO and supply header.", "x": 10, "y": 10, "w": 0, "h": 0, "headerIndex": 1},
-      {"kind": "ic", "ref": "Q1", "name": "SS8050-G", "value": "SS8050-G", "package": "SOT-23", "detail": "Automatic download transistor.", "x": 4.725, "y": 7.95, "w": 0.55, "h": 0.7},
-      {"kind": "ic", "ref": "Q2", "name": "SS8050-G", "value": "SS8050-G", "package": "SOT-23", "detail": "Automatic download transistor.", "x": 7.425, "y": 7.95, "w": 0.55, "h": 0.7},
-      {"kind": "passive", "ref": "R2", "name": "2K(5%)", "value": "2K(5%)", "package": "SMD; size not specified in source", "detail": "Power LED current limiting.", "x": 3.96, "y": 2.62, "w": 0.28, "h": 0.16},
-      {"kind": "passive", "ref": "R11", "name": "10K(5%)", "value": "10K(5%)", "package": "SMD; size not specified in source", "detail": "Enable pull-up.", "x": 8.2, "y": 4.78, "w": 0.28, "h": 0.16},
-      {"kind": "passive", "ref": "R17", "name": "0R(5%)", "value": "0R(5%)", "package": "SMD; size not specified in source", "detail": "UART routing link.", "x": 5.76, "y": 6.92, "w": 0.28, "h": 0.16},
-      {"kind": "passive", "ref": "R18", "name": "0R(5%)", "value": "0R(5%)", "package": "SMD; size not specified in source", "detail": "UART routing link.", "x": 4.06, "y": 6.92, "w": 0.28, "h": 0.16},
-      {"kind": "passive", "ref": "R21", "name": "10K(5%)", "value": "10K(5%)", "package": "SMD; size not specified in source", "detail": "Automatic download base resistor.", "x": 4.86, "y": 7.52, "w": 0.28, "h": 0.16},
-      {"kind": "passive", "ref": "R22", "name": "10K(5%)", "value": "10K(5%)", "package": "SMD; size not specified in source", "detail": "Automatic download base resistor.", "x": 7.56, "y": 7.52, "w": 0.28, "h": 0.16},
-      {"kind": "passive", "ref": "R24", "name": "2K(5%)", "value": "2K(5%)", "package": "SMD; size not specified in source", "detail": "USB bridge reset pull-up.", "x": 6.26, "y": 3.62, "w": 0.28, "h": 0.16},
-      {"kind": "passive", "ref": "R25", "name": "22.1K(5%)", "value": "22.1K(5%)", "package": "SMD; size not specified in source", "detail": "USB VBUS sense divider.", "x": 3.36, "y": 4.22, "w": 0.28, "h": 0.16},
-      {"kind": "passive", "ref": "R26", "name": "47.5K(5%)", "value": "47.5K(5%)", "package": "SMD; size not specified in source", "detail": "USB VBUS sense divider.", "x": 3.96, "y": 4.22, "w": 0.28, "h": 0.16},
-      {"kind": "button", "ref": "SW1", "name": "Boot button", "value": "Momentary switch", "package": "Tactile switch", "detail": "Pulls the boot signal low at startup.", "x": 1.275, "y": 7.85, "w": 1.25, "h": 1.1, "control": {"signal": "IO0", "action": "boot"}},
-      {"kind": "button", "ref": "SW2", "name": "Reset button", "value": "Momentary switch", "package": "Tactile switch", "detail": "Pulls the reset signal low.", "x": 1.275, "y": 2.15, "w": 1.25, "h": 1.1, "control": {"signal": "EN", "action": "reset"}},
-      {"kind": "ic", "ref": "U1", "name": "CP2102N-A01-GQFN28", "value": "CP2102N-A01-GQFN28", "package": "QFN28", "detail": "Connects the UART programming interface to USB.", "x": 3.71, "y": 5.01, "w": 1.58, "h": 1.58, "dc": {"rail": "3V3", "supplyRange": [3.0, 3.6], "source": "https://www.silabs.com/documents/public/data-sheets/cp2102n-datasheet.pdf"}},
-      {"kind": "regulator", "ref": "U2", "name": "AMS1117-3.3", "value": "AMS1117-3.3", "package": "SOT-223", "detail": "Regulates the board supply to 3.3 V.", "x": 6.24, "y": 5.175, "w": 2.2, "h": 1.25, "dc": {"rail": "3V3", "maxAmps": 1, "source": "https://www.advanced-monolithic.com/pdf/ds1117.pdf"}},
+      {"kind": "passive", "ref": "C1", "name": "22uF/10V(20%)", "value": "22uF/10V(20%)", "package": "SMD; size not specified in source", "detail": "Module supply decoupling.", "x": 7.98, "y": 2.55, "w": 0.48, "h": 0.3},
+      {"kind": "passive", "ref": "C3", "name": "22uF/10V(20%)", "value": "22uF/10V(20%)", "package": "SMD; size not specified in source", "detail": "Regulator output decoupling.", "x": 7.98, "y": 1.75, "w": 0.48, "h": 0.3},
+      {"kind": "passive", "ref": "C9", "name": "0.1uF/50V(10%)", "value": "0.1uF/50V(10%)", "package": "SMD; size not specified in source", "detail": "Enable RC delay.", "x": 9.415, "y": 5.725, "w": 0.25, "h": 0.15},
+      {"kind": "passive", "ref": "C14", "name": "0.1uF/50V(10%)", "value": "0.1uF/50V(10%)", "package": "SMD; size not specified in source", "detail": "Boot switch filtering.", "x": 2.1, "y": 8.025, "w": 0.25, "h": 0.15},
+      {"kind": "passive", "ref": "C15", "name": "Not fitted", "value": "0.1uF/50V(10%)", "package": "SMD; size not specified in source", "detail": "Footprint not fitted; absent from the official BOM.", "x": 2.2, "y": 2.9, "w": 0, "h": 0, "populated": false},
+      {"kind": "passive", "ref": "C19", "name": "0.1uF/50V(10%)", "value": "0.1uF/50V(10%)", "package": "SMD; size not specified in source", "detail": "USB bridge supply decoupling.", "x": 5.475, "y": 3.225, "w": 0.25, "h": 0.15},
+      {"kind": "passive", "ref": "C20", "name": "4.7uF/6.3V(10%)", "value": "4.7uF/6.3V(10%)", "package": "SMD; size not specified in source", "detail": "USB bridge supply decoupling.", "x": 4.775, "y": 3.225, "w": 0.25, "h": 0.15},
+      {"kind": "passive", "ref": "C21", "name": "22uF/10V(20%)", "value": "22uF/10V(20%)", "package": "SMD; size not specified in source", "detail": "Regulator input decoupling.", "x": 6.26, "y": 1.75, "w": 0.48, "h": 0.3},
+      {"kind": "passive", "ref": "C22", "name": "0.1uF/50V(10%)", "value": "0.1uF/50V(10%)", "package": "SMD; size not specified in source", "detail": "Module supply decoupling.", "x": 9.415, "y": 5.025, "w": 0.25, "h": 0.15},
+      {"kind": "led", "ref": "D1", "name": "5 V power LED", "value": "RED LED", "package": "SMD; size not specified in source", "detail": "Indicates that the 5 V rail is powered.", "x": 4.775, "y": 1.765, "w": 0.45, "h": 0.27, "power": "5V"},
+      {"kind": "module", "ref": "D2", "name": "ESP32-WROOM-32", "value": "ESP-WROOM-32", "package": "Shielded module", "detail": "MCU, radio and memory module; rectangle shows the shield region.", "x": 11.1, "y": 1.9, "w": 7, "h": 6.2},
+      {"kind": "passive", "ref": "D3", "name": "BAT760-7", "value": "BAT760-7", "package": "SMD; size not specified in source", "detail": "USB supply isolation diode.", "x": 2.15, "y": 3.2, "w": 0.55, "h": 0.25},
+      {"kind": "passive", "ref": "D4", "name": "LESD5D5.0CT1G", "value": "LESD5D5.0CT1G", "package": "SMD; size not specified in source", "detail": "USB transient protection.", "x": 2.3, "y": 4.32, "w": 0.24, "h": 0.16},
+      {"kind": "passive", "ref": "D5", "name": "LESD5D5.0CT1G", "value": "LESD5D5.0CT1G", "package": "SMD; size not specified in source", "detail": "USB transient protection.", "x": 2.3, "y": 4.92, "w": 0.24, "h": 0.16},
+      {"kind": "passive", "ref": "D6", "name": "LESD5D5.0CT1G", "value": "LESD5D5.0CT1G", "package": "SMD; size not specified in source", "detail": "USB transient protection.", "x": 2.3, "y": 5.52, "w": 0.24, "h": 0.16},
+      {"kind": "usb", "ref": "J1", "name": "Micro-B USB (UART)", "value": "USB_CON8", "package": "Micro-B USB receptacle", "detail": "Supplies power and connects to the USB-to-UART bridge.", "x": -0.5, "y": 3.8, "w": 2.2, "h": 2.4},
+      {"kind": "connector", "ref": "J2", "name": "CON19X1_2P54", "value": "CON19X1_2P54", "package": "2.54 mm header", "detail": "GPIO and supply header.", "x": 9, "y": 0, "w": 0, "h": 0, "headerIndex": 1},
+      {"kind": "connector", "ref": "J3", "name": "CON19X1_2P54", "value": "CON19X1_2P54", "package": "2.54 mm header", "detail": "GPIO and supply header.", "x": 9, "y": 10, "w": 0, "h": 0, "headerIndex": 0},
+      {"kind": "ic", "ref": "Q1", "name": "SS8050-G", "value": "SS8050-G", "package": "SOT-23", "detail": "Automatic download transistor.", "x": 4.725, "y": 7.85, "w": 0.55, "h": 0.7},
+      {"kind": "ic", "ref": "Q2", "name": "SS8050-G", "value": "SS8050-G", "package": "SOT-23", "detail": "Automatic download transistor.", "x": 7.425, "y": 7.85, "w": 0.55, "h": 0.7},
+      {"kind": "passive", "ref": "R2", "name": "2K(5%)", "value": "2K(5%)", "package": "SMD; size not specified in source", "detail": "Power LED current limiting.", "x": 3.86, "y": 1.82, "w": 0.28, "h": 0.16},
+      {"kind": "passive", "ref": "R11", "name": "10K(5%)", "value": "10K(5%)", "package": "SMD; size not specified in source", "detail": "Enable pull-up.", "x": 9.4, "y": 4.32, "w": 0.28, "h": 0.16},
+      {"kind": "passive", "ref": "R17", "name": "0R(5%)", "value": "0R(5%)", "package": "SMD; size not specified in source", "detail": "UART routing link.", "x": 5.76, "y": 6.52, "w": 0.28, "h": 0.16},
+      {"kind": "passive", "ref": "R18", "name": "0R(5%)", "value": "0R(5%)", "package": "SMD; size not specified in source", "detail": "UART routing link.", "x": 4.06, "y": 6.52, "w": 0.28, "h": 0.16},
+      {"kind": "passive", "ref": "R21", "name": "10K(5%)", "value": "10K(5%)", "package": "SMD; size not specified in source", "detail": "Automatic download base resistor.", "x": 4.86, "y": 7.22, "w": 0.28, "h": 0.16},
+      {"kind": "passive", "ref": "R22", "name": "10K(5%)", "value": "10K(5%)", "package": "SMD; size not specified in source", "detail": "Automatic download base resistor.", "x": 7.56, "y": 7.22, "w": 0.28, "h": 0.16},
+      {"kind": "passive", "ref": "R24", "name": "2K(5%)", "value": "2K(5%)", "package": "SMD; size not specified in source", "detail": "USB bridge reset pull-up.", "x": 6.06, "y": 3.22, "w": 0.28, "h": 0.16},
+      {"kind": "passive", "ref": "R25", "name": "22.1K(5%)", "value": "22.1K(5%)", "package": "SMD; size not specified in source", "detail": "USB VBUS sense divider.", "x": 3.36, "y": 3.22, "w": 0.28, "h": 0.16},
+      {"kind": "passive", "ref": "R26", "name": "47.5K(5%)", "value": "47.5K(5%)", "package": "SMD; size not specified in source", "detail": "USB VBUS sense divider.", "x": 3.96, "y": 3.22, "w": 0.28, "h": 0.16},
+      {"kind": "button", "ref": "SW1", "name": "Boot button", "value": "Momentary switch", "package": "Tactile switch", "detail": "Pulls the boot signal low at startup.", "x": 0.4, "y": 7.55, "w": 1.25, "h": 1.1, "control": {"signal": "IO0", "action": "boot"}},
+      {"kind": "button", "ref": "SW2", "name": "Reset button", "value": "Momentary switch", "package": "Tactile switch", "detail": "Pulls the reset signal low.", "x": 0.4, "y": 1.35, "w": 1.25, "h": 1.1, "control": {"signal": "EN", "action": "reset"}},
+      {"kind": "ic", "ref": "U1", "name": "CP2102N-A01-GQFN28", "value": "CP2102N-A01-GQFN28", "package": "QFN28", "detail": "Connects the UART programming interface to USB.", "x": 3.71, "y": 4.21, "w": 1.58, "h": 1.58, "dc": {"rail": "3V3", "supplyRange": [3.0, 3.6], "source": "https://www.silabs.com/documents/public/data-sheets/cp2102n-datasheet.pdf"}},
+      {"kind": "regulator", "ref": "U2", "name": "AMS1117-3.3", "value": "AMS1117-3.3", "package": "SOT-223", "detail": "Regulates the board supply to 3.3 V.", "x": 6.4, "y": 4.375, "w": 2.2, "h": 1.25, "dc": {"rail": "3V3", "maxAmps": 1, "source": "https://www.advanced-monolithic.com/pdf/ds1117.pdf"}},
     ]
   },
   "stm32-blue-pill": {
@@ -827,15 +825,6 @@ export const BOARD_ASSEMBLIES: Record<string, { source: string; layout: string; 
   },
 };
 
-export function assemblyInfo(type: string): Record<string, ComponentInfo> {
-  return Object.fromEntries(BOARD_ASSEMBLIES[type].parts.filter(c => c.populated !== false).map(c => {
-    const { x: _x, y: _y, w: _w, h: _h, rot: _r, side: _s, pads: _p, layoutSource: _l, source: _src, headerIndex: _hi, ...info } = c;
-    return [c.ref, info];
-  }));
-}
-export function fittedParts(type: string): Set<string> {
-  return new Set(BOARD_ASSEMBLIES[type].parts.filter(c => c.populated !== false).map(c => c.ref));
-}
 export function sourcedComponents(type: string): BoardComponent[] {
   const a = BOARD_ASSEMBLIES[type];
   return a.parts.map(c => {
@@ -1145,9 +1134,8 @@ const espDocs = (guide: string, schematic: string, dimensions: string) => [
   { label: "Dimensions / PCB layout (PDF)", url: "https://dl.espressif.com/dl/schematics/" + dimensions }
 ];
 const pinoutOnly = "Pinout and wiring only. This chip is not emulated.";
-const espLicence = "Espressif reference design; no explicit hardware licence stated in the user guide.";
-export const espCadLicence = "Espressif reference design package (schematic, PADS layout, Gerber, BOM); no licence file is included in the package.";
-const espStyle = (type: string, w: number, gap: number, count: number): BoardStyle => ({
+export const espLicence = "Espressif reference design; no explicit hardware licence stated in the user guide.";
+export const espStyle = (type: string, w: number, gap: number, count: number): BoardStyle => ({
   color: "#202326", finish: "matte", outline: rectangularOutline(w, gap + 1), holes: [],
   headers: [[-0.5, gap - 0.5, count, 1], [-0.5, -0.5, count, 1]],
   silk: [{ x: w / 2, y: gap / 2, text: type, size: 0.28 }],
@@ -1156,9 +1144,9 @@ const espStyle = (type: string, w: number, gap: number, count: number): BoardSty
 const s3Guide = "esp32s3/esp32-s3-devkitc-1/user_guide_v1.1.html";
 const s3Pins = espPins(S3_J1, S3_J3, 9);
 export const esp32S3DevKitC1: PartDef & { style: BoardStyle } = {
-  type: "esp32-s3-devkitc-1", name: "ESP32-S3-DevKitC-1 v1.1", role: "board", category: "boards", ...pcbSize(s3Pcb), pins: pcbPins(s3Pins, s3Pcb),
-  groups: [gnds(s3Pins), supplies(s3Pins, "3V3")], style: pcbStyle(s3Pcb, "#202326", assemblyInfo("esp32-s3-devkitc-1"), fittedParts("esp32-s3-devkitc-1")),
-  mcu: "ESP32-S3, dual Xtensa LX7, up to 240 MHz", run: pinoutOnly, licence: espCadLicence,
+  type: "esp32-s3-devkitc-1", name: "ESP32-S3-DevKitC-1 v1.1", role: "board", category: "boards", w: 24.75, h: 10, pins: s3Pins,
+  groups: [gnds(s3Pins), supplies(s3Pins, "3V3")], style: { ...espStyle("esp32-s3-devkitc-1", 24.75, 9, 22), outline: roundedOutline(24.75, 10, 0.2) },
+  mcu: "ESP32-S3, dual Xtensa LX7, up to 240 MHz", run: pinoutOnly, licence: espLicence,
   source: { label: "Espressif user guide v1.1", url: guideRoot + s3Guide },
   docs: espDocs(s3Guide, "SCH_ESP32-S3-DevKitC-1_V1.1_20220413.pdf", "esp_idf/DXF_ESP32-S3-DevKitC-1_V1.1_20220429.pdf"),
   note: "J1/J3 start at the antenna end; 0.9 in row spacing. v1.1 RGB LED is on GPIO38. GPIO35/36/37 are reserved on octal-memory variants."

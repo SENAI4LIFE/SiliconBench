@@ -15,8 +15,7 @@ common design).
 | iCEBreaker v1.0e | github.com/icebreaker-fpga/icebreaker | CC BY-SA 4.0 | official |
 | Raspberry Pi Pico | datasheets.raspberrypi.com | Permissive (LICENSE.txt in design archive) | official |
 | Raspberry Pi Pico 2 W | pip-assets.raspberrypi.com | Open hardware; antenna licensed separately | official |
-| ESP32-DevKitC V4, ESP32-S3-DevKitC-1 | dl.espressif.com, documentation.espressif.com | No licence file in the package | official |
-| ESP32-C3-DevKitM-1, C6-DevKitC-1, DevKitM-1, S2-Saola-1 | docs.espressif.com user guides | No licence stated | official |
+| ESP32-DevKitC V4, S3-DevKitC-1, C3-DevKitM-1, C6-DevKitC-1, DevKitM-1, S2-Saola-1 | docs.espressif.com user guides, dl.espressif.com schematics and board drawings | No licence stated; art is original | official |
 | STM32F103C8T6 Blue Pill | st.com STM32F103C8 datasheet; board schematic from stm32-base.org | Community clone, no licence | generic |
 
 ## Parts with distributor or generic sources

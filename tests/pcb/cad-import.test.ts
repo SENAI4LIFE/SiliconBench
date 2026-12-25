@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { parsePadsAsc } from "../../src/importers/pads-asc.ts";
 import { pcbToBoard, importedCircuitPart } from "../../src/core/pcb-package.ts";
 import { CATALOG, fpgaTemplate } from "../../src/circuit/catalog.ts";
-import { boardLabels, fittedParts, legacyPcbPins } from "../../src/circuit/boards.ts";
+import { boardLabels, legacyPcbPins } from "../../src/circuit/boards.ts";
 import { DEVKITC_MIGRATION_WARNING, emptyCircuit, pinWorld, readCircuit, releaseLegacySeating, type Rot } from "../../src/circuit/model.ts";
 import { buildNets } from "../../src/circuit/nets.ts";
 import { loadBoardGeometry } from "../../src/circuit/pcb-load.ts";
@@ -151,22 +151,19 @@ test("finding 4: upside-down CAD text turns in place and covers the same area", 
   assert.match(drawBoard(def), /text-anchor="end"[^>]*transform="rotate\(-45 [^)]+\)"[^>]*>IC3<\/text>/);
 });
 
-test("finding 5: V4 C15 keeps its CAD footprint without a fitted body", () => {
+test("finding 5: V4 C15 is listed as not fitted and has no body", () => {
   const def = CATALOG.find(d => d.type === "esp32-devkitc-v4")!;
   const c = def.style!.components!.find(c => c.ref === "C15")!;
-  assert.ok(!fittedParts(def.type).has("C15"));
   assert.equal(c.populated, false);
   assert.equal(c.w, 0); assert.equal(c.h, 0);
-  assert.ok(def.style!.pcb!.parts.some(p => p.ref === "C15"));
   const drawing = drawBoard(def).match(/<g[^>]*data-ref="C15"[^>]*>([\s\S]*?)<\/g>/)![1];
   assert.match(drawing, /<rect[^>]*width="0" height="0"/);
 });
 
-test("findings 6 and 8: CAD boot/reset controls have pressable caps and translated tooltips", async () => {
+test("findings 6 and 8: boot/reset controls have pressable caps and translated tooltips", () => {
   const language = getLang();
   try {
     for (const type of ["esp32-s3-devkitc-1", "esp32-devkitc-v4"]) {
-      await loadBoardGeometry(type);
       const def = CATALOG.find(d => d.type === type)!;
       setLang("en"); const english = drawBoard(def);
       setLang("pt"); const portuguese = drawBoard(def);

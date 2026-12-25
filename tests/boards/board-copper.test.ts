@@ -1,12 +1,10 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
-import { basename, join } from "node:path";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { CATALOG } from "../../src/circuit/catalog.ts";
 import { loadBoardGeometry } from "../../src/circuit/pcb-load.ts";
-import type { BoardPcb } from "../../src/circuit/pcb/types.ts";
 import type { PcbPoint as Point } from "../../src/core/pcb.ts";
-import { parseGerber } from "../../src/importers/gerber.ts";
 import { parseEagleDocument, xml } from "../../src/importers/eagle-brd.ts";
 import { parsePadsAsc } from "../../src/importers/pads-asc.ts";
 import { child, children, parseSExpr } from "../../src/importers/sexpr.ts";
@@ -80,11 +78,6 @@ function renderedLayer(markup: string, side: Side): { fills: Drawing[]; tracks: 
   return { fills: paths(fills[4], +fills[3], +fills[1], +fills[2]), tracks: paths(outer.slice(fills.index! + fills[0].length)) };
 }
 
-const distance = ([x, y]: Point, [a, b]: Point, [c, d]: Point) => {
-  const dx = c - a, dy = d - b, t = Math.max(0, Math.min(1, ((x - a) * dx + (y - b) * dy) / (dx * dx + dy * dy || 1)));
-  return Math.hypot(x - a - t * dx, y - b - t * dy);
-};
-
 class CopperMask {
   readonly width: number;
   readonly height: number;
@@ -143,44 +136,6 @@ class CopperMask {
       }
       this.polygon([contour], bit);
     }
-  }
-  nearby(i: number, cells: number): boolean {
-    const x = i % this.width, y = Math.floor(i / this.width);
-    for (let dy = -cells; dy <= cells; dy++) for (let dx = -cells; dx <= cells; dx++) {
-      if (dx * dx + dy * dy > cells * cells || x + dx < 0 || x + dx >= this.width) continue;
-      if (this.bits[(y + dy) * this.width + x + dx]) return true;
-    }
-    return false;
-  }
-}
-
-function boardPads(pcb: BoardPcb, side: Side, toMm: (p: Point) => Point, mask: CopperMask) {
-  for (const [i, [x, y, w, h, degrees, shape, layer, drill, radius]] of pcb.pads.entries()) {
-    if (layer !== side && layer !== "both") continue;
-    const angle = degrees * Math.PI / 180, c = Math.cos(angle), s = Math.sin(angle);
-    const map = ([u, v]: Point) => toMm([x + u * c - v * s, y + u * s + v * c]);
-    let contour: Point[];
-    const custom = pcb.padShapes[i];
-    if (custom) contour = svgContours(custom)[0];
-    else if (shape === "circle") contour = Array.from({ length: 64 }, (_, j) => [w / 2 * Math.cos(j * Math.PI / 32), h / 2 * Math.sin(j * Math.PI / 32)]);
-    else {
-      const r = shape === "oblong" ? Math.min(w, h) / 2 : radius;
-      contour = [];
-      for (let k = 0; k < 4; k++) {
-        const a = (w / 2 - r) * (k === 0 || k === 3 ? 1 : -1), b = (h / 2 - r) * (k < 2 ? 1 : -1);
-        for (let j = 0; j <= 8; j++) {
-          const t = (k + j / 8) * Math.PI / 2;
-          contour.push([a + r * Math.cos(t), b + r * Math.sin(t)]);
-        }
-      }
-    }
-    mask.polygon([contour.map(map)]);
-    if (drill) mask.stroke([toMm([x, y])], drill * 2.54, 0);
-  }
-  for (const [i, [x, y, r]] of pcb.vias.entries()) {
-    const at = toMm([x, y]);
-    mask.stroke([at], r * 5.08);
-    mask.stroke([at], pcb.viaDrills[i] * 5.08, 0);
   }
 }
 
@@ -246,111 +201,6 @@ POLY 5 0 300000 1
     cells++;
   }
   assert.ok(cells * mask.step ** 2 > 25);
-});
-
-const vendors = [
-  { id: "esp32-s3-devkitc-1", folder: "s3", asc: "PCB_ESP32-S3-DevKitC-1_V1.1_20220429.asc", top: "top.pho", bottom: "bot.pho", offset: [25.4, 25.4] },
-  { id: "esp32-devkitc-v4", folder: "devkitc", asc: "ESP32_DevKitc_V4-ForPADS9.5_20171206A.asc", top: "top.pho", bottom: "bottom.pho", offset: [500, 400] }
-] as const;
-const vendorSamples = process.env.SB_VENDOR_SAMPLES;
-for (const vendor of vendors) test(`${vendor.id} rendered copper against the Gerbers`, { skip: !vendorSamples }, async t => {
-  const root = join(vendorSamples!, vendor.folder), files = readdirSync(root, { recursive: true, encoding: "utf8" });
-  const read = (name: string) => {
-    const file = files.find(f => basename(f) === name);
-    assert.ok(file, `missing vendor sample ${name}`);
-    return readFileSync(join(root, file), "latin1");
-  };
-  await loadBoardGeometry(vendor.id);
-  const def = CATALOG.find(d => d.type === vendor.id)!, pcb = def.style!.pcb!, markup = drawBoard(def);
-  const cad = parsePadsAsc(read(vendor.asc)), outline = cad.outline.flat();
-  const s3 = vendor.folder === "s3";
-  const anchor = s3 ? "J1" : "J2";
-  const [ax, ay] = cad.pads.find(p => p.part === anchor && p.number === "1")!.at;
-  const [gx, gy] = pcb.pads[pcb.pinPads[`${anchor}_1`]];
-  const toMm = ([x, y]: Point): Point => s3 ? [ax - (y - gy) * 2.54, ay - (x - gx) * 2.54] : [ax + (y - gy) * 2.54, ay + (x - gx) * 2.54];
-  for (const side of sides) await t.test(side, t => {
-    const reference = new CopperMask(outline), model = new CopperMask(outline);
-    const plots = parseGerber(read(vendor[side]), vendor[side]);
-    const shift = ([x, y]: Point): Point => [x - vendor.offset[0], y - vendor.offset[1]];
-    if (side === "top") {
-      const matchingFlashes = plots.pads.filter(f => {
-        const [x, y] = shift(f.at);
-        return cad.pads.some(p => Math.hypot(x - p.at[0], y - p.at[1]) < 0.001);
-      }).length;
-      assert.ok(matchingFlashes > 25, `photoplot registration matches only ${matchingFlashes} pads`);
-    }
-    let profiles = 0;
-    const strokes: { a: Point; b: Point; width: number }[] = [];
-    for (const layer of plots.layers) for (const path of layer.paths) {
-      if (path.nonImaging) continue;
-      const points = path.points.map(shift), bit = path.polarity === "clear" ? 0 : 1;
-      if (!path.filled && points.every(p => cad.outline.some(ring => ring.slice(1).some((q, i) => distance(p, ring[i], q) < 0.004)))) {
-        profiles++;
-        continue;
-      }
-      if (path.filled) reference.polygon([points, ...(path.holes ?? []).map(hole => hole.map(shift))], bit);
-      else {
-        reference.stroke(points, path.width, bit);
-        if (bit) for (let i = 1; i < points.length; i++) {
-          strokes.push({ a: points[i - 1], b: points[i], width: path.width });
-        }
-      }
-    }
-    assert.ok(profiles >= 4, `found ${profiles} plotted profile segments`);
-    for (const drill of cad.drills) reference.stroke(drill.end ? [drill.at, drill.end] : [drill.at], drill.diameter, 0);
-    const { fills, tracks } = renderedLayer(markup, side);
-    const plottedWidths = (a: Point, b: Point, tolerance: number) => strokes
-      .filter(s => distance(a, s.a, s.b) < tolerance && distance(b, s.a, s.b) < tolerance)
-      .map(s => s.width);
-    const routed = cad.layers.find(l => l.id === (side === "top" ? "F.Cu" : "B.Cu"))!.paths.filter(p => !p.pour && !p.filled && !p.closed);
-    for (const { points: [a, b], width, net } of routed) {
-      const widths = plottedWidths(a, b, 0.001);
-      assert.ok(widths.some(w => Math.abs(w - width) < 0.001),
-        `${net} track at ${JSON.stringify([a, b])} is ${width} mm in the import, Gerber widths: [${widths}]`);
-    }
-    let renderedSegments = 0;
-    for (const { rings, width } of tracks) for (const ring of rings) {
-      const points = ring.map(toMm);
-      for (let i = 1; i < points.length; i++) {
-        const [a, b] = [points[i - 1], points[i]];
-        const widths = plottedWidths(a, b, 0.02);
-        assert.ok(widths.some(w => width === Math.round(w / 2.54 * 100) / 100),
-          `SVG track at ${JSON.stringify([a, b])} is ${width * 2.54} mm, Gerber widths: [${widths}]`);
-        renderedSegments++;
-      }
-    }
-    assert.equal(renderedSegments, routed.length);
-    const paint = (item: Drawing) => {
-      const rings = item.rings.map(ring => ring.map(toMm));
-      if (item.filled) model.polygon(rings);
-      if (item.width) for (const ring of rings) model.stroke(ring, item.width * 2.54);
-    };
-    tracks.forEach(paint);
-    boardPads(pcb, side, toMm, model);
-    const before = model.bits.slice();
-    fills.forEach(paint);
-    tracks.forEach(paint);
-    boardPads(pcb, side, toMm, model);
-    let total = 0, missed = 0, baseline = 0, extra = 0, off = 0;
-    const examples: Point[] = [];
-    for (let i = 0; i < reference.bits.length; i++) {
-      if (reference.bits[i]) {
-        total++; missed += Number(!model.bits[i]); baseline += Number(!before[i]);
-      }
-      else if (model.bits[i]) {
-        extra++;
-        if (!reference.nearby(i, 3)) {
-          off++;
-          if (examples.length < 5) examples.push(model.point(i));
-        }
-      }
-    }
-    const percent = (n: number) => (100 * n / total).toFixed(3);
-    t.diagnostic(`Gerber covered before ${percent(total - baseline)}%, after ${percent(total - missed)}%; missing ${percent(missed)}%, extra ${percent(extra)}%`);
-    // The remaining area is largely teardrops, layer-specific pad/thermal details and photoplot edge scallops.
-    assert.ok(missed / total < 0.01, `${percent(missed)}% of Gerber copper is missing`);
-    assert.equal(off, 0, `samples beyond the 0.075 mm SVG/grid tolerance at ${JSON.stringify(examples)}`);
-  });
 });
 
 const eagleBoards = [

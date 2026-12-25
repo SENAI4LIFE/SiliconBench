@@ -27,7 +27,7 @@ const bodiesOverlap = (a: Body, b: Body): boolean => {
 
 const doc = (parts: CircuitDoc["parts"], wires: CircuitDoc["wires"] = [], joints: CircuitDoc["joints"] = []): CircuitDoc => ({ ...emptyCircuit(), parts, wires, joints });
 
-await Promise.all(["arduino-nano", "arduino-uno-r3", "arduino-mega-2560", "icebreaker", "esp32-s3-devkitc-1", "esp32-devkitc-v4"].map(loadBoardGeometry));
+await Promise.all(["arduino-nano", "arduino-uno-r3", "arduino-mega-2560", "icebreaker"].map(loadBoardGeometry));
 
 test("catalog parts have unique pin ids and pins inside their outline", () => {
   for (const d of CATALOG) {

@@ -1,8 +1,7 @@
 import { PCB_METADATA } from "./pcb-metadata.ts";
 import { PROFESSIONAL_PARTS } from "./parts/library.ts";
 const unoPcb = PCB_METADATA["arduino-uno-r3"];
-const devkitcPcb = PCB_METADATA["esp32-devkitc-v4"];
-import { EXTRA_BOARDS, assemblyInfo, fittedParts, espCadLicence, addBoardPinDetails, pcbPins, pcbSize, pcbStyle, type BoardStyle } from "./boards.ts";
+import { EXTRA_BOARDS, addBoardPinDetails, espLicence, espStyle, legacyPcbPins, pcbPins, pcbSize, pcbStyle, type BoardStyle } from "./boards.ts";
 
 export type Role = "breadboard" | "perfboard" | "avr" | "board" | "esp32-devkitc" | "fpga" | "led" | "resistor" | "button" | "switch" | "seg7" | "capacitor" | "jumper" | "component" | "logic" | "contacts" | "indicator" | "network" | "custom";
 export type PinType = "input" | "output" | "bidirectional" | "power" | "ground" | "passive";
@@ -110,21 +109,23 @@ const arduinoUno: PartDef = {
 
 const J2 = ["3V3", "EN", "VP", "VN", "IO34", "IO35", "IO32", "IO33", "IO25", "IO26", "IO27", "IO14", "IO12", "GND", "IO13", "D2", "D3", "CMD", "5V"];
 const J3 = ["GND", "IO23", "IO22", "TX", "RX", "IO21", "GND", "IO19", "IO18", "IO5", "IO17", "IO16", "IO4", "IO0", "IO2", "IO15", "D1", "D0", "CLK"];
+const devkitcPins = (x: number, y2: number, y3: number): PinDef[] => [
+  ...J2.map((n, i): PinDef => ({ id: `J2_${i + 1}`, label: n, x: x - i, y: y2, power: powerOf(n) })),
+  ...J3.map((n, i): PinDef => ({ id: `J3_${i + 1}`, label: n, x: x - i, y: y3, power: powerOf(n) }))
+];
 const esp32: PartDef = {
-  type: "esp32-devkitc-v4", name: "ESP32-DevKitC V4", category: "boards", role: "esp32-devkitc", ...pcbSize(devkitcPcb),
-  style: pcbStyle(devkitcPcb, "#202326", assemblyInfo("esp32-devkitc-v4"), fittedParts("esp32-devkitc-v4")),
-  pins: pcbPins([
-    ...J2.map((n, i): PinDef => ({ id: `J2_${i + 1}`, label: n, x: 19 - i, y: 1, power: powerOf(n) })),
-    ...J3.map((n, i): PinDef => ({ id: `J3_${i + 1}`, label: n, x: 19 - i, y: 10, power: powerOf(n) }))
-  ], devkitcPcb),
+  type: "esp32-devkitc-v4", name: "ESP32-DevKitC V4", category: "boards", role: "esp32-devkitc", w: 19, h: 11,
+  style: espStyle("esp32-devkitc-v4", 19, 10, 19),
+  pins: devkitcPins(18, 0, 10),
   groups: [["J2_14", "J3_1", "J3_7"]],
   source: { label: "ESP32-DevKitC V4 user guide (Espressif)", url: "https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc/user_guide.html" },
-  mcu: "ESP32-WROOM-32, dual Xtensa LX6, 240 MHz", run: "Serial output through Espressif QEMU and the local bridge; GPIO is not emulated.", licence: espCadLicence,
-  docs: [{ label: "Official reference design (PADS, Gerber, BOM)", url: devkitcPcb.source.url }, { label: "Schematic (PDF)", url: "https://dl.espressif.com/dl/schematics/esp32_devkitc_v4-sch.pdf" }, { label: "User guide", url: "https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc/user_guide.html" }],
+  mcu: "ESP32-WROOM-32, dual Xtensa LX6, 240 MHz", run: "Serial output through Espressif QEMU and the local bridge; GPIO is not emulated.", licence: espLicence,
+  docs: [{ label: "Official reference design (PADS, Gerber, BOM)", url: "https://documentation.espressif.com/esp32-devkitc-v4_reference_design.zip" }, { label: "Schematic (PDF)", url: "https://dl.espressif.com/dl/schematics/esp32_devkitc_v4-sch.pdf" }, { label: "User guide", url: "https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc/user_guide.html" }],
   note: "D0–D3, CMD and CLK are used by the SPI flash. GPIO0 is the Boot button. Running firmware needs the local ESP32 bridge. J2 and J3 are 1.0 in apart."
 };
 
-
+// Circuits saved before version 3 place this board with 0.9 in between J2 and J3.
+legacyPcbPins.set(esp32.pins, devkitcPins(19, 1, 10));
 addBoardPinDetails(esp32);
 
 export const GPIO_HEADER: string[] = (() => {

@@ -6,11 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 
 import { parseEagle, xml } from '../../src/importers/eagle-brd.ts';
-import { parsePadsAsc } from '../../src/importers/pads-asc.ts';
 import { parseKicadDocument } from '../../src/importers/kicad-pcb.ts';
 import { POUR_GRID_MM } from '../../src/importers/pcb-pour.ts';
 import { PCB_MODULE_BYTES } from '../../src/circuit/pcb/types.ts';
-export { parsePadsAsc };
 export { parseEagle, xml };
 const grid = 2.54, rad = Math.PI / 180;
 const sideOf = l => l === 'B.Cu' ? 'bottom' : l === 'F.Cu' ? 'top' : l;
@@ -107,47 +105,6 @@ export function parseKicad(text) {
   return out;
 }
 
-export function rawFromDocument(doc) {
-  const out = { tracks: [], fills: [], vias: [], pads: [], parts: [], edges: [], silk: [], holes: [], texts: [], omitted: [...doc.warnings] };
-  const side = l => /^B\./.test(l) ? 'bottom' : /^F\./.test(l) ? 'top' : l;
-  const segments = (pts, closed) => { const e = []; for (let i = 1; i < pts.length; i++) e.push({ a: pts[i - 1], b: pts[i] }); if (closed && pts.length > 2 && dist(pts[0], pts.at(-1)) > 1e-6) e.push({ a: pts.at(-1), b: pts[0] }); return e; };
-  for (const layer of doc.layers) {
-    if (layer.kind === 'copper') for (const path of layer.paths) {
-      if (path.polarity === 'clear') continue;
-      if (path.pour || path.filled) out.fills.push({ ...path, width: path.pour ? path.width : 0, side: sideOf(layer.id), group: path.filled ? path.id : undefined });
-      else if (!path.filled && !path.closed) for (const e of segments(path.points, false)) out.tracks.push({ ...e, width: path.width, side: side(layer.id) });
-    }
-    if (layer.kind === 'silk') {
-      for (const path of layer.paths) for (const e of segments(path.points, path.closed)) out.silk.push({ ...e, side: side(layer.id) });
-      for (const t of layer.texts) out.texts.push({ ...t, layer: layer.id, side: side(layer.id) });
-    }
-  }
-  for (const loop of doc.outline) for (const e of segments(loop, true)) if (dist(e.a, e.b) > 1e-6) out.edges.push(e);
-  for (const v of doc.vias) out.vias.push([v.at[0], v.at[1], v.diameter / 2, v.drill / 2]);
-  const drills = doc.drills.filter(d => !d.end);
-  const drillAt = at => drills.find(d => d.plated && dist(d.at, at) < 1e-3);
-  for (const pad of doc.pads) {
-    const both = pad.layers.includes('F.Cu') && pad.layers.includes('B.Cu');
-    out.pads.push({ ref: pad.part, num: pad.number, at: pad.at, w: pad.size[0], h: pad.size[1], rot: pad.rotation, shape: pad.shape === 'circle' ? 'circle' : pad.shape === 'oblong' ? 'oblong' : 'rect', side: both ? 'both' : pad.layers.includes('B.Cu') ? 'bottom' : 'top', drill: drillAt(pad.at)?.diameter ?? 0, radius: pad.radius ?? 0 });
-  }
-  for (const d of drills) if (!d.plated) out.holes.push([d.at[0], d.at[1], d.diameter / 2]);
-  const graphics = new Map();
-  for (const layer of doc.layers) if (layer.kind === 'silk' || layer.kind === 'other') for (const path of layer.paths) if (path.component) { const list = graphics.get(path.component) ?? []; list.push(...path.points); graphics.set(path.component, list); }
-  for (const part of doc.parts) {
-    // Measure in the part's local frame to preserve its rotation centre.
-    const inverse = q => { const dx = q[0] - part.position[0], dy = q[1] - part.position[1], x = part.side === 'bottom' ? -dx : dx; return rotate([x, dy], -part.rotation); };
-    // Preserve overhanging antennas and connector shells.
-    let local = (graphics.get(part.ref) ?? []).map(inverse);
-    const padLocal = doc.pads.filter(q => q.part === part.ref).flatMap(q => { const c = inverse(q.at), h = Math.max(q.size[0], q.size[1]) / 2; return [[c[0] - h, c[1] - h], [c[0] + h, c[1] + h]]; });
-    if (!local.length || Math.min(...local.map(q => q[0])) === Math.max(...local.map(q => q[0]))) local = padLocal;
-    if (!local.length) { out.omitted.push(`${part.ref} (${part.footprint}: no geometry)`); continue; }
-    const xs = local.map(q => q[0]), ys = local.map(q => q[1]), cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
-    const c = rotate([cx, cy], part.rotation), at = [part.position[0] + (part.side === 'bottom' ? -c[0] : c[0]), part.position[1] + c[1]];
-    out.parts.push({ ref: part.ref, value: part.value, package: part.footprint, at, w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys), rot: part.side === 'bottom' ? -part.rotation : part.rotation, side: part.side });
-  }
-  return out;
-}
-
 function polygon(edges) {
   const todo = edges.slice(), loops = [];
   while (todo.length) {
@@ -166,23 +123,18 @@ function polygon(edges) {
   return loops.sort((a, b) => area(b) - area(a));
 }
 
-function fillPaths(raw, matrix, origin, native) {
-  const [a, b, c, d] = matrix, [ox, oy] = origin;
-  const units = native || 1e4;
-  const scale = native ? 1 / (units * grid) : 1;
-  const number = n => String(native ? n : n / units).replace(/^(-?)0\./, '$1.');
-  const coordinate = ([x, y]) => native
-    ? [Math.round((a * x + b * y) * units), Math.round((c * x + d * y) * units)]
-    : [Math.round(((a * x + b * y) / grid + ox) * units), Math.round(((c * x + d * y) / grid + oy) * units)];
-  const pair = (x, y) => `${number(x)}${y < 0 ? '' : ' '}${number(y)}`;
+function fillPaths(raw, matrix, origin, units) {
+  const [a, b, c, d] = matrix, scale = 1 / (units * grid);
+  const coordinate = ([x, y]) => [Math.round((a * x + b * y) * units), Math.round((c * x + d * y) * units)];
+  const pair = (x, y) => `${x}${y < 0 ? '' : ' '}${y}`;
   const ring = (points, closed) => {
     const pts = points.map(coordinate);
     if (closed && dist(pts[0], pts.at(-1)) === 0) pts.pop();
     let [x, y] = pts[0], path = `M${pair(x, y)}`, command = 'M';
     for (const [u, v] of pts.slice(1)) {
       if (u === x && v === y) continue;
-      const alternatives = u === x ? [['V', number(v)], ['v', number(v - y)]]
-        : v === y ? [['H', number(u)], ['h', number(u - x)]]
+      const alternatives = u === x ? [['V', String(v)], ['v', String(v - y)]]
+        : v === y ? [['H', String(u)], ['h', String(u - x)]]
         : [['L', pair(u, v)], ['l', pair(u - x, v - y)]];
       const [best, token] = alternatives.map(([cmd, value]) =>
         [cmd, cmd === command || cmd === 'L' && command === 'M' ? `${value[0] === '-' ? '' : ' '}${value}` : cmd + value])
@@ -204,8 +156,7 @@ function fillPaths(raw, matrix, origin, native) {
     group[1].push(ring(fill.points, fill.closed || fill.filled));
     for (const hole of fill.holes ?? []) if (hole.length) group[1].push(ring(hole, true));
   }
-  const fills = { top: [], bottom: [], inner: {} };
-  if (native) fills.transform = [scale, ox, oy];
+  const fills = { top: [], bottom: [], inner: {}, transform: [scale, ...origin] };
   for (const [side, groups] of bySide) {
     const paths = [...groups.values()].map(([width, paths, filled]) => [width, paths.join(''), ...(width && filled ? [true] : [])]);
     if (side === 'top' || side === 'bottom') fills[side] = paths;
@@ -218,18 +169,10 @@ const urls = [
   'https://docs.arduino.cc/static/e3c4fe1f9bee7ec63df398422b3257f4/A000005-cad-files.zip',
   'https://docs.arduino.cc/static/6bb7a3ca51ebee82a252f60c0b418787/A000066-cad-files.zip',
   'https://docs.arduino.cc/static/00ab83283ad8f7aae17832d0fe1b1d51/A000067-cad-files.zip',
-  'https://github.com/icebreaker-fpga/icebreaker/blob/master/hardware/v1.0e/icebreaker.kicad_pcb',
-  'https://documentation.espressif.com/ESP32-S3-DevKitC-1_Reference_Design.zip',
-  'https://documentation.espressif.com/esp32-devkitc-v4_reference_design.zip'
+  'https://github.com/icebreaker-fpga/icebreaker/blob/master/hardware/v1.0e/icebreaker.kicad_pcb'
 ];
 
 export function attribution(type, text) {
-  if (type.startsWith('esp32')) return {
-    creator: 'Espressif Systems',
-    copyright: ['Copyright (c) Espressif Systems (Shanghai) Co., Ltd.'],
-    licence: 'Espressif reference design (no licence file in the package)',
-    licenceUrl: 'https://www.espressif.com/en/support/download/documents/development-board'
-  };
   const copyright = type === 'icebreaker'
     ? ks(k(sexpr(text), 'title_block'), 'comment').map(c => c[2]).filter(c => /\(C\)|copyright/i.test(c))
     : [...new Set([...text.matchAll(/<description>(Copyright[^<]*)<\/description>/gi)].map(m => decode(m[1])))];
@@ -256,14 +199,12 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     ['arduino-nano', 'NanoV3.3.brd', 'Nano V3.3'],
     ['arduino-uno-r3', 'UNO-TH_Rev3e.brd', 'UNO TH Rev3e'],
     ['arduino-mega-2560', 'MEGA2560_Rev3e.brd', 'Mega 2560 Rev3e'],
-    ['icebreaker', 'icebreaker-v1.0e.kicad_pcb', 'v1.0e release (PCB title block V1.0d)'],
-    ['esp32-s3-devkitc-1', 'PCB_ESP32-S3-DevKitC-1_V1.1_20220429.asc', 'PCB V1.1 (2022-04-29), reference design package 2026-06-17'],
-    ['esp32-devkitc-v4', 'ESP32_DevKitc_V4-ForPADS9.5_20171206A.asc', 'PCB 2017-12-06A, reference design r2.1']
+    ['icebreaker', 'icebreaker-v1.0e.kicad_pcb', 'v1.0e release (PCB title block V1.0d)']
   ];
   for (const [i, [type, name, revision]] of specs.entries()) {
     const file = roots.map(r => findFile(r, name)).find(Boolean); if (!file) throw Error(`Missing ${name}`);
-    const pads = name.endsWith('.asc'), text = readFileSync(file, pads ? 'latin1' : 'utf8');
-    const raw = pads ? rawFromDocument(parsePadsAsc(text, name)) : name.endsWith('.brd') ? parseEagle(text) : parseKicad(text);
+    const text = readFileSync(file, 'utf8');
+    const raw = name.endsWith('.brd') ? parseEagle(text) : parseKicad(text);
     if (process.argv.includes('--inspect')) {
       console.log(type, JSON.stringify({ parts: raw.parts, headers: raw.pads.filter(p => /^(JP|J|P|IO|AD|POWER|XIO)/.test(p.ref)), outline: polygon(raw.edges), tracks: raw.tracks.length, omitted: raw.omitted }));
       continue;
@@ -276,11 +217,7 @@ function correspondences(type) {
   const pairs = [], row = (ref, ids, reverse = false) => ids.forEach((id, i) => pairs.push([id, ref, String(reverse ? ids.length - i : i + 1)]));
   const top = ['SCL', 'SDA', 'AREF', 'GND_t', 'D13', 'D12', 'D11', 'D10', 'D9', 'D8'];
   const power = ['NC', 'IOREF', 'RESET', '3V3', type === 'arduino-mega-2560' ? '5V_p' : '5V', 'GND_5', 'GND_6', 'VIN'];
-  if (type === 'esp32-s3-devkitc-1') {
-    for (const ref of ['J1', 'J3']) row(ref, Array.from({ length: 22 }, (_, i) => `${ref}_${i + 1}`));
-  } else if (type === 'esp32-devkitc-v4') {
-    for (const ref of ['J2', 'J3']) row(ref, Array.from({ length: 19 }, (_, i) => `${ref}_${i + 1}`));
-  } else if (type === 'arduino-nano') {
+  if (type === 'arduino-nano') {
     row('J1', Array.from({ length: 15 }, (_, i) => `P${i + 1}`));
     row('J2', Array.from({ length: 15 }, (_, i) => `P${30 - i}`));
   } else if (type === 'icebreaker') {
@@ -314,7 +251,7 @@ export function fitHeaders(pairs) {
 }
 
 export function convert(type, raw, source) {
-  // KiCad is Y-down, Eagle and PADS are Y-up. Preserve top-view handedness.
+  // KiCad is Y-down, Eagle is Y-up. Preserve top-view handedness.
   const yUp = type !== 'icebreaker';
   const loops = polygon(raw.edges), perimeter = loops[0];
   // Non-collinear reference header positions, in the real outline's (-.5,-.5) frame.
@@ -322,8 +259,6 @@ export function convert(type, raw, source) {
     'arduino-nano': [['P1', [15, 0]], ['P15', [1, 0]], ['P30', [15, 6]]],
     'arduino-uno-r3': [['SCL', [18.796 / grid - 0.5, 0.5]], ['D0', [24.5, 0.5]], ['NC', [10.5, 19.5]]],
     'arduino-mega-2560': [['SCL', [(18.796 + 0.0256) / grid - 0.5, (53.3272 - 50.8) / grid - 0.5]], ['D0', [(63.5 + 0.0256) / grid - 0.5, (53.3272 - 50.8) / grid - 0.5]], ['NC', [(27.94 + 0.0256) / grid - 0.5, (53.3272 - 2.54) / grid - 0.5]]],
-    'esp32-s3-devkitc-1': [['J1_1', [0, 9]], ['J1_22', [21, 9]], ['J3_1', [0, 0]]],
-    'esp32-devkitc-v4': [['J2_1', [19, 1]], ['J2_19', [1, 1]], ['J3_1', [19, 11]]],
     'icebreaker': [['P1A_1', [(37.32 - 30) / grid - 0.5, (33.53 - 29) / grid - 0.5]], ['P1A_6', [(50.02 - 30) / grid - 0.5, (33.53 - 29) / grid - 0.5]], ['P2_1', [(75.42 - 30) / grid - 0.5, (41.15 - 29) / grid - 0.5]]]
   };
   const identities = correspondences(type);
@@ -331,12 +266,7 @@ export function convert(type, raw, source) {
   const fit = fitHeaders(anchors[type].map(([id, target]) => [headerPad(id).at, target]));
   const m = fit.matrix, det = m[0] * m[3] - m[1] * m[2], flip = det;
   if (fit.error > 1e-10 || det !== (yUp ? -1 : 1)) throw Error(`Unexpected header orientation or pitch for ${type}`);
-  let [ox, oy] = fit.offset;
-  // Shift PADS outlines by whole pitches to keep headers on the 0.1 in breadboard grid.
-  if (type.startsWith('esp32')) {
-    const pts = perimeter.map(p => [(m[0] * p[0] + m[1] * p[1]) / grid + ox, (m[2] * p[0] + m[3] * p[1]) / grid + oy]);
-    ox += Math.round(-0.5 - Math.min(...pts.map(p => p[0]))); oy += Math.round(-0.5 - Math.min(...pts.map(p => p[1])));
-  }
+  const [ox, oy] = fit.offset;
   const exact = p => [(m[0] * p[0] + m[1] * p[1]) / grid + ox, (m[2] * p[0] + m[3] * p[1]) / grid + oy];
   const map = p => exact(p).map(round);
   const textAngle = a => { const c = Math.cos(a * rad), s = Math.sin(a * rad), r = Math.atan2(m[2] * c + m[3] * s, m[0] * c + m[1] * s) / rad; return Math.abs(r) < 1e-9 ? 0 : r; };
@@ -384,7 +314,7 @@ export function convert(type, raw, source) {
     outline: perimeter.map(map).filter((p, i, a) => !i || key(p) !== key(a[i - 1])),
     cutouts: loops.slice(1).map(p => p.map(map)),
     tracks,
-    fills: fillPaths(raw, m, [ox, oy], type === 'icebreaker' ? 1e6 : type.startsWith('arduino') ? 1 / POUR_GRID_MM : 0),
+    fills: fillPaths(raw, m, [ox, oy], type === 'icebreaker' ? 1e6 : 1 / POUR_GRID_MM),
     vias: raw.vias.map(([x, y, r]) => [...map([x, y]), round(r / grid)]),
     viaDrills: raw.vias.map(v => round(v[3] / grid)),
     pads: raw.pads.map(p => [...map(p.at), round(p.w / grid), round(p.h / grid), round(textAngle(p.rot)), p.shape, p.side, round(p.drill / grid), round(p.radius / grid)]),
@@ -407,7 +337,7 @@ export function convert(type, raw, source) {
   const residual = Math.max(...Object.values(pinPads).map(i => dist(map(raw.pads[i].at), exact(raw.pads[i].at))));
   if (residual >= 0.05) throw Error(`Header fit residual ${residual}`);
   const dest = join(dirname(fileURLToPath(import.meta.url)), '../../src/circuit/pcb'); mkdirSync(dest, { recursive: true });
-  const notice = [source.creator, ...source.copyright, `${source.licence}: ${source.licenceUrl}`, `${source.file}: ${source.url}`, source.revision].join('\n').replace(/\*\//g, '* /');
+  const notice = [source.creator, ...source.copyright, `${source.licence}: ${source.licenceUrl}`, `${source.file}: ${source.url}`, source.revision, 'Geometry adapted to the SiliconBench grid and SVG paths.'].join('\n').replace(/\*\//g, '* /');
   const empty = { top: [], bottom: [], inner: {} };
   const module = () => {
     const { fills, ...data } = pcb;
