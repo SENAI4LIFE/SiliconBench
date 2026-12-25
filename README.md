@@ -40,6 +40,8 @@ Simulator of synthesised FPGA designs on virtual development boards, run cycle b
 
 ## Quick start
 
+SiliconBench runs in the browser at **[senai4life.github.io/SiliconBench](https://senai4life.github.io/SiliconBench/)**, with nothing to install. The [latest release](https://github.com/SENAI4LIFE/SiliconBench/releases/latest) has the installer of the desktop app for Windows. The steps below run it from the source code.
+
 The app and exported HTML viewers run in Chrome or Edge 98+, Firefox 102+ and Safari 15.4+; the desktop app needs Windows 10+, macOS 12.3+ or a Linux with WebKitGTK 4.1.
 
 **Node.js 22.18+** has to be installed (`node --version` answers when it is):
@@ -476,7 +478,11 @@ The page embeds the board, the project and the app, all compressed, and opens fr
 
 ## Desktop app
 
-The desktop app wraps the same build in [Tauri](https://tauri.app) and runs simulations offline. In-app HDL compilation needs the separately downloaded compiler assets described above. Building it needs Rust ([rustup.rs](https://rustup.rs)) and, on Windows, the Microsoft C++ build tools:
+The desktop app wraps the same build in [Tauri](https://tauri.app) and runs simulations offline. In-app HDL compilation needs the separately downloaded compiler assets described above.
+
+The [latest release](https://github.com/SENAI4LIFE/SiliconBench/releases/latest) has the installer for 64-bit Windows 10 or later. It is not digitally signed, so Windows may ask for confirmation; the release notes give the SHA-256 to check the file first. The app for the other systems is built from the source code.
+
+Building it needs Rust ([rustup.rs](https://rustup.rs)) and, on Windows, the Microsoft C++ build tools:
 
 ```bash
 npm run desktop:build
