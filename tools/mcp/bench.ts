@@ -4,6 +4,7 @@ import { readCircuit, pinKey, type CircuitDoc } from "../../src/circuit/model.ts
 import { buildNets, type Nets } from "../../src/circuit/nets.ts";
 import { CircuitRuntime } from "../../src/circuit/runtime.ts";
 import { parseHex } from "../../src/mcu/avr.ts";
+import { AVR_BOARDS, runsModels } from "../../src/mcu/avr-boards.ts";
 import { compileModel } from "../../src/ml/compile.ts";
 import { allowed, type Context, type Tool } from "./tools.ts";
 
@@ -49,9 +50,12 @@ function session(ctx: Context, id: unknown): Session {
   return s;
 }
 
-function firmwareFor(ctx: Context, path: string): { hex: string; report?: unknown } {
-  if (/\.json$/i.test(path)) { const { image, report } = compileModel(readJson(ctx, path)); return { hex: image.hex, report }; }
-  const hex = readFile(ctx, path); parseHex(hex); return { hex };
+function firmwareFor(ctx: Context, path: string, type: string): { hex: string; report?: unknown } {
+  if (/\.json$/i.test(path)) {
+    if (!runsModels(type)) throw new Error(`Models compile to ATmega328P firmware; ${type} needs a .hex file`);
+    const { image, report } = compileModel(readJson(ctx, path)); return { hex: image.hex, report };
+  }
+  const hex = readFile(ctx, path); parseHex(hex, AVR_BOARDS.get(type)!.flash); return { hex };
 }
 
 const allPins = (s: Session) => s.doc.parts.flatMap(part => (partDef(part.type, s.doc.customParts)?.pins ?? []).map(pin => pinKey(part.id, pin.id)));
@@ -89,7 +93,7 @@ export const benchTools: Tool[] = [
   },
   {
     name: "bench_open",
-    description: "Open a circuit (.sbproj, project package or circuit .json) as a headless bench session that an agent can observe and operate. firmware maps an Arduino part id to a .hex file or a model .json, replacing the stored sketch.",
+    description: "Open a circuit (.sbproj, project package or circuit .json) as a headless bench session that an agent can observe and operate. firmware maps an Arduino part id to a .hex file, or to a model .json on an UNO or Nano, replacing the stored sketch.",
     inputSchema: { type: "object", properties: { circuit: { type: "string" }, firmware: { type: "object", description: "{ partId: path }" } }, required: ["circuit"], additionalProperties: false },
     run: (a, ctx) => {
       const sessions = store(ctx);
@@ -103,7 +107,7 @@ export const benchTools: Tool[] = [
         const part = doc.parts.find(p => p.id === id);
         if (!part || partDef(part.type, doc.customParts)?.role !== "avr") throw new Error(`${id} is not an Arduino part in the circuit`);
         if (typeof path !== "string") throw new Error("firmware paths must be strings");
-        const f = firmwareFor(ctx, path); (doc.firmware ??= {})[id] = f.hex; if (f.report) reports[id] = f.report;
+        const f = firmwareFor(ctx, path, part.type); (doc.firmware ??= {})[id] = f.hex; if (f.report) reports[id] = f.report;
       }
       const runtime = new CircuitRuntime();
       runtime.configure(doc); runtime.update({ powered: true, running: true, testing: false, pins: {} });

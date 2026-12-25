@@ -11,9 +11,10 @@ addTranslations("pt", {
   "Code": "Código", "Sketch (.ino)": "Sketch (.ino)", "Model (.json)": "Modelo (.json)", "Compile and upload": "Compilar e carregar", "Run": "Executar", "Pause": "Pausar", "Reset": "Reiniciar",
   "Show execution": "Mostrar execução", "Open file": "Abrir arquivo", "AVR bridge address": "Endereço da ponte AVR", "Problems": "Problemas", "Line {n}": "Linha {n}",
   "Serial monitor": "Monitor serial", "Send to serial (Enter)": "Enviar pela serial (Enter)", "Compiling…": "Compilando…", "Build": "Compilação", "Paused; the marks show the last samples.": "Pausado; as marcas mostram as últimas amostras.",
-  "Add an Arduino UNO or Nano to the circuit to write its code here.": "Adicione um Arduino UNO ou Nano ao circuito para escrever o código dele aqui.",
+  "Add an Arduino UNO, Nano or Mega 2560 to the circuit to write its code here.": "Adicione um Arduino UNO, Nano ou Mega 2560 ao circuito para escrever o código dele aqui.",
   "Sketches are compiled by arduino-cli on this computer through a local bridge. Start it with: node tools/bridges/avr-bridge.mjs, then paste the address it prints.": "Os sketches são compilados pelo arduino-cli neste computador por uma ponte local. Inicie-a com: node tools/bridges/avr-bridge.mjs e cole o endereço exibido.",
   "Models are quantised and compiled in the browser.": "Os modelos são quantizados e compilados no navegador.",
+  "Models run on the ATmega328P of the UNO and the Nano, not on the Mega 2560.": "Os modelos rodam no ATmega328P do UNO e do Nano, não no Mega 2560.",
   "Edited since the last build; compile again to show execution.": "Editado desde a última compilação; compile de novo para mostrar a execução.",
   "This firmware has no line information. Compile it here to show execution.": "Este firmware não tem informação de linha. Compile-o aqui para mostrar a execução.",
   "No line information: {reason}": "Sem informação de linha: {reason}",
@@ -36,6 +37,7 @@ void loop() {
 }
 `;
 const LINE_PX = 18;
+const BOARD_NAMES = { uno: "UNO", nano: "Nano", mega: "Mega 2560" };
 
 interface Bench { circuit: CircuitView | null; simulationRunning(): boolean; toggleRun(): void; viewer?: boolean }
 interface Build { hex: string; text: string; map: SourceMap | null; note?: string }
@@ -88,12 +90,12 @@ export class CodeView {
   render() {
     const parts = this.circuit?.mcuParts() ?? [];
     if (!parts.some(p => p.id === this.part)) this.part = parts[0]?.id ?? "";
-    if (!this.part) { this.root.innerHTML = `<p class="sb-note cd-empty">${t("Add an Arduino UNO or Nano to the circuit to write its code here.")}</p>`; return; }
+    if (!this.part) { this.root.innerHTML = `<p class="sb-note cd-empty">${t("Add an Arduino UNO, Nano or Mega 2560 to the circuit to write its code here.")}</p>`; return; }
     const code = this.code(), running = this.bench.simulationRunning(), trace = this.tracing();
     this.root.innerHTML = `<div class="cd-root">
       <div class="cd-bar">
-        <select class="sb-input" data-cd="part" aria-label="${t("Code")}">${parts.map(p => `<option value="${esc(p.id)}"${p.id === this.part ? " selected" : ""}>${esc(p.id)} · ${p.board === "nano" ? "Nano" : "UNO"}</option>`).join("")}</select>
-        <select class="sb-input" data-cd="lang"><option value="ino"${code.lang === "ino" ? " selected" : ""}>${t("Sketch (.ino)")}</option><option value="model"${code.lang === "model" ? " selected" : ""}>${t("Model (.json)")}</option></select>
+        <select class="sb-input" data-cd="part" aria-label="${t("Code")}">${parts.map(p => `<option value="${esc(p.id)}"${p.id === this.part ? " selected" : ""}>${esc(p.id)} · ${BOARD_NAMES[p.board]}</option>`).join("")}</select>
+        <select class="sb-input" data-cd="lang"><option value="ino"${code.lang === "ino" ? " selected" : ""}>${t("Sketch (.ino)")}</option><option value="model"${code.lang === "model" ? " selected" : ""}${parts.find(p => p.id === this.part)!.models ? "" : " disabled"}>${t("Model (.json)")}</option></select>
         <button class="sb-btn sb-primary" data-cd="build"${this.busy || this.bench.viewer ? " disabled" : ""}>${icon("upload")}<span>${t(this.busy ? "Compiling…" : "Compile and upload")}</span></button>
         <button class="sb-btn" data-cd="run" title="${t(running ? "Pause" : "Run")}">${icon(running ? "pause" : "play")}<span>${t(running ? "Pause" : "Run")}</span></button>
         <button class="sb-btn" data-cd="reset" title="${t("Reset")}">${icon("restart")}<span>${t("Reset")}</span></button>
@@ -178,12 +180,14 @@ export class CodeView {
     this.busy = true; this.failed = false; this.problems = []; this.general = ""; this.render();
     try {
       let build: Build;
-      if (lang === "model") build = await this.buildModel(text);
-      else {
+      const { board, models } = circuit.mcuParts().find(p => p.id === part)!;
+      if (lang === "model") {
+        if (!models) throw new Error(t("Models run on the ATmega328P of the UNO and the Nano, not on the Mega 2560."));
+        build = await this.buildModel(text);
+      } else {
         const url = this.root.querySelector<HTMLInputElement>('[data-cd="url"]')?.value.trim() ?? "";
         if (url) bridgeAddress.set("avr-bridge", url);
         if (!url) throw new Error(AVR_BRIDGE_START);
-        const board = circuit.mcuParts().find(p => p.id === part)?.board ?? "uno";
         const r = await compileSketch(url, text, board);
         this.problems = parseDiagnostics(r.log, "sketch.ino").filter(p => p.severity === "warning");
         const rows = r.lines ? parseDecodedLines(r.lines) : [];

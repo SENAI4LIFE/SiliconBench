@@ -12,7 +12,7 @@ import { resistanceBands } from "../circuit/resistance.ts";
 import { projectIdentity, readCache } from "./identity.ts";
 import { CATALOG, fpgaTemplate, partDef, type PartDef, type PinDef, type PropDef } from "../circuit/catalog.ts";
 import { boardLabels, boardObstacles, boardLedState, boardButtonContacts, boardDCReport, type BoardComponent, type BoardLabel } from "../circuit/boards.ts";
-import { CIRCUIT_GRID as G, CIRCUIT_LIMITS, releaseLegacySeating, rotate, assemblyPin, snapOrigin, validEndpoint, emptyCircuit, nextId, pinKey, pinWorld, readCircuit, sizeOf, splitKey, MAX_CODE, type CircuitCode, type CircuitDoc, type JointQuality, type PartInst, type Rot } from "../circuit/model.ts";
+import { CIRCUIT_GRID as G, CIRCUIT_LIMITS, releaseLegacySeating, rotate, assemblyPin, snapOrigin, validEndpoint, emptyCircuit, nextId, pinKey, pinWorld, readCircuit, sizeOf, splitKey, MAX_CODE, MAX_FIRMWARE, type CircuitCode, type CircuitDoc, type JointQuality, type PartInst, type Rot } from "../circuit/model.ts";
 import { circuitArtwork } from "./drawing-export.ts";
 import { buildNets, type Nets } from "../circuit/nets.ts";
 import { assemblyIndex, assemblyChecks, autoArrange, connectRails, makeBreadboardJumper, previewSeating, railGroups, snapHole, KIT_LENGTHS, KIT_COLOURS, type AssemblyIndex, type Seating } from "../circuit/breadboard.ts";
@@ -26,12 +26,13 @@ import { bridgePath, coloursByNet, findCrossings, haloPath, routeWires, tidyWire
 import { WIRE_ROUTE_LIMIT, type WireStyle } from "../circuit/model.ts";
 import { SEGMENTS, type CircuitState, type SimInput } from "../circuit/sim.ts";
 import { ALLOYS, AMBIENT, heatColor, MAX_MOLTEN, solderAt, TAU, WETTING_MARGIN, type Alloy } from "../circuit/solder.ts";
-import { AVR_BOARDS } from "../mcu/avr-boards.ts";
+import { AVR_BOARDS, runsModels } from "../mcu/avr-boards.ts";
 import { Esp32Link } from "../mcu/esp32-link.ts";
 import { $, esc, storage, svg } from "./dom.ts";
 import { bridgeAddress } from "./bridge-address.ts";
 import { getLang, addTranslations, t, translationIn } from "./i18n.ts";
 import { icon } from "./icons.ts";
+import type { SketchBoard } from "./avr-link.ts";
 import type { Workbench } from "./workbench.ts";
 import { InstrumentPanel, type InstrumentSnapshot } from "./instruments/panel.ts";
 import { fitThumbnail, svgThumbnail } from "./thumbnail.ts";
@@ -47,7 +48,7 @@ addTranslations("pt", {
   "Replace": "Substituir", "Circuit model sources": "Fontes do modelo de circuito",
   "DC operating point with heuristic source resistance and LED curves; digital levels remain the logic model. No AC or transient behaviour.": "Ponto de operação CC com resistência de fonte e curvas de LED heurísticas; os níveis digitais seguem o modelo lógico. Sem comportamento CA ou transitório.",
   "Heuristics: rails 0.5 Ω; MCU outputs 25 Ω (typical ATmega328P curves at 5 V); FPGA LVTTL 3.3 V outputs 50 Ω; pull-ups 30 kΩ. LED knees: red 2.0 V, yellow 2.1 V, green 2.2 V, blue/white 3.2 V, plus 15 Ω. Numerical heuristics: off-diode conductance 1 pS, zero-ohm resistance 1 µΩ, 100 iterations, 10 nV tolerance, 512 unknowns per island; visual LED-on threshold 1 µA.": "Heurísticas: fontes 0,5 Ω; saídas MCU 25 Ω (curvas típicas do ATmega328P a 5 V); saídas FPGA LVTTL de 3,3 V com 50 Ω; pull-ups 30 kΩ. Joelhos dos LEDs: vermelho 2,0 V, amarelo 2,1 V, verde 2,2 V, azul/branco 3,2 V, mais 15 Ω. Heurísticas numéricas: condutância do diodo desligado 1 pS, resistência de zero ohm 1 µΩ, 100 iterações, tolerância de 10 nV, 512 incógnitas por ilha; limiar visual do LED aceso 1 µA.",
-  "Ratings: LED 20 mA operating target / 30 mA continuous absolute maximum (WP7113ID); resistor 0.25 W (CFR-25); MCU 40 mA per pin / 200 mA VCC or GND (ATmega328P §28.1); UNO USB fuse 500 mA hold (F1).": "Limites: LED alvo de operação 20 mA / máximo absoluto contínuo 30 mA (WP7113ID); resistor 0,25 W (CFR-25); MCU 40 mA por pino / 200 mA VCC ou GND (ATmega328P §28.1); fusível USB UNO retenção de 500 mA (F1).",
+  "Ratings: LED 20 mA operating target / 30 mA continuous absolute maximum (WP7113ID); resistor 0.25 W (CFR-25); MCU 40 mA per pin / 200 mA VCC or GND (ATmega328P, ATmega2560); UNO USB fuse 500 mA hold (F1).": "Limites: LED alvo de operação 20 mA / máximo absoluto contínuo 30 mA (WP7113ID); resistor 0,25 W (CFR-25); MCU 40 mA por pino / 200 mA VCC ou GND (ATmega328P, ATmega2560); fusível USB UNO retenção de 500 mA (F1).",
   "Failure heuristics: continuously above a limit for 2 s, immediately above 2×; fuse resets after 5 s only if prospective current is safe. Capacitor reverse threshold 1 V. Glow starts at 80% of a rating. Pads lift after more than 5 s above 400 °C. No thermal model beyond these heuristics. Replace clears damage on the selected part.": "Heurísticas de falha: acima de um limite continuamente por 2 s, imediatamente acima de 2×; o fusível rearma após 5 s apenas se a corrente prevista for segura. Limiar reverso do capacitor 1 V. Brilho a partir de 80% de um limite. Pads descolam após mais de 5 s acima de 400 °C. Sem modelo térmico além dessas heurísticas. Substituir remove os danos do componente selecionado.",
   "Solder heating parameters are heuristics: ambient 25 °C, time constant 1 s, neighbouring temperature coupling 0.45 and time-constant multiplier 2.2.": "Os parâmetros de aquecimento da solda são heurísticos: ambiente de 25 °C, constante de tempo de 1 s, acoplamento de temperatura vizinho de 0,45 e multiplicador da constante de tempo de 2,2.",
   "DC: floating network; voltage and current are not modelled.": "CC: rede flutuante; tensão e corrente não modeladas.",
@@ -56,12 +57,12 @@ addTranslations("pt", {
   "DC: network exceeds the heuristic solver budget; not modelled.": "CC: rede excede o orçamento heurístico do solucionador; não modelada.",
   "DC: invalid resistance value; branch is not modelled.": "CC: valor de resistência inválido; ramo não modelado.",
   "Failures": "Falhas", "LED absolute maximum (WP7113ID)": "máximo absoluto do LED (WP7113ID)", "resistor rating (CFR-25)": "limite do resistor (CFR-25)",
-  "I/O absolute maximum (ATmega328P §28.1)": "máximo absoluto de E/S (ATmega328P §28.1)", "VCC/GND absolute maximum (ATmega328P §28.1)": "máximo absoluto VCC/GND (ATmega328P §28.1)",
+  "I/O absolute maximum (ATmega328P, ATmega2560)": "máximo absoluto de E/S (ATmega328P, ATmega2560)", "VCC/GND absolute maximum (ATmega328P, ATmega2560)": "máximo absoluto VCC/GND (ATmega328P, ATmega2560)",
   "USB fuse hold current (UNO F1; heuristic trip)": "corrente de retenção do fusível USB (UNO F1; disparo heurístico)", "reverse voltage (heuristic)": "tensão reversa (heurística)", "above 400 °C (pad-lift heuristic)": "acima de 400 °C (heurística de descolamento do pad)",
   "{part}: {value} {unit} > {limit} {unit} {cause}": "{part}: {value} {unit} > {limit} {unit} {cause}",
   "{part}: {value} mA > 20 mA operating target (WP7113ID).": "{part}: {value} mA > alvo de operação de 20 mA (WP7113ID).",
   "Circuit worker unavailable; MCU execution stopped.": "Worker do circuito indisponível; execução do MCU interrompida.",
-  "AVR SLEEP": "SLEEP do AVR", "external AREF": "AREF externo",
+  "AVR SLEEP": "SLEEP do AVR", "external AREF": "AREF externo", "external memory interface": "barramento de memória externa", "differential ADC input": "modo diferencial do ADC",
   "{part}: {feature} not emulated; execution stopped.": "{part}: {feature} não emulado; execução interrompida.",
   "The bridge preserves startup serial output and stops QEMU if UART attachment fails.": "A ponte preserva a saída serial inicial e para o QEMU se a conexão UART falhar.",
   "Circuit": "Circuito", "Select and move": "Selecionar e mover", "Wire": "Fio", "Solder": "Solda", "Delete": "Apagar", "Rotate": "Girar", "Undo": "Desfazer", "Fit to view": "Enquadrar",
@@ -134,7 +135,7 @@ type Tool = "select" | "wire" | "solder" | "delete" | "probe";
 const BAND = ["#000", "#7a3f12", "#d42020", "#f07c00", "#f5d000", "#1f9d3a", "#1d4fd8", "#7c3aed", "#808080", "#fff"];
 
 function damageLabel(key: string, damage: Damage): string {
-  const causes = { device:"device rating (see part datasheet)", led: "LED absolute maximum (WP7113ID)", resistor: "resistor rating (CFR-25)", pin: "I/O absolute maximum (ATmega328P §28.1)", mcu: "VCC/GND absolute maximum (ATmega328P §28.1)", polyfuse: "USB fuse hold current (UNO F1; heuristic trip)", reverse: "reverse voltage (heuristic)", pad: "above 400 °C (pad-lift heuristic)" };
+  const causes = { device:"device rating (see part datasheet)", led: "LED absolute maximum (WP7113ID)", resistor: "resistor rating (CFR-25)", pin: "I/O absolute maximum (ATmega328P, ATmega2560)", mcu: "VCC/GND absolute maximum (ATmega328P, ATmega2560)", polyfuse: "USB fuse hold current (UNO F1; heuristic trip)", reverse: "reverse voltage (heuristic)", pad: "above 400 °C (pad-lift heuristic)" };
   return t("{part}: {value} {unit} > {limit} {unit} {cause}", { part: key, value: Number(damage.measured.toPrecision(4)), limit: damage.limit, unit: damage.unit, cause: t(causes[damage.cause]) });
 }
 
@@ -613,10 +614,10 @@ export class CircuitView {
         <p class="cv-limits">${t("DC operating point with heuristic source resistance and LED curves; digital levels remain the logic model. No AC or transient behaviour.")} ${t("FPGA and MCU clocks are independent; cross-device pulses and feedback timing are not modelled. Speed applies to FPGA only.")} ${t("Keyboard: choose a library part, then Enter on the canvas places it at the centre. Full keyboard wiring is not supported.")}</p>
         <details><summary>${t("Circuit model sources")}</summary>
         <p>${t("Heuristics: rails 0.5 Ω; MCU outputs 25 Ω (typical ATmega328P curves at 5 V); FPGA LVTTL 3.3 V outputs 50 Ω; pull-ups 30 kΩ. LED knees: red 2.0 V, yellow 2.1 V, green 2.2 V, blue/white 3.2 V, plus 15 Ω. Numerical heuristics: off-diode conductance 1 pS, zero-ohm resistance 1 µΩ, 100 iterations, 10 nV tolerance, 512 unknowns per island; visual LED-on threshold 1 µA.")}</p>
-        <p>${t("Ratings: LED 20 mA operating target / 30 mA continuous absolute maximum (WP7113ID); resistor 0.25 W (CFR-25); MCU 40 mA per pin / 200 mA VCC or GND (ATmega328P §28.1); UNO USB fuse 500 mA hold (F1).")}</p>
+        <p>${t("Ratings: LED 20 mA operating target / 30 mA continuous absolute maximum (WP7113ID); resistor 0.25 W (CFR-25); MCU 40 mA per pin / 200 mA VCC or GND (ATmega328P, ATmega2560); UNO USB fuse 500 mA hold (F1).")}</p>
         <p>${t("Failure heuristics: continuously above a limit for 2 s, immediately above 2×; fuse resets after 5 s only if prospective current is safe. Capacitor reverse threshold 1 V. Glow starts at 80% of a rating. Pads lift after more than 5 s above 400 °C. No thermal model beyond these heuristics. Replace clears damage on the selected part.")}</p>
         <p>${t("Solder heating parameters are heuristics: ambient 25 °C, time constant 1 s, neighbouring temperature coupling 0.45 and time-constant multiplier 2.2.")}</p>
-        ${Object.entries(RATING_SOURCES).map(([key, url]) => `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc({led:"Kingbright WP7113ID",resistor:"Yageo CFR-25",avr:"ATmega328P",uno:"UNO R3 F1"}[key as keyof typeof RATING_SOURCES])}</a>`).join(" | ")}
+        ${Object.entries(RATING_SOURCES).map(([key, url]) => `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc({led:"Kingbright WP7113ID",resistor:"Yageo CFR-25",avr:"ATmega328P",mega:"ATmega2560",uno:"UNO R3 F1"}[key as keyof typeof RATING_SOURCES])}</a>`).join(" | ")}
       </details>
       </div>
       <div class="cv-body">
@@ -1361,9 +1362,9 @@ export class CircuitView {
 
   private readonly profiled = new Set<string>();
   onSamples: ((id: string, samples: [number, number][]) => void) | null = null;
-  /** Arduino parts whose firmware runs on the emulated ATmega328P. */
-  mcuParts(): { id: string; board: "uno" | "nano" }[] {
-    return this.doc.parts.filter(p => this.def(p)?.role === "avr").map(p => ({ id: p.id, board: p.type === "arduino-nano" ? "nano" : "uno" }));
+  /** Arduino parts whose firmware runs on an emulated AVR. */
+  mcuParts(): { id: string; board: SketchBoard; models: boolean }[] {
+    return this.doc.parts.filter(p => this.def(p)?.role === "avr").map(p => ({ id: p.id, board: p.type === "arduino-mega-2560" ? "mega" : p.type === "arduino-nano" ? "nano" : "uno", models: runsModels(p.type) }));
   }
   codeOf(id: string): CircuitCode | undefined { return this.doc.code?.[id]; }
   setCode(id: string, code: CircuitCode) {
@@ -1494,12 +1495,12 @@ export class CircuitView {
         ${(d.docs ?? []).map((x) => `<a class="sb-btn sb-ghost cv-doc" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${icon("doc")}<span>${esc(t(x.label))}</span></a>`).join("")}</details>` : ""}
       ${d.role === "avr" || d.role === "esp32-devkitc" ? `<details data-property-section="firmware"${open("firmware")}><summary>${t("Firmware and serial")}</summary>
       ${d.role === "avr" ? `<div class="cv-mcu"><label class="sb-btn">${icon("upload")}<span>${t("Load sketch (.hex)")}</span><input type="file" accept=".hex,.ihex" class="sb-visually-hidden" data-hex></label>
-        <label class="sb-btn">${icon("upload")}<span>${t("Load model (.json)")}</span><input type="file" accept=".json" class="sb-visually-hidden" data-model></label>
+        ${runsModels(d.type) ? `<label class="sb-btn">${icon("upload")}<span>${t("Load model (.json)")}</span><input type="file" accept=".json" class="sb-visually-hidden" data-model></label>` : ""}
         <button class="sb-btn" data-code-beside>${icon("code")}<span>${t("Edit code beside the circuit")}</span></button>
         ${this.doc.firmware?.[p.id] ? `<button class="sb-btn" data-mcu="reset">${icon("restart")}<span>${t("Reset")}</span></button><button class="sb-btn sb-ghost" data-mcu="remove">${icon("trash")}<span>${t("Remove sketch")}</span></button>` : ""}
         ${this.mcuDisplay().get(p.id)?.error ? `<p class="sb-error">${esc(diagnostic(this.mcuDisplay().get(p.id)!.error!))}</p>` : ""}
         <p class="sb-note">${t("In the Arduino IDE use Sketch > Export Compiled Binary, or run arduino-cli compile -e, then load the .hex file.")}</p>
-        <p class="sb-note">${t("A siliconbench-model file is quantised to int8 and compiled to ATmega328P firmware. Inputs are read by the ADC; the class drives its pin and is printed at 115200 Bd.")}</p>
+        ${runsModels(d.type) ? `<p class="sb-note">${t("A siliconbench-model file is quantised to int8 and compiled to ATmega328P firmware. Inputs are read by the ADC; the class drives its pin and is printed at 115200 Bd.")}</p>` : ""}
         ${this.modelReport(p.id) ? `<pre class="cv-model-report${this.modelReport(p.id)!.error ? " sb-error" : ""}" data-model-report>${esc(this.modelReport(p.id)!.text)}</pre>` : ""}
         <h4>${t("Serial monitor")}</h4><pre class="cv-serial" data-serial>${esc(this.mcuDisplay().get(p.id)?.serial ?? "")}</pre>
         ${this.doc.firmware?.[p.id] ? `<input class="sb-input" data-mcu-in placeholder="${t("Send to serial (Enter)")}" aria-label="${t("Send to serial (Enter)")}">
@@ -1513,7 +1514,7 @@ export class CircuitView {
     };
     el.querySelector<HTMLInputElement>("[data-hex]")?.addEventListener("change", async (e) => {
       const file = (e.target as HTMLInputElement).files?.[0];
-      if (!file || file.size >= 400_000) return;
+      if (!file || file.size >= MAX_FIRMWARE) return;
       const doc = this.doc, ticket = ++this.firmwareTicket, text = await file.text();
       if (doc !== this.doc || ticket !== this.firmwareTicket || !doc.parts.includes(p)) return;
       this.modelReports.delete(p.id);

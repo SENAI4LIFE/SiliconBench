@@ -572,7 +572,7 @@ const PT: Record<string, string> = {
   "Breadboard, 830 points": "Protoboard, 830 pontos", "Breadboard, 400 points": "Protoboard, 400 pontos",
   "Perfboard (pads)": "Placa perfurada (ilhas)", "Stripboard": "Placa de trilhas", "Resistor": "Resistor", "Push button": "Botão de pressão", "Slide switch": "Chave deslizante", "7-segment display": "Display de 7 segmentos",
   "Runs compiled sketches (.hex) in avr8js.": "Executa sketches compilados (.hex) no avr8js.",
-  "Pinout and wiring only. The ATmega2560 is not emulated.": "Apenas pinagem e ligações. O ATmega2560 não é emulado.",
+  "Runs compiled sketches (.hex) in avr8js. Serial1 to Serial3 do not reach the pins.": "Executa sketches compilados (.hex) no avr8js. Serial1 a Serial3 não chegam aos pinos.",
   "Pinout and wiring only. The RP2040 is not emulated.": "Apenas pinagem e ligações. O RP2040 não é emulado.",
   "Pinout and wiring only. The STM32 is not emulated.": "Apenas pinagem e ligações. O STM32 não é emulado.",
   "Pinout and wiring only. The iCE40 FPGA pins are not simulated in the circuit.": "Apenas pinagem e ligações. Os pinos do FPGA iCE40 não são simulados no circuito.",

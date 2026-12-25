@@ -1,18 +1,28 @@
-/* SSD1306 4-wire SPI test firmware for SiliconBench (ATmega328P, 16 MHz).
+/* SSD1306 4-wire SPI test firmware for SiliconBench (ATmega328P or ATmega2560, 16 MHz).
  * Wiring (Adafruit_SSD1306 hardware-SPI example): D13 SCK -> D0, D11 MOSI -> D1, D10 -> CS, D9 -> DC, D8 -> RES.
+ * On the Mega: D52 SCK -> D0, D51 MOSI -> D1, D53 -> CS, D10 -> DC, D11 -> RES.
  * Default build: SPI peripheral, mode 0, MSB first, fosc/2 (8 MHz, below the SSD1306 10 MHz limit).
  * -DSOFT: shiftOut-style bit-banged SPI on the same pins.
  * Draws column 0 and row 0 lit, like oled.c. Pulses RES# low for 10 us first (SSD1306 datasheet 8.9: >= 3 us).
- * Build: avr-gcc -mmcu=atmega328p -Os -DF_CPU=16000000UL [-DSOFT] spi.c -o spi.elf && avr-objcopy -O ihex spi.elf spi.hex */
+ * Build: avr-gcc -mmcu=atmega328p -Os -DF_CPU=16000000UL [-DSOFT] spi.c -o spi.elf && avr-objcopy -O ihex spi.elf spi.hex
+ *        mega-spi.hex uses -mmcu=atmega2560. */
 #include <avr/io.h>
 #include <util/delay.h>
 #include <stdint.h>
 
+#ifdef __AVR_ATmega2560__
+#define CS _BV(0)
+#define DC _BV(4)
+#define RES _BV(5)
+#define MOSI _BV(2)
+#define SCK _BV(1)
+#else
 #define CS _BV(2)
 #define DC _BV(1)
 #define RES _BV(0)
 #define MOSI _BV(3)
 #define SCK _BV(5)
+#endif
 
 #ifdef SOFT
 static void put(uint8_t v) { for (uint8_t i = 0; i < 8; i++, v <<= 1) { if (v & 0x80) PORTB |= MOSI; else PORTB &= ~MOSI; PORTB |= SCK; PORTB &= ~SCK; } }

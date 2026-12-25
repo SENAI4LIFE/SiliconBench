@@ -7,13 +7,14 @@ export const RATING_SOURCES = {
   led: "https://www.kingbrightusa.com/images/catalog/SPEC/WP7113ID.pdf",
   resistor: "https://www.yageo.com/upload/media/product/productsearch/datasheet/lr/Leaded-R_CFR_1.pdf",
   avr: "https://ww1.microchip.com/downloads/en/DeviceDoc/Atmel-7810-Automotive-Microcontrollers-ATmega328P_Datasheet.pdf",
+  mega: "https://ww1.microchip.com/downloads/aemDocuments/documents/OTH/ProductDocuments/DataSheets/ATmega640-1280-1281-2560-2561-Datasheet-DS40002211A.pdf",
   uno: "https://docs.arduino.cc/resources/schematics/A000066-schematics.pdf"
 };
 export const RATINGS = {
   ledRecommended: 0.020, // Model target uses the WP7113ID forward-voltage test current (A).
   ledAbsolute: 0.030, // Kingbright WP7113ID continuous absolute maximum (A).
   resistorWatts: 0.25, // W: Yageo CFR-25 carbon-film rating at specified ambient; no thermal derating model.
-  pinAmps: 0.040, mcuAmps: 0.200, // ATmega328P absolute maximum, section 28.1 (40 mA I/O, 200 mA VCC/GND).
+  pinAmps: 0.040, mcuAmps: 0.200, // Absolute maxima of the ATmega328P (section 28.1) and the ATmega2560: 40 mA I/O, 200 mA VCC/GND.
   fuseAmps: 0.500, // UNO R3 F1 (MF-MSMF050-2) hold current (A).
   capacitorReverse: 1, // Heuristic electrolytic reverse-voltage limit (V).
   dwellSeconds: 2, instantMultiple: 2, resetSeconds: 5, // Heuristic damage and PTC response thresholds.

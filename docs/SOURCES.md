@@ -18,6 +18,10 @@ common design).
 | ESP32-DevKitC V4, S3-DevKitC-1, C3-DevKitM-1, C6-DevKitC-1, DevKitM-1, S2-Saola-1 | docs.espressif.com user guides, dl.espressif.com schematics and board drawings | No licence stated; art is original | official |
 | STM32F103C8T6 Blue Pill | st.com STM32F103C8 datasheet; board schematic from stm32-base.org | Community clone, no licence | generic |
 
+The ATmega2560 tables in `src/mcu/avr-boards.ts` follow the ATmega640/1280/1281/2560/2561
+datasheet (DS40002211A, ww1.microchip.com), the device header of avr-libc and the pin
+table of the Arduino AVR core (`variants/mega`).
+
 ## Parts with distributor or generic sources
 
 | Part | Host | Status |

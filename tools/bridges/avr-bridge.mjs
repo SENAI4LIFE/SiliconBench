@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Local bridge between SiliconBench and arduino-cli (installed separately) for UNO and Nano sketches.
+// Local bridge between SiliconBench and arduino-cli (installed separately) for UNO, Nano and Mega 2560 sketches.
 //   node tools/bridges/avr-bridge.mjs [--port 8768] [--origin https://host] [--arduino-cli path] [--objdump path/to/avr-objdump]
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -13,7 +13,7 @@ const tool = (value) => (/[\\/]/.test(value) ? resolve(value) : value);
 const CLI = tool(arg("--arduino-cli", process.env.ARDUINO_CLI || "arduino-cli"));
 const OBJDUMP = arg("--objdump", process.env.AVR_OBJDUMP || "");
 const TIMEOUT_MS = Number(arg("--timeout-ms", "300000"));
-const FQBN = { uno: "arduino:avr:uno", nano: "arduino:avr:nano:cpu=atmega328" };
+const FQBN = { uno: "arduino:avr:uno", nano: "arduino:avr:nano:cpu=atmega328", mega: "arduino:avr:mega:cpu=atmega2560" };
 const LOG = 64 * 1024;
 const children = new Set();
 
@@ -48,7 +48,7 @@ function session(conn) {
     if (m.type !== "compile") return;
     if (busy) { send({ type: "error", id: m.id, message: "A build is already running" }); return; }
     if (typeof m.sketch !== "string" || Buffer.byteLength(m.sketch) > 512 * 1024) { send({ type: "error", id: m.id, message: "The sketch must be text up to 512 KiB" }); return; }
-    if (!Object.hasOwn(FQBN, m.board)) { send({ type: "error", id: m.id, message: "Board must be uno or nano" }); return; }
+    if (!Object.hasOwn(FQBN, m.board)) { send({ type: "error", id: m.id, message: `Board must be one of: ${Object.keys(FQBN).join(", ")}` }); return; }
     busy = true;
     let dir = null, log = "";
     const onChild = (c) => { current = c; };

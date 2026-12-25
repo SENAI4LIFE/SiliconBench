@@ -1,4 +1,4 @@
-import { AVREEPROM, EEPROMMemoryBackend, AVRADC, avrInstruction, AVRIOPort, AVRSPI, AVRTimer, AVRTWI, AVRUSART, CPU, PinState } from "avr8js";
+import { ADCMuxInputType, AVREEPROM, EEPROMMemoryBackend, AVRADC, avrInstruction, AVRIOPort, AVRSPI, AVRTimer, AVRTWI, AVRUSART, CPU, PinState, type AVRTimerConfig } from "avr8js";
 import { UNO, type AvrBoard } from "./avr-boards.ts";
 
 export const UNO_HZ = UNO.hz;
@@ -43,6 +43,23 @@ function keepSerialFlags(cpu: CPU, usart: AVRUSART, { UCSRA, UCSRB }: AvrBoard["
     if (!(value & 0x10)) cpu.clearInterrupt(RXC); else if (unread) cpu.setInterruptFlag(RXC); // turning RXENn off drops the byte
     return true;
   };
+}
+
+/** Private state of avr8js 0.21.1 that channel C needs. */
+interface TimerState extends Record<"OVF" | "OCFA" | "OCFB" | "OCFC", Interrupt> { tcnt: number; divider: number; lastCycle: number; timerMode: number; compC: number; updateCompPin(mode: number, channel: "C", bottom: boolean): void }
+const FAST_PWM = 3;
+
+/** avr8js compares channel C, but fast PWM does not set OCnC at BOTTOM and writes to TIFRn and TIMSKn leave its interrupt as it was. */
+function completeChannelC(cpu: CPU, timer: AVRTimer, { TIFR, TIMSK }: AVRTimerConfig) {
+  const state = timer as unknown as TimerState, { count } = timer, enable = cpu.writeHooks[TIMSK];
+  timer.count = (reschedule = true, external = false) => {
+    const { tcnt, divider, lastCycle, compC } = state, steps = external ? 1 : divider ? Math.floor((cpu.cycles - lastCycle) / divider) : 0;
+    const bottom = compC > 0 && steps > 0 && state.timerMode === FAST_PWM && tcnt + steps > timer.TOP;
+    count(reschedule, external);
+    if (bottom) state.updateCompPin(compC, "C", true);
+  };
+  cpu.writeHooks[TIFR] = value => { for (const flag of [state.OVF, state.OCFA, state.OCFB, state.OCFC]) cpu.clearInterruptByFlag(flag, value); return true; };
+  cpu.writeHooks[TIMSK] = (value, old, address, mask) => { cpu.updateInterruptEnable(state.OCFC, value); return enable(value, old, address, mask); };
 }
 
 const reverseBits = (v: number) => { let r = 0; for (let i = 0; i < 8; i++) r |= ((v >> i) & 1) << (7 - i); return r; };
@@ -97,7 +114,7 @@ export class Avr {
     this.cpu.data[0x54] = cause;
     this.targetCycles = 0;
     new AVREEPROM(this.cpu, this.eeprom, board.eepromRegisters);
-    for (const timer of board.timers) new AVRTimer(this.cpu, timer);
+    for (const registers of board.timers) { const timer = new AVRTimer(this.cpu, registers); if (registers.OCRC) completeChannelC(this.cpu, timer, registers); }
     this.adc = new AVRADC(this.cpu, board.adc);
     // ATmega328P §19 and SSD1306 §8.1.3: rising-edge sampling shifts modes 1 and 2 one bit late.
     const spi = new AVRSPI(this.cpu, board.spi, board.hz);
@@ -126,7 +143,12 @@ export class Avr {
       return adcWrite?.(value, old, address, mask) ?? false;
     };
     const adcRead = this.adc.onADCRead;
-    this.adc.onADCRead = input => { if (!(this.cpu.data[0x7c] & 0xc0)) this.unsupported("external AREF"); else adcRead(input); };
+    this.adc.onADCRead = input => {
+      if (!(this.cpu.data[0x7c] & 0xc0)) this.unsupported("external AREF");
+      else if (input.type === ADCMuxInputType.Differential) this.unsupported("differential ADC input");
+      else adcRead(input);
+    };
+    for (const { register, mask, feature } of board.refused ?? []) this.cpu.writeHooks[register] = value => { if (value & mask) this.unsupported(feature); };
     this.ports = Object.fromEntries(Object.entries(board.ports).map(([name, registers]) => [name, new AVRIOPort(this.cpu, registers)]));
     for (const port of Object.values(this.ports)) port.addListener(() => this.onGPIOChange?.());
     const [usart] = board.usarts.map(registers => { const usart = new AVRUSART(this.cpu, registers, board.hz); keepSerialFlags(this.cpu, usart, registers); return usart; });
@@ -181,6 +203,8 @@ export class Avr {
         const { cpu } = this, opcode = cpu.progMem[cpu.pc];
         if (opcode === 0x9588 && (cpu.data[0x53] & 1)) { this.unsupported("AVR SLEEP"); break; }
         avrInstruction(cpu);
+        // avr8js 0.21.1 returns to 0 instead of 0x10000: RET and RETI lose the third byte of an address whose lower word is zero.
+        if (cpu.pc === 0 && cpu.pc22Bits && (opcode === 0x9508 || opcode === 0x9518)) cpu.pc = cpu.data[cpu.SP - 2] << 16;
         // ATmega328P, "Reset and Interrupt Handling": one instruction runs after RETI before the next interrupt.
         if (opcode === 0x9518) { cpu.data[0x5f] &= 0x7f; cpu.tick(); cpu.data[0x5f] |= 0x80; } else cpu.tick();
       }

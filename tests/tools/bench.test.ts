@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "../../tools/mcp/server.ts";
@@ -60,6 +60,18 @@ test("bench_open loads a model as firmware for an Arduino part", () => {
   assert.equal(open.models.u.matches, open.models.u.samples);
   assert.throws(() => call("bench_open", { circuit: example, firmware: { px: "x.hex" } }), /not an Arduino/);
   call("bench_close", { session: open.session });
+});
+
+test("bench_open runs a Mega 2560 sketch with the memory of its board and refuses a model there", () => {
+  const circuit = join(work, "mega.json"), hex = join(root, "tests", "fixtures", "mega2560", "mega.hex");
+  writeFileSync(circuit, JSON.stringify({ format: "siliconbench-circuit", version: 3, parts: [{ id: "m", type: "arduino-mega-2560", x: 0, y: 0 }], wires: [], joints: [] }));
+  const { session } = call("bench_open", { circuit, firmware: { m: hex } });
+  call("bench_run", { session, ms: 1 }); // the firmware enables its receiver
+  call("bench_serial", { session, part: "m", text: "m" });
+  assert.equal(call("bench_run", { session, ms: 5 }).serial.m.text, "far 1 \n");
+  call("bench_close", { session });
+  assert.throws(() => call("bench_open", { circuit, firmware: { m: join(root, "public", "examples", "tinyml", "joystick.model.json") } }), /arduino-mega-2560 needs a \.hex file/);
+  assert.throws(() => call("bench_open", { circuit: example, firmware: { u: hex } }), /does not fit/);
 });
 
 test("bench sessions are private to their server, validate before advancing and cap MCU cycles", () => {

@@ -43,7 +43,8 @@ test("the AVR bridge returns firmware, the line table and compiler diagnostics",
     assert.ok(failed instanceof SketchError);
     assert.equal(failed.message, "Compilation failed");
     assert.deepEqual(parseDiagnostics(failed.log, "sketch.ino").map(d => [d.line, d.column, d.severity]), [[3, 5, "error"]]);
-    await assert.rejects(compileSketch(url, "x", "mega" as "uno"), /Board must be uno or nano/);
+    assert.match((await compileSketch(url, "void setup() {}\nvoid loop() {}\n", "mega")).log, /arduino:avr:mega:cpu=atmega2560/);
+    await assert.rejects(compileSketch(url, "x", "due" as "uno"), /Board must be one of: uno, nano, mega/);
   } finally { bridge.kill(); rmSync(dir, { recursive: true, force: true }); }
 });
 

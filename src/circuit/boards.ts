@@ -282,7 +282,7 @@ for (let r = 0; r < 18; r++) {
   megaPins.push({ id: r === 0 ? "5V_a" : r === 17 ? "GND_a" : a, label: a, x: 37, y: r + 1, power: powerOf(a) }, { id: r === 0 ? "5V_b" : r === 17 ? "GND_b" : b, label: b, x: 38, y: r + 1, power: powerOf(b) });
 }
 export const arduinoMega: PartDef & { style: BoardStyle } = {
-  type: "arduino-mega-2560", name: "Arduino Mega 2560 Rev3", category: "boards", role: "board", ...pcbSize(megaPcb), pins: pcbPins(megaPins, megaPcb),
+  type: "arduino-mega-2560", name: "Arduino Mega 2560 Rev3", category: "boards", role: "avr", ...pcbSize(megaPcb), pins: pcbPins(megaPins, megaPcb),
   groups: [gnds(megaPins), ["SDA", "D20"], ["SCL", "D21"], ["5V_p", "5V_a", "5V_b", "IOREF"]],
   style: pcbStyle(megaPcb, "#00878f", {
     "IC3": { kind: "ic", name: "ATmega2560", detail: "Runs sketches using its internal flash and a 16 MHz clock." },
@@ -303,7 +303,7 @@ export const arduinoMega: PartDef & { style: BoardStyle } = {
     "ICSP1": { kind: "connector", name: "2x3 USB MCU ICSP header", detail: "Programs the ATmega16U2 USB interface firmware." },
     "RESET-EN": { kind: "jumper", name: "Auto-reset solder jumper", detail: "Enables the USB serial DTR reset path." }
   }),
-  mcu: "ATmega2560, 16 MHz", run: "Pinout and wiring only. The ATmega2560 is not emulated.", licence: "CC BY-SA 4.0 (License.txt in Arduino's CAD files)",
+  mcu: "ATmega2560, 16 MHz", run: "Runs compiled sketches (.hex) in avr8js. Serial1 to Serial3 do not reach the pins.", licence: "CC BY-SA 4.0 (License.txt in Arduino's CAD files)",
   source: { label: "Arduino Mega 2560 Rev3 documentation", url: "https://docs.arduino.cc/hardware/mega-2560/" },
   docs: [{ label: "Official PCB design files", url: megaPcb.source.url }, { label: "Schematic (PDF)", url: "https://docs.arduino.cc/resources/schematics/A000067-schematics.pdf" }, { label: "Documentation", url: "https://docs.arduino.cc/hardware/mega-2560/" }],
   note: "Header order from the Arduino documentation; SDA/SCL beside AREF are the same signals as D20/D21."

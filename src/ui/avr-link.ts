@@ -4,8 +4,10 @@ export const AVR_BRIDGE_START = "Start the AVR bridge with: node tools/bridges/a
 export interface SketchBuild { hex: string; lines: string | null; log: string; note?: string }
 export class SketchError extends Error { readonly log: string; constructor(message: string, log: string) { super(message); this.log = log; } }
 
+export type SketchBoard = "uno" | "nano" | "mega";
+
 /** Compiles a sketch with arduino-cli through the local bridge. */
-export function compileSketch(url: string, sketch: string, board: "uno" | "nano", options: { timeoutMs?: number; WebSocketImpl?: typeof WebSocket } = {}): Promise<SketchBuild> {
+export function compileSketch(url: string, sketch: string, board: SketchBoard, options: { timeoutMs?: number; WebSocketImpl?: typeof WebSocket } = {}): Promise<SketchBuild> {
   return new Promise((resolve, reject) => {
     if (!validGhdlUrl(url)) { reject(new Error("Use the ws://127.0.0.1 address with the token that the AVR bridge prints")); return; }
     const Impl = options.WebSocketImpl ?? WebSocket;
