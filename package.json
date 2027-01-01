@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "avr8js": "0.21.1",
+    "rp2040js": "1.4.4",
     "three": "0.186.1"
   },
   "devDependencies": {

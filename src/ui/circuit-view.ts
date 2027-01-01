@@ -10,7 +10,7 @@ import { loadBoardGeometry } from "../circuit/pcb-load.ts";
 import { pushHistory } from "./history.ts";
 import { resistanceBands } from "../circuit/resistance.ts";
 import { projectIdentity, readCache } from "./identity.ts";
-import { CATALOG, fpgaTemplate, partDef, type PartDef, type PinDef, type PropDef } from "../circuit/catalog.ts";
+import { CATALOG, fpgaTemplate, partDef, runsFirmware, type PartDef, type PinDef, type PropDef } from "../circuit/catalog.ts";
 import { boardLabels, boardObstacles, boardLedState, boardButtonContacts, boardDCReport, type BoardComponent, type BoardLabel } from "../circuit/boards.ts";
 import { CIRCUIT_GRID as G, CIRCUIT_LIMITS, releaseLegacySeating, rotate, assemblyPin, snapOrigin, validEndpoint, emptyCircuit, nextId, pinKey, pinWorld, readCircuit, sizeOf, splitKey, MAX_CODE, MAX_FIRMWARE, type CircuitCode, type CircuitDoc, type JointQuality, type PartInst, type Rot } from "../circuit/model.ts";
 import { circuitArtwork } from "./drawing-export.ts";
@@ -26,7 +26,8 @@ import { bridgePath, coloursByNet, findCrossings, haloPath, routeWires, tidyWire
 import { WIRE_ROUTE_LIMIT, type WireStyle } from "../circuit/model.ts";
 import { SEGMENTS, type CircuitState, type SimInput } from "../circuit/sim.ts";
 import { ALLOYS, AMBIENT, heatColor, MAX_MOLTEN, solderAt, TAU, WETTING_MARGIN, type Alloy } from "../circuit/solder.ts";
-import { AVR_BOARDS, runsModels } from "../mcu/avr-boards.ts";
+import { runsModels } from "../mcu/avr-boards.ts";
+import { MCU_BOARDS } from "../mcu/boards.ts";
 import { Esp32Link } from "../mcu/esp32-link.ts";
 import { $, esc, storage, svg } from "./dom.ts";
 import { bridgeAddress } from "./bridge-address.ts";
@@ -47,8 +48,8 @@ addTranslations("pt", {
   "DC open circuit. Reverse voltage above 1 V vents the capacitor (heuristic).": "Circuito aberto em CC. Tensão reversa acima de 1 V estufa o capacitor (heurística).",
   "Replace": "Substituir", "Circuit model sources": "Fontes do modelo de circuito",
   "DC operating point with heuristic source resistance and LED curves; digital levels remain the logic model. No AC or transient behaviour.": "Ponto de operação CC com resistência de fonte e curvas de LED heurísticas; os níveis digitais seguem o modelo lógico. Sem comportamento CA ou transitório.",
-  "Heuristics: rails 0.5 Ω; MCU outputs 25 Ω (typical ATmega328P curves at 5 V); FPGA LVTTL 3.3 V outputs 50 Ω; pull-ups 30 kΩ. LED knees: red 2.0 V, yellow 2.1 V, green 2.2 V, blue/white 3.2 V, plus 15 Ω. Numerical heuristics: off-diode conductance 1 pS, zero-ohm resistance 1 µΩ, 100 iterations, 10 nV tolerance, 512 unknowns per island; visual LED-on threshold 1 µA.": "Heurísticas: fontes 0,5 Ω; saídas MCU 25 Ω (curvas típicas do ATmega328P a 5 V); saídas FPGA LVTTL de 3,3 V com 50 Ω; pull-ups 30 kΩ. Joelhos dos LEDs: vermelho 2,0 V, amarelo 2,1 V, verde 2,2 V, azul/branco 3,2 V, mais 15 Ω. Heurísticas numéricas: condutância do diodo desligado 1 pS, resistência de zero ohm 1 µΩ, 100 iterações, tolerância de 10 nV, 512 incógnitas por ilha; limiar visual do LED aceso 1 µA.",
-  "Ratings: LED 20 mA operating target / 30 mA continuous absolute maximum (WP7113ID); resistor 0.25 W (CFR-25); MCU 40 mA per pin / 200 mA VCC or GND (ATmega328P, ATmega2560); UNO USB fuse 500 mA hold (F1).": "Limites: LED alvo de operação 20 mA / máximo absoluto contínuo 30 mA (WP7113ID); resistor 0,25 W (CFR-25); MCU 40 mA por pino / 200 mA VCC ou GND (ATmega328P, ATmega2560); fusível USB UNO retenção de 500 mA (F1).",
+  "Heuristics: rails 0.5 Ω; ATmega outputs 25 Ω (typical ATmega328P curves at 5 V); FPGA and RP2040 3.3 V outputs 50 Ω; pull-ups 30 kΩ, RP2040 pull-ups and pull-downs 65 kΩ. LED knees: red 2.0 V, yellow 2.1 V, green 2.2 V, blue/white 3.2 V, plus 15 Ω. Numerical heuristics: off-diode conductance 1 pS, zero-ohm resistance 1 µΩ, 100 iterations, 10 nV tolerance, 512 unknowns per island; visual LED-on threshold 1 µA.": "Heurísticas: fontes 0,5 Ω; saídas dos ATmega 25 Ω (curvas típicas do ATmega328P a 5 V); saídas de 3,3 V do FPGA e do RP2040 com 50 Ω; pull-ups 30 kΩ, pull-ups e pull-downs do RP2040 65 kΩ. Joelhos dos LEDs: vermelho 2,0 V, amarelo 2,1 V, verde 2,2 V, azul/branco 3,2 V, mais 15 Ω. Heurísticas numéricas: condutância do diodo desligado 1 pS, resistência de zero ohm 1 µΩ, 100 iterações, tolerância de 10 nV, 512 incógnitas por ilha; limiar visual do LED aceso 1 µA.",
+  "Ratings: LED 20 mA operating target / 30 mA continuous absolute maximum (WP7113ID); resistor 0.25 W (CFR-25); MCU 40 mA per pin / 200 mA VCC or GND (ATmega328P, ATmega2560), 50 mA for all pins together (RP2040); UNO USB fuse 500 mA hold (F1).": "Limites: LED alvo de operação 20 mA / máximo absoluto contínuo 30 mA (WP7113ID); resistor 0,25 W (CFR-25); MCU 40 mA por pino / 200 mA VCC ou GND (ATmega328P, ATmega2560), 50 mA na soma de todos os pinos (RP2040); fusível USB UNO retenção de 500 mA (F1).",
   "Failure heuristics: continuously above a limit for 2 s, immediately above 2×; fuse resets after 5 s only if prospective current is safe. Capacitor reverse threshold 1 V. Glow starts at 80% of a rating. Pads lift after more than 5 s above 400 °C. No thermal model beyond these heuristics. Replace clears damage on the selected part.": "Heurísticas de falha: acima de um limite continuamente por 2 s, imediatamente acima de 2×; o fusível rearma após 5 s apenas se a corrente prevista for segura. Limiar reverso do capacitor 1 V. Brilho a partir de 80% de um limite. Pads descolam após mais de 5 s acima de 400 °C. Sem modelo térmico além dessas heurísticas. Substituir remove os danos do componente selecionado.",
   "Solder heating parameters are heuristics: ambient 25 °C, time constant 1 s, neighbouring temperature coupling 0.45 and time-constant multiplier 2.2.": "Os parâmetros de aquecimento da solda são heurísticos: ambiente de 25 °C, constante de tempo de 1 s, acoplamento de temperatura vizinho de 0,45 e multiplicador da constante de tempo de 2,2.",
   "DC: floating network; voltage and current are not modelled.": "CC: rede flutuante; tensão e corrente não modeladas.",
@@ -57,13 +58,22 @@ addTranslations("pt", {
   "DC: network exceeds the heuristic solver budget; not modelled.": "CC: rede excede o orçamento heurístico do solucionador; não modelada.",
   "DC: invalid resistance value; branch is not modelled.": "CC: valor de resistência inválido; ramo não modelado.",
   "Failures": "Falhas", "LED absolute maximum (WP7113ID)": "máximo absoluto do LED (WP7113ID)", "resistor rating (CFR-25)": "limite do resistor (CFR-25)",
-  "I/O absolute maximum (ATmega328P, ATmega2560)": "máximo absoluto de E/S (ATmega328P, ATmega2560)", "VCC/GND absolute maximum (ATmega328P, ATmega2560)": "máximo absoluto VCC/GND (ATmega328P, ATmega2560)",
+  "I/O absolute maximum (ATmega328P, ATmega2560)": "máximo absoluto de E/S (ATmega328P, ATmega2560)", "VCC/GND absolute maximum (ATmega328P, ATmega2560)": "máximo absoluto VCC/GND (ATmega328P, ATmega2560)", "maximum of all pins together (RP2040)": "máximo da soma de todos os pinos (RP2040)",
   "USB fuse hold current (UNO F1; heuristic trip)": "corrente de retenção do fusível USB (UNO F1; disparo heurístico)", "reverse voltage (heuristic)": "tensão reversa (heurística)", "above 400 °C (pad-lift heuristic)": "acima de 400 °C (heurística de descolamento do pad)",
   "{part}: {value} {unit} > {limit} {unit} {cause}": "{part}: {value} {unit} > {limit} {unit} {cause}",
   "{part}: {value} mA > 20 mA operating target (WP7113ID).": "{part}: {value} mA > alvo de operação de 20 mA (WP7113ID).",
   "Circuit worker unavailable; MCU execution stopped.": "Worker do circuito indisponível; execução do MCU interrompida.",
   "AVR SLEEP": "SLEEP do AVR", "external AREF": "AREF externo", "external memory interface": "barramento de memória externa", "differential ADC input": "modo diferencial do ADC",
   "{part}: {feature} not emulated; execution stopped.": "{part}: {feature} não emulado; execução interrompida.",
+  "UART flow control": "controle de fluxo da UART", "SPI frame format": "formato de quadro da SPI", "SPI frame size": "tamanho de quadro da SPI", "SPI slave": "modo escravo da SPI", "second core": "segundo núcleo", "RTC alarm": "alarme do RTC", "dormant mode": "modo dormant",
+  "{part}: the program stopped at a breakpoint (panic, failed assertion or end of main).": "{part}: o programa parou em um breakpoint (panic, asserção falsa ou fim da main).",
+  "{part}: the program stopped with a hard fault.": "{part}: o programa parou com um hard fault.",
+  "{part}: the program restarted the board in USB boot mode. Load a program or reset the board.": "{part}: o programa reiniciou a placa no modo de boot USB. Carregue um programa ou reinicie a placa.",
+  "{part}: running at {percent}% of real time; the program is slower than on the real board.": "{part}: executando a {percent}% do tempo real; o programa fica mais lento que na placa real.",
+  "Model limit: A Raspberry Pi Pico pin is above 3.6 V. The pins are not 5 V tolerant; this damage is not modelled.": "Limite do modelo: um pino do Raspberry Pi Pico está acima de 3,6 V. Os pinos não toleram 5 V; esse dano não é modelado.",
+  "Load program (.uf2 or .hex)": "Carregar programa (.uf2 ou .hex)", "Remove program": "Remover programa",
+  "Load the .uf2 file that the Pico SDK, arduino-cli or the Arduino IDE builds. The .uf2 file of MicroPython also runs, with the serial monitor as its prompt.": "Carregue o arquivo .uf2 gerado pelo Pico SDK, pelo arduino-cli ou pelo Arduino IDE. O arquivo .uf2 do MicroPython também funciona, com o monitor serial como prompt.",
+  "The firmware file is too large for the circuit": "O arquivo de firmware é grande demais para o circuito",
   "The bridge preserves startup serial output and stops QEMU if UART attachment fails.": "A ponte preserva a saída serial inicial e para o QEMU se a conexão UART falhar.",
   "Circuit": "Circuito", "Select and move": "Selecionar e mover", "Wire": "Fio", "Solder": "Solda", "Delete": "Apagar", "Rotate": "Girar", "Undo": "Desfazer", "Fit to view": "Enquadrar",
   "Boards": "Placas", "Prototyping": "Prototipagem", "Parts": "Componentes", "Wire colour": "Cor do fio", "Clear circuit": "Limpar circuito",
@@ -134,8 +144,14 @@ const LED_RGB: Record<string, string> = { red: "#ff3b30", green: "#22d35a", yell
 type Tool = "select" | "wire" | "solder" | "delete" | "probe";
 const BAND = ["#000", "#7a3f12", "#d42020", "#f07c00", "#f5d000", "#1f9d3a", "#1d4fd8", "#7c3aed", "#808080", "#fff"];
 
+/** Why a program stopped by itself. Any other diagnostic names a feature that is not emulated. */
+const STOPS: Record<string, string> = {
+  "breakpoint": "{part}: the program stopped at a breakpoint (panic, failed assertion or end of main).",
+  "hard fault": "{part}: the program stopped with a hard fault.",
+  "USB boot mode": "{part}: the program restarted the board in USB boot mode. Load a program or reset the board."
+};
 function damageLabel(key: string, damage: Damage): string {
-  const causes = { device:"device rating (see part datasheet)", led: "LED absolute maximum (WP7113ID)", resistor: "resistor rating (CFR-25)", pin: "I/O absolute maximum (ATmega328P, ATmega2560)", mcu: "VCC/GND absolute maximum (ATmega328P, ATmega2560)", polyfuse: "USB fuse hold current (UNO F1; heuristic trip)", reverse: "reverse voltage (heuristic)", pad: "above 400 °C (pad-lift heuristic)" };
+  const causes = { device:"device rating (see part datasheet)", led: "LED absolute maximum (WP7113ID)", resistor: "resistor rating (CFR-25)", pin: "I/O absolute maximum (ATmega328P, ATmega2560)", mcu: "VCC/GND absolute maximum (ATmega328P, ATmega2560)", rp2040: "maximum of all pins together (RP2040)", polyfuse: "USB fuse hold current (UNO F1; heuristic trip)", reverse: "reverse voltage (heuristic)", pad: "above 400 °C (pad-lift heuristic)" };
   return t("{part}: {value} {unit} > {limit} {unit} {cause}", { part: key, value: Number(damage.measured.toPrecision(4)), limit: damage.limit, unit: damage.unit, cause: t(causes[damage.cause]) });
 }
 
@@ -613,11 +629,11 @@ export class CircuitView {
         <p class="sb-error" data-save-warning${this.saveFailed ? "" : " hidden"}>${t("Circuit changes could not be saved in this browser. Save a .sbproj before closing.")}</p>
         <p class="cv-limits">${t("DC operating point with heuristic source resistance and LED curves; digital levels remain the logic model. No AC or transient behaviour.")} ${t("FPGA and MCU clocks are independent; cross-device pulses and feedback timing are not modelled. Speed applies to FPGA only.")} ${t("Keyboard: choose a library part, then Enter on the canvas places it at the centre. Full keyboard wiring is not supported.")}</p>
         <details><summary>${t("Circuit model sources")}</summary>
-        <p>${t("Heuristics: rails 0.5 Ω; MCU outputs 25 Ω (typical ATmega328P curves at 5 V); FPGA LVTTL 3.3 V outputs 50 Ω; pull-ups 30 kΩ. LED knees: red 2.0 V, yellow 2.1 V, green 2.2 V, blue/white 3.2 V, plus 15 Ω. Numerical heuristics: off-diode conductance 1 pS, zero-ohm resistance 1 µΩ, 100 iterations, 10 nV tolerance, 512 unknowns per island; visual LED-on threshold 1 µA.")}</p>
-        <p>${t("Ratings: LED 20 mA operating target / 30 mA continuous absolute maximum (WP7113ID); resistor 0.25 W (CFR-25); MCU 40 mA per pin / 200 mA VCC or GND (ATmega328P, ATmega2560); UNO USB fuse 500 mA hold (F1).")}</p>
+        <p>${t("Heuristics: rails 0.5 Ω; ATmega outputs 25 Ω (typical ATmega328P curves at 5 V); FPGA and RP2040 3.3 V outputs 50 Ω; pull-ups 30 kΩ, RP2040 pull-ups and pull-downs 65 kΩ. LED knees: red 2.0 V, yellow 2.1 V, green 2.2 V, blue/white 3.2 V, plus 15 Ω. Numerical heuristics: off-diode conductance 1 pS, zero-ohm resistance 1 µΩ, 100 iterations, 10 nV tolerance, 512 unknowns per island; visual LED-on threshold 1 µA.")}</p>
+        <p>${t("Ratings: LED 20 mA operating target / 30 mA continuous absolute maximum (WP7113ID); resistor 0.25 W (CFR-25); MCU 40 mA per pin / 200 mA VCC or GND (ATmega328P, ATmega2560), 50 mA for all pins together (RP2040); UNO USB fuse 500 mA hold (F1).")}</p>
         <p>${t("Failure heuristics: continuously above a limit for 2 s, immediately above 2×; fuse resets after 5 s only if prospective current is safe. Capacitor reverse threshold 1 V. Glow starts at 80% of a rating. Pads lift after more than 5 s above 400 °C. No thermal model beyond these heuristics. Replace clears damage on the selected part.")}</p>
         <p>${t("Solder heating parameters are heuristics: ambient 25 °C, time constant 1 s, neighbouring temperature coupling 0.45 and time-constant multiplier 2.2.")}</p>
-        ${Object.entries(RATING_SOURCES).map(([key, url]) => `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc({led:"Kingbright WP7113ID",resistor:"Yageo CFR-25",avr:"ATmega328P",mega:"ATmega2560",uno:"UNO R3 F1"}[key as keyof typeof RATING_SOURCES])}</a>`).join(" | ")}
+        ${Object.entries(RATING_SOURCES).map(([key, url]) => `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc({led:"Kingbright WP7113ID",resistor:"Yageo CFR-25",avr:"ATmega328P",mega:"ATmega2560",rp2040:"RP2040",uno:"UNO R3 F1"}[key as keyof typeof RATING_SOURCES])}</a>`).join(" | ")}
       </details>
       </div>
       <div class="cv-body">
@@ -866,7 +882,7 @@ export class CircuitView {
   /** Raised bodies obstruct jumpers. Carriers sit below them. */
   private partLayer(p: PartInst): 0 | 1 | 2 {
     const r = this.def(p)?.role;
-    return r === "breadboard" || r === "perfboard" ? 0 : r === "fpga" || r === "avr" || r === "board" || r === "esp32-devkitc" ? 1 : 2;
+    return r === "breadboard" || r === "perfboard" ? 0 : r === "fpga" || r === "avr" || r === "rp2040" || r === "board" || r === "esp32-devkitc" ? 1 : 2;
   }
   private wireBodies(): Body[] {
     return this.doc.parts.flatMap(p => {
@@ -1134,7 +1150,7 @@ export class CircuitView {
     return m;
   }
 
-  private avrPin(p: PartInst, name: string): string | undefined {
+  private pinNamed(p: PartInst, name: string): string | undefined {
     return this.def(p)?.pins.find((q) => (q.label ?? q.id) === name)?.id;
   }
 
@@ -1205,10 +1221,8 @@ export class CircuitView {
       const weak = new Map<string, 0 | 1>(), voltages = new Map<string, number>();
       for (const p of this.doc.parts) {
         if (p.type === "fpga-board") for (const pin of (this.fpga?.pins ?? [])) voltages.set(pinKey(p.id, pin.id), f?.pins?.[pin.fpga ?? ""] === 0 ? 0 : 3.3);
-        if (this.def(p)?.role === "avr") {
-          const reset = this.def(p)?.pins.find(q => (q.label ?? q.id) === "RESET");
-          if (reset) weak.set(pinKey(p.id, reset.id), 1);
-        }
+        const mcu = MCU_BOARDS.get(p.type), reset = mcu && this.pinNamed(p, mcu.reset);
+        if (reset) { weak.set(pinKey(p.id, reset), 1); voltages.set(pinKey(p.id, reset), mcu.volts); }
       }
       const st = this.evaluateLocal({ drive: this.drive(), weak, voltages, unpowered });
       this.state = st;
@@ -1254,13 +1268,13 @@ export class CircuitView {
       this.world.querySelectorAll<SVGGElement>(".cv-r-seg7,.cv-r-indicator").forEach((g) => { const seg = st.segments.get(g.dataset.part!); g.querySelectorAll<SVGElement>("[data-seg]").forEach((e) => e.classList.toggle("cv-on", !!seg?.[e.dataset.seg!])); });
       for (const p of this.doc.parts) {
         const def = this.def(p);
-        const d13 = def?.role === "avr" ? this.avrPin(p, "D13") : undefined;
+        const d13 = def?.role === "avr" ? this.pinNamed(p, "D13") : undefined;
         if (d13) this.world.querySelectorAll(`[data-part="${CSS.escape(p.id)}"] [data-led=L], [data-part="${CSS.escape(p.id)}"] [data-led=D13]`).forEach((e) => e.classList.toggle("cv-on", st.level(pinKey(p.id, d13)) === 1));
         if (def) for (const component of def.style?.components ?? []) {
           if (!component.control && !(component.source && component.kind === "led")) continue;
           const group = this.world.querySelector(`[data-part="${CSS.escape(p.id)}"] [data-ref="${CSS.escape(component.ref)}"]`);
           if (component.source && component.kind === "led") {
-            const lit = boardLedState(def, component, pin => st.level(pinKey(p.id, pin)), pin => st.voltage(pinKey(p.id, pin)));
+            const lit = boardLedState(def, component, pin => st.level(pinKey(p.id, pin)), pin => st.voltage(pinKey(p.id, pin))) ?? (def.role === "rp2040" ? this.mcuDisplay().get(p.id)?.led ?? null : null); // GP25 has no header pin
             group?.querySelectorAll(".cv-smd-led").forEach(e => e.classList.toggle("cv-on", lit === true));
           }
           if (component.control) group?.querySelector(".cv-btn-cap")?.classList.toggle("cv-on", this.heldBoardButtons.get(p.id)?.has(component.ref) === true);
@@ -1330,11 +1344,13 @@ export class CircuitView {
     for (const [kind, message] of Object.entries(dcWarnings)) if (st.warnings.some(w => w.startsWith(`dc:${kind}:`))) msgs.push(t(message));
     for (const [id, op] of Object.entries(st.dc?.parts ?? {})) if (this.doc.parts.some(p => p.id === id && this.def(p)?.role === "led") && (op.current ?? 0) > RATINGS.ledRecommended) msgs.push(t("{part}: {value} mA > 20 mA operating target (WP7113ID).", { part: id, value: Number((op.current! * 1000).toPrecision(4)) }));
     for (const [id, m] of this.mcuDisplay()) if (m.error) msgs.push(`${id}: ${diagnostic(m.error)}`);
-    for (const [id, m] of this.mcuDisplay()) if (m.diagnostic) msgs.push(t("{part}: {feature} not emulated; execution stopped.", { part: id, feature: t(m.diagnostic) }));
+    for (const [id, m] of this.mcuDisplay()) if (m.diagnostic) msgs.push(t(STOPS[m.diagnostic] ?? "{part}: {feature} not emulated; execution stopped.", { part: id, feature: t(m.diagnostic) }));
     if (st.warnings.some(w => w.startsWith("supply-conflict:"))) msgs.push(t("Incompatible supply rails are joined (3.3 V / 5 V)."));
     if (st.warnings.some(w => w.startsWith("not-modelled:"))) msgs.push(t("Not modelled: divider, diode network or unknown analog voltage. Do not rely on displayed states."));
     if (st.warnings.includes("not-modelled:logic-feedback")) msgs.push(t("Unstable logic feedback; behaviour is not modelled."));
-    if ([...this.mcuDisplay().values()].some(m => m.pendingCycles > 160000)) msgs.push(t("MCU slowdown: {percent}% of 16 MHz; outstanding simulation time is retained.", { percent: Math.round(Math.min(...[...this.mcuDisplay().values()].map(m => m.speedRatio)) * 100) }));
+    const late = [...this.mcuDisplay()].filter(([id, m]) => m.pendingCycles > (MCU_BOARDS.get(this.doc.parts.find(p => p.id === id)?.type ?? "")?.hz ?? 0) / 100).map(([id, m]) => ({ id, m, pico: m.led !== undefined, percent: Math.round(m.speedRatio * 100) }));
+    for (const { id, percent } of late.filter(x => x.pico)) msgs.push(t("{part}: running at {percent}% of real time; the program is slower than on the real board.", { part: id, percent }));
+    if (late.some(x => !x.pico)) msgs.push(t("MCU slowdown: {percent}% of 16 MHz; outstanding simulation time is retained.", { percent: Math.min(...late.filter(x => !x.pico).map(x => x.percent)) }));
     if (this.doc.parts.some(p => this.def(p)?.role === "resistor" && !resistanceBands(p.props?.value ?? "330 \u03a9"))) msgs.push(t("Unsupported resistance value; colour bands are unavailable."));
     if (st.warnings.some((w) => w.startsWith("short:"))) msgs.push(t("Short circuit: supply and ground are joined."));
     for (const w of st.warnings) if (w.startsWith("no-resistor:")) msgs.push(t("{part} has no current-limiting resistor.", { part: w.slice(12) }));
@@ -1362,7 +1378,7 @@ export class CircuitView {
 
   private readonly profiled = new Set<string>();
   onSamples: ((id: string, samples: [number, number][]) => void) | null = null;
-  /** Arduino parts whose firmware runs on an emulated AVR. */
+  /** Arduino parts, whose sketches the code view compiles. */
   mcuParts(): { id: string; board: SketchBoard; models: boolean }[] {
     return this.doc.parts.filter(p => this.def(p)?.role === "avr").map(p => ({ id: p.id, board: p.type === "arduino-mega-2560" ? "mega" : p.type === "arduino-nano" ? "nano" : "uno", models: runsModels(p.type) }));
   }
@@ -1393,10 +1409,10 @@ export class CircuitView {
   private instrumentSnapshot(): InstrumentSnapshot {
     const drive = this.drive(), weak = new Map<string, 0 | 1>(), opaquePins = new Set<string>();
     for (const p of this.doc.parts) {
-      const board = AVR_BOARDS.get(p.type);
+      const board = MCU_BOARDS.get(p.type);
       if (board) for (const pin of this.def(p)?.pins ?? []) {
         const name = pin.label ?? pin.id, key = pinKey(p.id, pin.id);
-        if (name === "RESET") weak.set(key, 1);
+        if (name === board.reset) weak.set(key, 1);
         if (!Object.hasOwn(board.pins, name)) continue;
         if (this.remote && this.doc.firmware?.[p.id]) opaquePins.add(key);
       }
@@ -1478,6 +1494,7 @@ export class CircuitView {
     const open = (name: string, defaultOpen = false) =>
       (samePart ? el.querySelector<HTMLDetailsElement>(`[data-property-section="${name}"]`)?.open ?? defaultOpen : defaultOpen) ? " open" : "";
     el.dataset.part = p.id;
+    const pico = d.role === "rp2040";
     el.innerHTML = `<h4>${esc(t(d.name))}</h4><p class="sb-note"><code>${esc(p.id)}</code> · ${t(simulationFlag(d))}${simulationFlag(d) === "placement only" ? ` · ${t("not modelled")}` : ""}</p>
       ${Object.entries(this.doc.damage ?? {}).filter(([key]) => key === p.id || splitKey(key)[0] === p.id).map(([key, damage]) => `<p class="sb-error">${esc(damageLabel(key, damage))}</p>`).join("")}
       <button class="sb-btn" data-replace>${t("Replace")}</button>
@@ -1493,13 +1510,13 @@ export class CircuitView {
         ${d.licence ? `<p class="sb-note">${t("Licence")}: ${esc(t(d.licence))}</p>` : ""}
         ${d.source ? `<a class="sb-btn sb-ghost cv-doc" href="${esc(d.source.url)}" target="_blank" rel="noopener noreferrer">${icon("external")}<span>${esc(t(d.source.label))}</span></a>` : ""}
         ${(d.docs ?? []).map((x) => `<a class="sb-btn sb-ghost cv-doc" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${icon("doc")}<span>${esc(t(x.label))}</span></a>`).join("")}</details>` : ""}
-      ${d.role === "avr" || d.role === "esp32-devkitc" ? `<details data-property-section="firmware"${open("firmware")}><summary>${t("Firmware and serial")}</summary>
-      ${d.role === "avr" ? `<div class="cv-mcu"><label class="sb-btn">${icon("upload")}<span>${t("Load sketch (.hex)")}</span><input type="file" accept=".hex,.ihex" class="sb-visually-hidden" data-hex></label>
+      ${runsFirmware(d.role) || d.role === "esp32-devkitc" ? `<details data-property-section="firmware"${open("firmware")}><summary>${t("Firmware and serial")}</summary>
+      ${runsFirmware(d.role) ? `<div class="cv-mcu"><label class="sb-btn">${icon("upload")}<span>${t(pico ? "Load program (.uf2 or .hex)" : "Load sketch (.hex)")}</span><input type="file" accept="${pico ? ".uf2," : ""}.hex,.ihex" class="sb-visually-hidden" data-hex></label>
         ${runsModels(d.type) ? `<label class="sb-btn">${icon("upload")}<span>${t("Load model (.json)")}</span><input type="file" accept=".json" class="sb-visually-hidden" data-model></label>` : ""}
-        <button class="sb-btn" data-code-beside>${icon("code")}<span>${t("Edit code beside the circuit")}</span></button>
-        ${this.doc.firmware?.[p.id] ? `<button class="sb-btn" data-mcu="reset">${icon("restart")}<span>${t("Reset")}</span></button><button class="sb-btn sb-ghost" data-mcu="remove">${icon("trash")}<span>${t("Remove sketch")}</span></button>` : ""}
+        ${pico ? "" : `<button class="sb-btn" data-code-beside>${icon("code")}<span>${t("Edit code beside the circuit")}</span></button>`}
+        ${this.doc.firmware?.[p.id] ? `<button class="sb-btn" data-mcu="reset">${icon("restart")}<span>${t("Reset")}</span></button><button class="sb-btn sb-ghost" data-mcu="remove">${icon("trash")}<span>${t(pico ? "Remove program" : "Remove sketch")}</span></button>` : ""}
         ${this.mcuDisplay().get(p.id)?.error ? `<p class="sb-error">${esc(diagnostic(this.mcuDisplay().get(p.id)!.error!))}</p>` : ""}
-        <p class="sb-note">${t("In the Arduino IDE use Sketch > Export Compiled Binary, or run arduino-cli compile -e, then load the .hex file.")}</p>
+        <p class="sb-note">${t(pico ? "Load the .uf2 file that the Pico SDK, arduino-cli or the Arduino IDE builds. The .uf2 file of MicroPython also runs, with the serial monitor as its prompt." : "In the Arduino IDE use Sketch > Export Compiled Binary, or run arduino-cli compile -e, then load the .hex file.")}</p>
         ${runsModels(d.type) ? `<p class="sb-note">${t("A siliconbench-model file is quantised to int8 and compiled to ATmega328P firmware. Inputs are read by the ADC; the class drives its pin and is printed at 115200 Bd.")}</p>` : ""}
         ${this.modelReport(p.id) ? `<pre class="cv-model-report${this.modelReport(p.id)!.error ? " sb-error" : ""}" data-model-report>${esc(this.modelReport(p.id)!.text)}</pre>` : ""}
         <h4>${t("Serial monitor")}</h4><pre class="cv-serial" data-serial>${esc(this.mcuDisplay().get(p.id)?.serial ?? "")}</pre>
@@ -1514,8 +1531,14 @@ export class CircuitView {
     };
     el.querySelector<HTMLInputElement>("[data-hex]")?.addEventListener("change", async (e) => {
       const file = (e.target as HTMLInputElement).files?.[0];
-      if (!file || file.size >= MAX_FIRMWARE) return;
-      const doc = this.doc, ticket = ++this.firmwareTicket, text = await file.text();
+      if (!file) return;
+      const doc = this.doc, ticket = ++this.firmwareTicket;
+      let text: string;
+      try {
+        if (file.size >= MAX_FIRMWARE) throw new Error("The firmware file is too large for the circuit");
+        text = pico && /\.uf2$/i.test(file.name) ? (await import("../hw/uf2.ts")).uf2ToHex(new Uint8Array(await file.arrayBuffer())) : await file.text();
+        if (text.length >= MAX_FIRMWARE) throw new Error("The firmware file is too large for the circuit");
+      } catch (error) { if (!this.disposed) this.bench.toast(diagnostic(error)); return; }
       if (doc !== this.doc || ticket !== this.firmwareTicket || !doc.parts.includes(p)) return;
       this.modelReports.delete(p.id);
       this.snapshot(); (this.doc.firmware ??= {})[p.id] = text; this.changed();
@@ -1538,7 +1561,7 @@ export class CircuitView {
     });
     el.querySelector<HTMLButtonElement>("[data-code-beside]")?.addEventListener("click", () => this.bench.showBeside("code", p.id));
     const serialIn = el.querySelector<HTMLInputElement>("[data-mcu-in]");
-    if (serialIn) serialIn.onkeydown = (e) => { if (e.key === "Enter") { this.remote?.serial(p.id, new TextEncoder().encode(serialIn.value + "\n")); serialIn.value = ""; } };
+    if (serialIn) serialIn.onkeydown = (e) => { if (e.key === "Enter") { this.remote?.serial(p.id, new TextEncoder().encode(serialIn.value + (pico ? "\r\n" : "\n"))); serialIn.value = ""; } }; // terminals end a line with CR, which MicroPython waits for
     el.querySelector<HTMLInputElement>("[data-mcu-file]")?.addEventListener("change", async (e) => {
       const file = (e.target as HTMLInputElement).files?.[0];
       if (file && file.size <= 16 << 20) this.remote?.serial(p.id, new Uint8Array(await file.arrayBuffer()));

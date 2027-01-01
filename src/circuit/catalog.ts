@@ -3,7 +3,9 @@ import { PROFESSIONAL_PARTS } from "./parts/library.ts";
 const unoPcb = PCB_METADATA["arduino-uno-r3"];
 import { EXTRA_BOARDS, addBoardPinDetails, espLicence, espStyle, legacyPcbPins, pcbPins, pcbSize, pcbStyle, type BoardStyle } from "./boards.ts";
 
-export type Role = "breadboard" | "perfboard" | "avr" | "board" | "esp32-devkitc" | "fpga" | "led" | "resistor" | "button" | "switch" | "seg7" | "capacitor" | "jumper" | "component" | "logic" | "contacts" | "indicator" | "network" | "custom";
+export type Role = "breadboard" | "perfboard" | "avr" | "rp2040" | "board" | "esp32-devkitc" | "fpga" | "led" | "resistor" | "button" | "switch" | "seg7" | "capacitor" | "jumper" | "component" | "logic" | "contacts" | "indicator" | "network" | "custom";
+/** Boards whose microcontroller runs in the circuit. */
+export const runsFirmware = (role: Role | undefined) => role === "avr" || role === "rp2040";
 export type PinType = "input" | "output" | "bidirectional" | "power" | "ground" | "passive";
 
 export interface PinDef {

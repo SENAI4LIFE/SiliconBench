@@ -8,6 +8,7 @@ export const RATING_SOURCES = {
   resistor: "https://www.yageo.com/upload/media/product/productsearch/datasheet/lr/Leaded-R_CFR_1.pdf",
   avr: "https://ww1.microchip.com/downloads/en/DeviceDoc/Atmel-7810-Automotive-Microcontrollers-ATmega328P_Datasheet.pdf",
   mega: "https://ww1.microchip.com/downloads/aemDocuments/documents/OTH/ProductDocuments/DataSheets/ATmega640-1280-1281-2560-2561-Datasheet-DS40002211A.pdf",
+  rp2040: "https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf",
   uno: "https://docs.arduino.cc/resources/schematics/A000066-schematics.pdf"
 };
 export const RATINGS = {
@@ -15,6 +16,7 @@ export const RATINGS = {
   ledAbsolute: 0.030, // Kingbright WP7113ID continuous absolute maximum (A).
   resistorWatts: 0.25, // W: Yageo CFR-25 carbon-film rating at specified ambient; no thermal derating model.
   pinAmps: 0.040, mcuAmps: 0.200, // Absolute maxima of the ATmega328P (section 28.1) and the ATmega2560: 40 mA I/O, 200 mA VCC/GND.
+  rp2040Amps: 0.050, // RP2040 datasheet section 5.5.3: all GPIO and QSPI pins together, sourcing or sinking. It gives no absolute maximum per pin.
   fuseAmps: 0.500, // UNO R3 F1 (MF-MSMF050-2) hold current (A).
   capacitorReverse: 1, // Heuristic electrolytic reverse-voltage limit (V).
   dwellSeconds: 2, instantMultiple: 2, resetSeconds: 5, // Heuristic damage and PTC response thresholds.
@@ -67,16 +69,17 @@ function measure(doc: CircuitDoc, nets: Nets, dc: DCResult): Stress[] {
     }
     if (d?.role === "resistor") add(p.id, "open", "resistor", op?.power, RATINGS.resistorWatts, "W");
     if (d?.role === "capacitor") add(p.id, "vented", "reverse", op?.voltage == null ? null : Math.max(0, -op.voltage), RATINGS.capacitorReverse, "V");
-    if (d?.role === "avr") {
+    if (d?.role === "avr" || d?.role === "rp2040") {
       let source = 0, sink = 0;
       for (const pin of d.pins) {
         if (pin.power !== undefined) continue;
         const key = `${p.id}:${pin.id}`, i = dc.branchCurrents[key]; if (i == null) continue;
-        add(key, "pin", "pin", Math.abs(i) * 1000, RATINGS.pinAmps * 1000, "mA");
+        if (d.role === "avr") add(key, "pin", "pin", Math.abs(i) * 1000, RATINGS.pinAmps * 1000, "mA");
         if (i < 0) source -= i; else sink += i;
       }
       // MCU core and quiescent currents are unmodelled.
-      add(p.id, "open", "mcu", Math.max(source, sink) * 1000, RATINGS.mcuAmps * 1000, "mA");
+      if (d.role === "avr") add(p.id, "open", "mcu", Math.max(source, sink) * 1000, RATINGS.mcuAmps * 1000, "mA");
+      else add(p.id, "open", "rp2040", Math.max(source, sink) * 1000, RATINGS.rp2040Amps * 1000, "mA");
     }
     if (p.type === "arduino-uno-r3") {
       let supply = 0, known = true;

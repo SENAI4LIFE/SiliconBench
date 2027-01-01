@@ -5,6 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "../../tools/mcp/server.ts";
 import type { Context } from "../../tools/mcp/tools.ts";
+import { encodeUf2, FAMILIES } from "../../src/hw/uf2.ts";
+import { parseHex } from "../../src/mcu/avr.ts";
+import { PICO } from "../../src/mcu/boards.ts";
 
 const root = join(import.meta.dirname, "..", "..");
 const example = join(root, "public", "examples", "tinyml", "joystick.sbproj");
@@ -72,6 +75,21 @@ test("bench_open runs a Mega 2560 sketch with the memory of its board and refuse
   call("bench_close", { session });
   assert.throws(() => call("bench_open", { circuit, firmware: { m: join(root, "public", "examples", "tinyml", "joystick.model.json") } }), /arduino-mega-2560 needs a \.hex file/);
   assert.throws(() => call("bench_open", { circuit: example, firmware: { u: hex } }), /does not fit/);
+});
+
+test("bench_open runs a UF2 file on a Raspberry Pi Pico and limits the cycles of a run by its clock", () => {
+  const circuit = join(work, "pico.json"), hex = join(root, "tests", "fixtures", "pico", "pico.hex"), uf2 = join(work, "pico.uf2");
+  writeFileSync(circuit, JSON.stringify({ format: "siliconbench-circuit", version: 3, parts: [{ id: "p", type: "raspberry-pi-pico", x: 0, y: 0 }, { id: "u", type: "arduino-uno-r3", x: 0, y: 0 }], wires: [], joints: [] }));
+  writeFileSync(uf2, encodeUf2(parseHex(readFileSync(hex, "utf8"), PICO.flash, PICO.origin).subarray(0, 64 * 1024), FAMILIES.RP2040));
+  const { session } = call("bench_open", { circuit, firmware: { p: uf2 } });
+  assert.match(call("bench_run", { session, ms: 30 }).serial.p.text, /ready 0 0/);
+  call("bench_serial", { session, part: "p", text: "g" });
+  const { serial, pins } = call("bench_run", { session, ms: 5, pins: ["p:P4"] });
+  assert.equal(serial.p.text, "pins 1 1 0 0\r\n"); assert.equal(pins["p:P4"].level, 1);
+  assert.throws(() => call("bench_run", { session, ms: 1601 }), /ms must be 1 to 1600 /);
+  call("bench_close", { session });
+  assert.throws(() => call("bench_open", { circuit, firmware: { u: uf2 } }), /HEX/);
+  assert.throws(() => call("bench_open", { circuit, firmware: { p: join(root, "public", "examples", "tinyml", "joystick.model.json") } }), /raspberry-pi-pico needs a \.uf2 or \.hex file/);
 });
 
 test("bench sessions are private to their server, validate before advancing and cap MCU cycles", () => {

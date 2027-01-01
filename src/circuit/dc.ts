@@ -1,5 +1,6 @@
 import { pinKey, splitKey, type CircuitDoc } from "./model.ts";
 import type { Nets } from "./nets.ts";
+import { runsFirmware } from "./catalog.ts";
 import { evaluate, supplyVoltage, SEGMENTS, type SimInput } from "./sim.ts";
 
 /** Sources: ATmega328P output-voltage/current curves (typical, not guaranteed):
@@ -10,8 +11,10 @@ import { evaluate, supplyVoltage, SEGMENTS, type SimInput } from "./sim.ts";
 export const DC_MODEL = {
   railOhms: 0.5, // Heuristic board and USB path resistance.
   avrOhms: 25, // Heuristic linear fit to typical 5 V ATmega328P VOH/IOL curves, both polarities.
-  fpgaOhms: 50, // Heuristic 3.3 V LVTTL Thevenin resistance.
+  fpgaOhms: 50, // Heuristic 3.3 V LVTTL Thevenin resistance, also for the RP2040.
   pullupOhms: 30000, // Heuristic within ATmega328P's 20–50 kΩ pull-up range (datasheet DC characteristics).
+  picoPullOhms: 65000, // Heuristic: middle of the RP2040's 50–80 kΩ pull range (datasheet section 5.5.3).
+  picoInputVolts: 3.6, // RP2040 datasheet section 5.5.3: highest input voltage, IOVDD + 0.3 V.
   ledOhms: 15, // Heuristic piecewise-linear LED slope.
   vf: { red: 2, yellow: 2.1, green: 2.2, blue: 3.2, white: 3.2 } as Record<string, number>, // Typical colour defaults approximate WP7113 bins.
   offSiemens: 1e-12, // Heuristic leakage regularises dangling diode terminals.
@@ -77,7 +80,7 @@ export function solveDC(doc: CircuitDoc, nets: Nets, input: SimInput = {}, maxIt
     if(d.diodes?.some(b=>!b.maxAmps))warnings.push("Model limit: Indicator absolute maximum ratings are unavailable; damage cannot be predicted.");
     if(d.logic&&!d.ratings?.outputAmps)warnings.push("Model limit: Logic output current limits are unavailable; only package power is checked.");
     for (const pin of d.pins) { nodeVoltages[net(p.id, pin.id)] = null; if (pin.power === 0) grounds.add(net(p.id, pin.id)); }
-    const dead = damaged(p.id), off = input.unpowered?.has(p.id) || dead && d.role !== "avr";
+    const dead = damaged(p.id), off = input.unpowered?.has(p.id) || dead && !runsFirmware(d.role);
     if (d.role === "resistor") {
       const r = parseResistance(p.props?.value ?? d.props?.value.default ?? "330 Ω");
       if (r === null) warnings.push(`dc:resistance:${p.id}`);
@@ -113,14 +116,14 @@ export function solveDC(doc: CircuitDoc, nets: Nets, input: SimInput = {}, maxIt
   for (const [map, isWeak] of [[input.drive, false], [input.weak, true]] as const) for (const [key, level] of map ?? []) {
     const [id] = splitKey(key), d = nets.defs.get(id);
     if (!d || !d.pins.some(pin => pinKey(id, pin.id) === key) || isWeak && input.drive?.has(key) || damaged(key) || damaged(id) || doc.damage?.[`${id}:polyfuse`] || input.unpowered?.has(id)) continue;
-    const ground = d.pins.find(pin => pin.power === 0 || pin.id === d.supply?.[1]), fpga = d.role === "fpga";
+    const ground = d.pins.find(pin => pin.power === 0 || pin.id === d.supply?.[1]), lvttl = d.role === "fpga" || d.role === "rp2040";
     if(d.supply&&!d.supply.some(pin=>pinKey(id,pin)===key)) {
       add({ key, part: id, a: nets.net(key), b: net(id,d.supply[level ? 0 : 1]), r: isWeak ? DC_MODEL.pullupOhms : DC_MODEL.avrOhms, e: 0 });
       continue;
     }
     add({ key, part: id, a: nets.net(key), b: ground && key !== pinKey(id, ground.id) ? net(id, ground.id) : null,
-      r: isWeak ? DC_MODEL.pullupOhms : fpga ? DC_MODEL.fpgaOhms : DC_MODEL.avrOhms,
-      e: input.voltages?.get(key) ?? (level ? fpga ? 3.3 : 5 : 0) });
+      r: isWeak ? d.role === "rp2040" ? DC_MODEL.picoPullOhms : DC_MODEL.pullupOhms : lvttl ? DC_MODEL.fpgaOhms : DC_MODEL.avrOhms,
+      e: input.voltages?.get(key) ?? (level ? lvttl ? 3.3 : 5 : 0) });
   }
   // Partition before allocation to bound dense matrices by island size.
   const adjacency = new Map<string, Set<string>>(), anchored = new Set(grounds);
@@ -167,6 +170,10 @@ export function solveDC(doc: CircuitDoc, nets: Nets, input: SimInput = {}, maxIt
     if (b.key === b.part) parts[b.part] = { voltage, current, power: Math.abs(voltage * current) };
   }
   for (const [id, total] of totals) if (!branches.some(b => b.key === id)) parts[id] = total;
+  for (const p of doc.parts) {
+    const d = nets.defs.get(p.id);
+    if (d?.role === "rp2040" && d.pins.some(pin => pin.power === undefined && (nodeVoltages[net(p.id, pin.id)] ?? 0) > DC_MODEL.picoInputVolts)) warnings.push("Model limit: A Raspberry Pi Pico pin is above 3.6 V. The pins are not 5 V tolerant; this damage is not modelled.");
+  }
   for (const p of doc.parts) if (nets.defs.get(p.id)?.role === "capacitor") {
     const a = nodeVoltages[net(p.id, "+")], b = nodeVoltages[net(p.id, "-")];
     parts[p.id] = { voltage: a == null || b == null ? null : a - b, current: 0, power: 0 }; // Capacitors are open circuits in the DC model.

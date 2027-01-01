@@ -1,7 +1,8 @@
 import { Avr } from "../mcu/avr.ts";
 import type { AvrBoard } from "../mcu/avr-boards.ts";
-import { MCU_BOARDS } from "../mcu/boards.ts";
+import { MCU_BOARDS, PICO } from "../mcu/boards.ts";
 import type { Mcu, McuBoard } from "../mcu/mcu.ts";
+import { Pico } from "../mcu/pico.ts";
 import { buildNets } from "./nets.ts";
 import { pinKey, type CircuitDoc } from "./model.ts";
 import { createEvaluator } from "./incremental.ts";
@@ -13,7 +14,7 @@ import type { LogicMemory } from "./parts/logic.ts";
 import { DisplayBus } from "./displays.ts";
 
 export interface CircuitInputs { powered: boolean; running: boolean; testing: boolean; pins: Record<string, number | null> }
-export interface McuSnapshot { serial: string; serialPending?: number; serialOffset?: number; serialStartsLine?: boolean; pendingCycles: number; speedRatio: number; diagnostic: string | null; error?: string }
+export interface McuSnapshot { serial: string; serialPending?: number; serialOffset?: number; serialStartsLine?: boolean; pendingCycles: number; speedRatio: number; diagnostic: string | null; error?: string; /** LED on a pin without a header contact. */ led?: boolean }
 export interface CircuitPacket {
   dc?: DCResult; damage?: CircuitDoc["damage"];
   levels: [string, 0 | 1 | null][]; voltages: [string, number | null][];
@@ -25,7 +26,7 @@ export interface CircuitPacket {
   samples?: [string, [number, number][]][];
 }
 
-const createMcu = (hex: string, board: McuBoard): Mcu => new Avr(hex, board as AvrBoard);
+const createMcu = (hex: string, board: McuBoard): Mcu => board === PICO ? new Pico(hex) : new Avr(hex, board as AvrBoard);
 
 /** Instructions and their dependent electrical inputs execute on one thread. */
 export class CircuitRuntime {
@@ -171,6 +172,6 @@ export class CircuitRuntime {
     for (const p of this.mappings) for (const pin of p.pins) { const key = pinKey(p.id, pin.id), net = this.nets.net(key); if (!levels.has(net)) { levels.set(net, state.level(key)); voltages.set(net, state.voltage(key)); } }
     return { dc: state.dc, damage: this.doc.damage ?? {}, levels: [...levels], voltages: [...voltages], leds: [...state.leds], segments: [...state.segments], warnings: state.warnings,
       displays: this.displays.frames(),
-      mcus: [...this.mcus].map(([id, { mcu, error }]) => [id, { serial: mcu?.serial ?? "", serialOffset: mcu?.serialOffset ?? 0, serialStartsLine: mcu?.serialStartsLine ?? true, pendingCycles: mcu?.pendingCycles ?? 0, serialPending: mcu?.serialPending ?? 0, speedRatio: mcu?.speedRatio ?? 1, diagnostic: mcu?.diagnostic ?? null, error }]) };
+      mcus: [...this.mcus].map(([id, { mcu, error }]) => [id, { serial: mcu?.serial ?? "", serialOffset: mcu?.serialOffset ?? 0, serialStartsLine: mcu?.serialStartsLine ?? true, pendingCycles: mcu?.pendingCycles ?? 0, serialPending: mcu?.serialPending ?? 0, speedRatio: mcu?.speedRatio ?? 1, diagnostic: mcu?.diagnostic ?? null, error, ...(mcu instanceof Pico ? { led: mcu.led } : {}) }]) };
   }
 }

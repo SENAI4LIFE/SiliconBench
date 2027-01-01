@@ -8,12 +8,12 @@ export type WireStyle = "flexible" | "straight" | "orthogonal" | "breadboard";
 export interface WireInst { id: string; a: string; b: string; color?: string; route?: [number, number][]; style?: WireStyle; z?: number }
 export type JointQuality = "good" | "cold" | "bridge";
 export interface Joint { at: string; quality: JointQuality; bridge?: string; peak?: number }
-export interface Damage { kind: "open" | "pin" | "polyfuse" | "vented" | "pad"; measured: number; limit: number; unit: "mA" | "W" | "V" | "s"; cause: "device" | "led" | "resistor" | "pin" | "mcu" | "polyfuse" | "reverse" | "pad" }
+export interface Damage { kind: "open" | "pin" | "polyfuse" | "vented" | "pad"; measured: number; limit: number; unit: "mA" | "W" | "V" | "s"; cause: "device" | "led" | "resistor" | "pin" | "mcu" | "rp2040" | "polyfuse" | "reverse" | "pad" }
 /** Source shown in the code view for an Arduino part: a sketch or a siliconbench-model file. */
 export interface CircuitCode { lang: "ino" | "model"; text: string }
 export const MAX_CODE = 512 * 1024;
-/** Characters of Intel HEX. A full ATmega2560 flash takes about 740 000. */
-export const MAX_FIRMWARE = 800_000;
+/** Characters of Intel HEX. A full ATmega2560 flash takes about 740,000, and MicroPython for the Pico about 815,000. */
+export const MAX_FIRMWARE = 2_000_000;
 export interface CircuitDoc { format: "siliconbench-circuit"; version: 3; parts: PartInst[]; wires: WireInst[]; joints: Joint[]; customParts?: PartDef[]; firmware?: Record<string, string>; code?: Record<string, CircuitCode>; legacySeating?: Record<string, string | null>; damage?: Record<string, Damage> }
 
 export const emptyCircuit = (): CircuitDoc => ({ format: "siliconbench-circuit", version: 3, parts: [], wires: [], joints: [] });
@@ -196,7 +196,7 @@ export function readCircuit(raw: unknown, extra: PartDef[] = [], onMigration?: (
       : v.kind === "pin" ? validKey(key) && (role === "avr" && v.cause === "pin" || role==="logic"&&v.cause==="device") && v.unit === "mA"
       : v.kind === "polyfuse" ? part?.type === "arduino-uno-r3" && pin === "polyfuse" && v.cause === "polyfuse" && v.unit === "mA"
       : v.kind === "vented" ? key === part?.id && role === "capacitor" && v.cause === "reverse" && v.unit === "V"
-      : v.kind === "open" && key === part?.id && ((role === "led" || role === "seg7") && v.cause === "led" && v.unit === "mA" || role === "resistor" && v.cause === "resistor" && v.unit === "W" || role === "avr" && v.cause === "mcu" && v.unit === "mA" || ["indicator","network","logic"].includes(role??"")&&v.cause==="device"&&["mA","W"].includes(v.unit) || !!partDef(part.type, extra)?.divider && v.cause === "device" && v.unit === "W");
+      : v.kind === "open" && key === part?.id && ((role === "led" || role === "seg7") && v.cause === "led" && v.unit === "mA" || role === "resistor" && v.cause === "resistor" && v.unit === "W" || (role === "avr" && v.cause === "mcu" || role === "rp2040" && v.cause === "rp2040") && v.unit === "mA" || ["indicator","network","logic"].includes(role??"")&&v.cause==="device"&&["mA","W"].includes(v.unit) || !!partDef(part.type, extra)?.divider && v.cause === "device" && v.unit === "W");
     if (fits && num(v.measured, 0, 1e12) && num(v.limit, Number.MIN_VALUE, 1e12) && v.measured > v.limit) (doc.damage ??= {})[key] = { kind: v.kind, cause: v.cause, measured: v.measured, limit: v.limit, unit: v.unit };
   }
   return doc;

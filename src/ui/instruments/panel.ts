@@ -1,4 +1,4 @@
-import { partDef } from "../../circuit/catalog.ts";
+import { partDef, runsFirmware } from "../../circuit/catalog.ts";
 import type { CircuitDoc } from "../../circuit/model.ts";
 import { pinKey } from "../../circuit/model.ts";
 import type { Nets } from "../../circuit/nets.ts";
@@ -70,12 +70,12 @@ export class InstrumentPanel {
     put("current", probe?.current == null ? t("not modelled") : `${(probe.current * 1000).toPrecision(5)} mA`);
     put("power", probe?.power == null ? t("not modelled") : `${probe.power.toPrecision(5)} W`);
     put("drivers", probe ? [...probe.drivers.map(d => `${d.key} (${t(d.kind)})`), ...(!probe.driversKnown ? [t("not modelled")] : [])].join(", ") || t("No modelled drivers") : t("not modelled"));
-    const boards = s.doc.parts.filter(p => partDef(p.type)?.role === "avr");
-    this.board.title = t("Only boards with an executable AVR runtime provide serial data; other boards are placement only.");
+    const boards = s.doc.parts.filter(p => runsFirmware(partDef(p.type)?.role));
+    this.board.title = t("Only boards whose programs run in the circuit provide serial data.");
     const boardSignature = JSON.stringify(boards.map(p => [p.id, p.type]));
     if (boardSignature !== this.boardSignature) {
       this.boardSignature = boardSignature; const previous = this.board.value;
-      this.board.innerHTML = boards.length ? boards.map(p => `<option value="${esc(p.id)}">${esc(p.id)} · ${esc(t(s.nets.defs.get(p.id)?.name ?? p.type))}</option>`).join("") : `<option value="">${t("Add an Arduino board")}</option>`;
+      this.board.innerHTML = boards.length ? boards.map(p => `<option value="${esc(p.id)}">${esc(p.id)} · ${esc(t(s.nets.defs.get(p.id)?.name ?? p.type))}</option>`).join("") : `<option value="">${t("Add an Arduino board or a Raspberry Pi Pico")}</option>`;
       if (boards.some(p => p.id === previous)) this.board.value = previous;
       for (const id of this.plots.keys()) if (!boards.some(p => p.id === id)) this.plots.delete(id);
     }

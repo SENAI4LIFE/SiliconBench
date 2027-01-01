@@ -13,6 +13,9 @@ Copyright © 2010-2026 three.js authors
 avr8js, https://github.com/wokwi/avr8js
 Copyright (c) 2019-2025 Uri Shaked
 
+rp2040js, https://github.com/wokwi/rp2040js
+Copyright (c) 2021 Uri Shaked
+
 wokwi-elements 1.9.2 (character set of the LCD),
 https://github.com/wokwi/wokwi-elements
 Copyright (c) 2020 Uri Shaked

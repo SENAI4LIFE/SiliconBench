@@ -1,6 +1,6 @@
 import { pinKey, type CircuitDoc } from "./model.ts";
 import type { Nets } from "./nets.ts";
-import type { PinDef } from "./catalog.ts";
+import { runsFirmware, type PinDef } from "./catalog.ts";
 import type { DCResult } from "./dc.ts";
 import { chipTable, logicMemory, type LogicMemory } from "./parts/logic.ts";
 
@@ -48,7 +48,7 @@ function evaluatePassive(doc: CircuitDoc, nets: Nets, input: SimInput = {}): Cir
   for (const p of doc.parts) for (const pin of nets.defs.get(p.id)?.pins ?? []) { const n = nets.net(pinKey(p.id, pin.id)); connected.set(n, (connected.get(n) ?? 0) + 1); }
   for (const p of doc.parts) {
     const d = nets.defs.get(p.id);
-    if (!d || input.unpowered?.has(p.id) || doc.damage?.[p.id] && d.role !== "avr") continue;
+    if (!d || input.unpowered?.has(p.id) || doc.damage?.[p.id] && !runsFirmware(d.role)) continue;
     for (const pin of d.pins) if (pin.pull && !doc.damage?.[pinKey(p.id,pin.id)])
       put(pinKey(p.id,pin.id),pin.pull.to,pin.pull.to ? 3.3 : 0,true);
     for (const pin of d.pins) if (pin.power !== undefined && !(doc.damage?.[`${p.id}:polyfuse`] && supplyVoltage(pin) === 5)) put(pinKey(p.id, pin.id), pin.power, supplyVoltage(pin));

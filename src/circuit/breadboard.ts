@@ -259,7 +259,7 @@ export function assemblyChecks(doc: CircuitDoc, extra: PartDef[] = []): Assembly
   const wired = new Set(doc.wires.flatMap(w => [nets.net(w.a), nets.net(w.b)]));
   for (const part of doc.parts) {
     const def = nets.defs.get(part.id)!;
-    if (isHost(def) || def.category === "boards" || def.family === "Modules" || ["avr", "board", "esp32-devkitc", "fpga"].includes(def.role)) continue;
+    if (isHost(def) || def.category === "boards" || def.family === "Modules" || ["avr", "rp2040", "board", "esp32-devkitc", "fpga"].includes(def.role)) continue;
     const connected = (id: string) => { const net = nets.net(pinKey(part.id, id)); return wired.has(net) || [...physical.get(net) ?? []].some(key => splitKey(key)[0] !== part.id); };
     if (!def.pins.some(pin => connected(pin.id))) continue;
     const outputs = def.logic ? chipTable(def.logic, {}).outputs : undefined;

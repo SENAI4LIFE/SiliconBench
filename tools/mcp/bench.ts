@@ -1,10 +1,12 @@
 import { lstatSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { partDef } from "../../src/circuit/catalog.ts";
+import { partDef, runsFirmware } from "../../src/circuit/catalog.ts";
 import { readCircuit, pinKey, type CircuitDoc } from "../../src/circuit/model.ts";
 import { buildNets, type Nets } from "../../src/circuit/nets.ts";
 import { CircuitRuntime } from "../../src/circuit/runtime.ts";
+import { uf2ToHex } from "../../src/hw/uf2.ts";
 import { parseHex } from "../../src/mcu/avr.ts";
-import { AVR_BOARDS, runsModels } from "../../src/mcu/avr-boards.ts";
+import { runsModels } from "../../src/mcu/avr-boards.ts";
+import { MCU_BOARDS } from "../../src/mcu/boards.ts";
 import { compileModel } from "../../src/ml/compile.ts";
 import { allowed, type Context, type Tool } from "./tools.ts";
 
@@ -12,11 +14,11 @@ const MAX_FILE = 8 * 1024 * 1024;
 const MAX_SESSIONS = 8;
 const MAX_RUN_MS = 10_000;
 const MAX_CYCLES = 200_000_000;
-const MCU_HZ = 16_000_000;
 const MAX_FIRMWARE = 4;
 const MAX_SERIAL_QUEUE = 1 << 20;
 const SERIAL_TAIL = 4000;
 const IDLE_MS = 30 * 60_000;
+const PICO = "raspberry-pi-pico";
 
 interface Session { doc: CircuitDoc; runtime: CircuitRuntime; nets: Nets; ms: number; read: Map<string, number>; used: number }
 const stores = new WeakMap<Context, Map<string, Session>>();
@@ -33,12 +35,12 @@ function writeInside(ctx: Context, path: string, text: string): string {
   return full;
 }
 
-function readFile(ctx: Context, path: string): string {
+function readFile(ctx: Context, path: string): Buffer {
   const full = allowed(ctx, path), st = statSync(full);
   if (!st.isFile() || st.size > MAX_FILE) throw new Error(`${path} must be a file up to ${MAX_FILE >> 20} MB`);
-  return readFileSync(full, "utf8");
+  return readFileSync(full);
 }
-const readJson = (ctx: Context, path: string) => { try { return JSON.parse(readFile(ctx, path)); } catch (e) { throw new Error(`${path}: ${e instanceof Error ? e.message : String(e)}`); } };
+const readJson = (ctx: Context, path: string) => { try { return JSON.parse(readFile(ctx, path).toString("utf8")); } catch (e) { throw new Error(`${path}: ${e instanceof Error ? e.message : String(e)}`); } };
 
 function expire(sessions: Map<string, Session>) { const now = Date.now(); for (const [id, s] of sessions) if (now - s.used > IDLE_MS) sessions.delete(id); }
 function session(ctx: Context, id: unknown): Session {
@@ -52,10 +54,11 @@ function session(ctx: Context, id: unknown): Session {
 
 function firmwareFor(ctx: Context, path: string, type: string): { hex: string; report?: unknown } {
   if (/\.json$/i.test(path)) {
-    if (!runsModels(type)) throw new Error(`Models compile to ATmega328P firmware; ${type} needs a .hex file`);
+    if (!runsModels(type)) throw new Error(`Models compile to ATmega328P firmware; ${type} needs a ${type === PICO ? ".uf2 or .hex" : ".hex"} file`);
     const { image, report } = compileModel(readJson(ctx, path)); return { hex: image.hex, report };
   }
-  const hex = readFile(ctx, path); parseHex(hex, AVR_BOARDS.get(type)!.flash); return { hex };
+  const data = readFile(ctx, path), hex = type === PICO && /\.uf2$/i.test(path) ? uf2ToHex(data) : data.toString("utf8"), { flash, origin } = MCU_BOARDS.get(type)!;
+  parseHex(hex, flash, origin); return { hex };
 }
 
 const allPins = (s: Session) => s.doc.parts.flatMap(part => (partDef(part.type, s.doc.customParts)?.pins ?? []).map(pin => pinKey(part.id, pin.id)));
@@ -93,7 +96,7 @@ export const benchTools: Tool[] = [
   },
   {
     name: "bench_open",
-    description: "Open a circuit (.sbproj, project package or circuit .json) as a headless bench session that an agent can observe and operate. firmware maps an Arduino part id to a .hex file, or to a model .json on an UNO or Nano, replacing the stored sketch.",
+    description: "Open a circuit (.sbproj, project package or circuit .json) as a headless bench session that an agent can observe and operate. firmware maps the part id of an Arduino to a .hex file, or to a model .json on an UNO or Nano, and that of a Raspberry Pi Pico to a .uf2 or .hex file. It replaces the stored program.",
     inputSchema: { type: "object", properties: { circuit: { type: "string" }, firmware: { type: "object", description: "{ partId: path }" } }, required: ["circuit"], additionalProperties: false },
     run: (a, ctx) => {
       const sessions = store(ctx);
@@ -105,7 +108,7 @@ export const benchTools: Tool[] = [
       if (entries.length > MAX_FIRMWARE) throw new Error(`At most ${MAX_FIRMWARE} firmware files per session`);
       for (const [id, path] of entries) {
         const part = doc.parts.find(p => p.id === id);
-        if (!part || partDef(part.type, doc.customParts)?.role !== "avr") throw new Error(`${id} is not an Arduino part in the circuit`);
+        if (!part || !runsFirmware(partDef(part.type, doc.customParts)?.role)) throw new Error(`${id} is not an Arduino or a Raspberry Pi Pico in the circuit`);
         if (typeof path !== "string") throw new Error("firmware paths must be strings");
         const f = firmwareFor(ctx, path, part.type); (doc.firmware ??= {})[id] = f.hex; if (f.report) reports[id] = f.report;
       }
@@ -126,8 +129,9 @@ export const benchTools: Tool[] = [
     description: "Advance simulated time. Microcontrollers execute every cycle of the interval and the circuit is solved after each millisecond. Returns the state at the end.",
     inputSchema: { type: "object", properties: { session: sid, ms: { type: "number", description: `1 to ${MAX_RUN_MS} ms` }, pins: { type: "array", items: { type: "string" }, description: "Pin keys part:pin to report; all pins when omitted" } }, required: ["session", "ms"], additionalProperties: false },
     run: (a, ctx) => {
-      const s = session(ctx, a.session), ms = Math.round(Number(a.ms)), mcus = Math.max(1, Object.keys(s.doc.firmware ?? {}).length);
-      const limit = Math.min(MAX_RUN_MS, Math.floor(MAX_CYCLES / (MCU_HZ / 1000) / mcus));
+      const s = session(ctx, a.session), ms = Math.round(Number(a.ms));
+      const hz = s.doc.parts.reduce((sum, p) => sum + (s.doc.firmware?.[p.id] ? MCU_BOARDS.get(p.type)?.hz ?? 0 : 0), 0);
+      const limit = Math.floor(Math.min(MAX_RUN_MS, MAX_CYCLES * 1000 / hz)); // a circuit without firmware has the limit MAX_RUN_MS
       if (!(ms >= 1 && ms <= limit)) throw new Error(`ms must be 1 to ${limit} (${MAX_CYCLES} MCU cycles per call)`);
       checkPins(s, a.pins as string[] | undefined);
       for (let i = 0; i < ms; i++) s.runtime.advance(1, 1e9);
@@ -165,7 +169,7 @@ export const benchTools: Tool[] = [
   },
   {
     name: "bench_serial",
-    description: "Queue text for an Arduino's RXD; bytes enter one frame time apart and are dropped while the firmware's receiver is disabled. Run the bench afterwards to let the firmware read it.",
+    description: "Queue text for the serial port of a microcontroller board: the RXD of an Arduino, or the USB serial port of a Raspberry Pi Pico (UART0 on GP1 until the program opens USB). UART bytes enter one frame time apart and are dropped while the receiver is disabled. Run the bench afterwards to let the firmware read it.",
     inputSchema: { type: "object", properties: { session: sid, part: { type: "string" }, text: { type: "string" } }, required: ["session", "part", "text"], additionalProperties: false },
     run: (a, ctx) => {
       const s = session(ctx, a.session), mcu = new Map(s.runtime.packet().mcus).get(String(a.part));

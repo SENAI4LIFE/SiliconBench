@@ -1,4 +1,4 @@
-import { partDef } from "./catalog.ts";
+import { partDef, runsFirmware } from "./catalog.ts";
 import { pinKey, readCircuit, type CircuitDoc } from "./model.ts";
 import { buildNets } from "./nets.ts";
 import { CircuitRuntime } from "./runtime.ts";
@@ -67,7 +67,7 @@ export function runCircuitTests(source: CircuitDoc, suite: CircuitTestSuite): Ci
     };
     const part = (id: string) => { const p = doc.parts.find(x => x.id === id), d = p && partDef(p.type, doc.customParts); if (!p || !d) throw new Error(`Unknown part ${id}`); return { p, d }; };
     const mcu = (id: string) => {
-      if (part(id).d.role !== "avr" || !doc.firmware?.[id]) throw new Error(`${id} is not an Arduino with firmware`);
+      if (!runsFirmware(part(id).d.role) || !doc.firmware?.[id]) throw new Error(`${id} is not an emulated board with firmware`);
       const m = mcus().get(id);
       if (m?.error) throw new Error(`${id} firmware did not load: ${m.error}`);
       return m!;

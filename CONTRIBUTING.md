@@ -43,7 +43,7 @@ Ubuntu and Windows with Node.js 22.18 and 26. The browser layout test runs only 
 
 - Node.js runs the tests and tools directly from the TypeScript source. Imports name the `.ts` file,
   and syntax that produces code, such as enums and parameter properties, is not available.
-- The app uses three.js and avr8js; the tools use only the standard libraries of Node.js and Python.
+- The app uses three.js, avr8js and rp2040js; the tools use only the standard libraries of Node.js and Python.
   A new dependency has to do what these cannot, has an exact version, and its commit says why.
 - Every text of the interface is written in English inside `t()`, with its Portuguese translation in
   `src/ui/i18n.ts` or in the `addTranslations` call of its module.

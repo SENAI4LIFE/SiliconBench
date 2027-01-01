@@ -451,5 +451,5 @@ test("P2: circuit text buttons select parts and pins while live state updates pr
 test("P3: unreachable MCU path, declaration-only exports and redundant suppression are removed", () => {
   assert.doesNotMatch(source("src/ui/circuit-view.ts"), /workerRequired|runMcus|new AvrUno|circuitHolder/);
   for (const [file, symbol] of [["src/ui/library.ts", "libraryHolder"], ["src/ui/i18n.ts", "onLang"], ["src/ui/pcb-view/geometry.ts", "pathFromPrimitive"], ["src/ui/yosys-loader.ts", "YOSYS_URL"], ["src/core/netlist.ts", "eslint-disable-next-line"]]) assert.ok(!source(file).includes(symbol));
-  assert.match(source("src/ui/instruments/panel.ts"), /partDef\(p.type\)\?\.role === "avr"/);
+  assert.match(source("src/ui/instruments/panel.ts"), /runsFirmware\(partDef\(p.type\)\?\.role\)/);
 });

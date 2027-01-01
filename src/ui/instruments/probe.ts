@@ -1,5 +1,6 @@
 import type { CircuitDoc } from "../../circuit/model.ts";
 import { pinKey, splitKey } from "../../circuit/model.ts";
+import { runsFirmware } from "../../circuit/catalog.ts";
 import type { Nets } from "../../circuit/nets.ts";
 import { supplyVoltage, type CircuitState, type SimInput } from "../../circuit/sim.ts";
 
@@ -15,7 +16,7 @@ export function inspectNet(doc: CircuitDoc, nets: Nets, state: CircuitState | nu
   };
   for (const p of doc.parts) {
     const d = nets.defs.get(p.id);
-    if (!input.unpowered?.has(p.id) && (!doc.damage?.[p.id] || d?.role === "avr")) for (const q of d?.pins ?? []) if (q.power !== undefined && !(doc.damage?.[`${p.id}:polyfuse`] && supplyVoltage(q) === 5)) add(pinKey(p.id, q.id), "Supply");
+    if (!input.unpowered?.has(p.id) && (!doc.damage?.[p.id] || runsFirmware(d?.role))) for (const q of d?.pins ?? []) if (q.power !== undefined && !(doc.damage?.[`${p.id}:polyfuse`] && supplyVoltage(q) === 5)) add(pinKey(p.id, q.id), "Supply");
     if (d?.role === "resistor" && !doc.damage?.[p.id]) {
       const a = nets.net(pinKey(p.id, "1")), b = nets.net(pinKey(p.id, "2"));
       edges.set(a, [...(edges.get(a) ?? []), b]); edges.set(b, [...(edges.get(b) ?? []), a]);

@@ -297,6 +297,7 @@ if (typeof __VIEWER_BUILD__ === "undefined" || !__VIEWER_BUILD__) addTranslation
   "UF2 address is outside Raspberry Pi flash or RAM": "O endereço UF2 está fora da flash ou da RAM do Raspberry Pi",
   "UF2 family does not match the selected Raspberry Pi target": "A família UF2 não corresponde à placa Raspberry Pi selecionada",
   "UF2 has duplicate or inconsistent blocks": "O UF2 contém blocos duplicados ou inconsistentes",
+  "This UF2 file runs from RAM; the circuit runs programs from flash": "Este arquivo UF2 roda da RAM; o circuito executa programas da flash",
   "UF2 is missing programming blocks": "Faltam blocos de gravação no UF2",
   "Send interrupt": "Enviar interrupção",
   "Use the offset from the firmware build. A classic ESP32 image merged from address 0 starts at 0x0. The ROM MD5 verifies the written region.": "Use o deslocamento definido na compilação do firmware. Uma imagem do ESP32 clássico combinada a partir do endereço zero começa em 0x0. O MD5 da ROM verifica a região gravada.",

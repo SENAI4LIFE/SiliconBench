@@ -106,6 +106,7 @@ const TEMPLATES: Record<string, string> = {
   "HEX record length mismatch at {record}": "Comprimento do registro HEX inconsistente em {record}",
   "HEX checksum error at {record}": "Erro de soma de verificação HEX em {record}",
   "The program does not fit in the flash memory": "O programa não cabe na memória flash",
+  "The firmware has no RP2040 boot sector": "O firmware não tem o setor de boot do RP2040",
   "The HEX file is empty": "O arquivo HEX está vazio",
   "QEMU exited ({code})": "QEMU encerrado ({code})",
   "The HTML viewer template is not available in this build": "O modelo HTML do visualizador não está disponível nesta versão",

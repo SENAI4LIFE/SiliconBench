@@ -22,6 +22,12 @@ The ATmega2560 tables in `src/mcu/avr-boards.ts` follow the ATmega640/1280/1281/
 datasheet (DS40002211A, ww1.microchip.com), the device header of avr-libc and the pin
 table of the Arduino AVR core (`variants/mega`).
 
+The corrections of rp2040js in `src/mcu/rp2040.ts` and the electrical values of the Pico follow
+the RP2040 datasheet (datasheets.raspberrypi.com). `src/mcu/pico-rom.ts` is original: it offers
+the functions that the datasheet describes in section 2.8. The boot ROM of Raspberry Pi is not
+used, because its floating-point routines are licensed for use on an RP2040 only, or under the
+GPL 2 (github.com/raspberrypi/pico-bootrom-rp2040).
+
 ## Parts with distributor or generic sources
 
 | Part | Host | Status |
@@ -51,11 +57,13 @@ LED, resistor, button, switch, jumper and 7-segment parts have no source.
 
 | Component | Use | Licence |
 |---|---|---|
-| three 0.186.1, avr8js 0.21.1 | runtime (npm, exact versions, lockfile integrity) | MIT |
+| three 0.186.1, avr8js 0.21.1, rp2040js 1.4.4 | runtime (npm, exact versions, lockfile integrity) | MIT |
 | vite, typescript, @tauri-apps/cli, @types/* | build only | MIT, Apache-2.0 |
 | Tauri 2, tauri-plugin-opener (crates.io, Cargo.lock) | desktop shell | Apache-2.0 OR MIT |
 | @yowasp/yosys 0.70.1258 | on demand from jsDelivr, size and SHA-256 pinned | ISC |
 | GHDL, arduino-cli, Espressif QEMU, Quartus, iceprog, openFPGALoader | installed by the user, called by local bridges | own licences |
 
 Test firmware in `tests/fixtures/**/*.hex` is built from the C and assembly
-sources next to it and runs only inside avr8js.
+sources next to it and runs only inside avr8js and rp2040js. `tests/fixtures/pico/pico.hex`
+also holds the Raspberry Pi Pico SDK 2.3.1 (BSD-3-Clause), its TinyUSB (MIT) and its printf
+(MIT), with their notices in `NOTICES.txt` beside it.

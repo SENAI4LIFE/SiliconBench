@@ -74,6 +74,25 @@ export function inspectUf2(data: Uint8Array, target?: number): Uf2Summary {
   return { blocks: data.length / BLOCK, bytes, families: [...groups.keys()].map(familyName), start, end, workaround };
 }
 
+/** Intel HEX with the flash blocks of an RP2040 UF2 file. Erased blocks are left out. */
+export function uf2ToHex(data: Uint8Array): string {
+  if (inspectUf2(data, FAMILIES.RP2040).end > 0x20000000) throw new Error("This UF2 file runs from RAM; the circuit runs programs from flash");
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength), lines: string[] = [];
+  const record = (address: number, type: number, bytes: Uint8Array) => {
+    const head = Uint8Array.of(bytes.length, address >> 8 & 0xff, address & 0xff, type), body = [...head, ...bytes];
+    lines.push(":" + [...body, -body.reduce((sum, byte) => sum + byte, 0) & 0xff].map(byte => byte.toString(16).padStart(2, "0")).join("").toUpperCase());
+  };
+  let upper = -1;
+  for (let block = 0; block < data.length; block += BLOCK) {
+    const address = view.getUint32(block + 12, true), payload = data.subarray(block + 32, block + 32 + PAYLOAD);
+    if (view.getUint32(block + 8, true) & 1 || payload.every(byte => byte === 0xff)) continue;
+    if (address >>> 16 !== upper) { upper = address >>> 16; record(0, 4, Uint8Array.of(upper >> 8, upper & 0xff)); }
+    for (let i = 0; i < PAYLOAD; i += 32) record(address + i & 0xffff, 0, payload.subarray(i, i + 32));
+  }
+  record(0, 1, new Uint8Array());
+  return lines.join("\n") + "\n";
+}
+
 export function parseInfoUf2(text: string): Record<string, string> {
   const entries: [string, string][] = [];
   for (const line of text.split(/\r?\n/)) {
