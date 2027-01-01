@@ -1,11 +1,11 @@
 import { ADCMuxInputType, ADCReference, adcConfig, eepromConfig, portAConfig, portBConfig, portCConfig, portDConfig, portEConfig, portFConfig, portGConfig, portHConfig, portJConfig, portKConfig, portLConfig, spiConfig, timer0Config, timer1Config, timer2Config, twiConfig, usart0Config } from "avr8js";
+import type { McuBoard } from "./mcu.ts";
 import type { ADCConfig, ADCMuxConfiguration, AVREEPROMConfig, AVRExternalInterrupt, AVRPinChangeInterrupt, AVRPortConfig, AVRTimerConfig, SPIConfig, TWIConfig } from "avr8js";
 
 /** An Arduino board as its sketch sees it: the memories and peripheral registers of the AVR, and the names of the header pins. */
-export interface AvrBoard {
-  hz: number;
+export interface AvrBoard extends McuBoard {
   /** Bytes. */
-  flash: number; eeprom: number;
+  eeprom: number;
   /** First and last SRAM address. The registers end below the first one. */
   sram: readonly [first: number, last: number];
   ports: Record<string, AVRPortConfig>;
@@ -13,8 +13,6 @@ export interface AvrBoard {
   /** The first one is the USB serial port. */
   usarts: (typeof usart0Config)[];
   adc: ADCConfig; spi: SPIConfig; twi: TWIConfig; eepromRegisters: AVREEPROMConfig;
-  /** Header pin → port and bit. */
-  pins: Record<string, [port: string, bit: number]>;
   /** Header pins of the TWI and SPI peripherals. */
   bus: Record<"sda" | "scl" | "sck" | "mosi", string[]>;
   /** Register bits that enable hardware which is not emulated. */
@@ -29,9 +27,12 @@ export const UNO_PINS: Record<string, ["B" | "C" | "D", number]> = (() => {
   return m;
 })();
 
+/** What the Arduino boards have in common. */
+const ARDUINO = { hz: 16_000_000, origin: 0, volts: 5, reset: "RESET", analog: /^A(\d+|REF)$/ };
+
 /** ATmega328P on the UNO R3 and the Nano. */
 export const UNO: AvrBoard = {
-  hz: 16_000_000, flash: 0x8000, eeprom: 1024, sram: [0x100, 0x8ff],
+  ...ARDUINO, flash: 0x8000, eeprom: 1024, sram: [0x100, 0x8ff],
   ports: { B: portBConfig, C: portCConfig, D: portDConfig },
   timers: [timer0Config, timer1Config, timer2Config], usarts: [usart0Config],
   adc: adcConfig, spi: spiConfig, twi: twiConfig, eepromRegisters: eepromConfig,
@@ -62,7 +63,7 @@ const MEGA_BITS = ("E0 E1 E4 E5 G5 E3 H3 H4 H5 H6 B4 B5 B6 B7 J1 J0 H1 H0 D3 D2 
 
 /** ATmega2560 on the Mega 2560 Rev3. */
 export const MEGA: AvrBoard = {
-  hz: 16_000_000, flash: 0x40000, eeprom: 4096, sram: [0x200, 0x21ff],
+  ...ARDUINO, flash: 0x40000, eeprom: 4096, sram: [0x200, 0x21ff],
   ports: {
     A: portAConfig,
     B: { ...portBConfig, pinChange: PCINT(0) },

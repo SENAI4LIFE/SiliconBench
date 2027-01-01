@@ -1,9 +1,11 @@
 import { ADCMuxInputType, AVREEPROM, EEPROMMemoryBackend, AVRADC, avrInstruction, AVRIOPort, AVRSPI, AVRTimer, AVRTWI, AVRUSART, CPU, PinState, type AVRTimerConfig } from "avr8js";
 import { UNO, type AvrBoard } from "./avr-boards.ts";
+import { Mcu, risingEdge, type I2cBus, type I2cTarget, type McuPinState, type SpiBus } from "./mcu.ts";
 
 export const UNO_HZ = UNO.hz;
 
-export function parseHex(text: string, size = UNO.flash): Uint8Array {
+/** Reads a memory image of `size` bytes that starts at the address `origin`. */
+export function parseHex(text: string, size = UNO.flash, origin = 0): Uint8Array {
   const out = new Uint8Array(size).fill(0xff);
   let base = 0, records = 0, ended = false;
   for (const raw of text.split(/\r?\n/)) {
@@ -20,7 +22,7 @@ export function parseHex(text: string, size = UNO.flash): Uint8Array {
         (type === 0 && addr + n > 0x10000)) throw new Error("Bad HEX record structure");
     records++;
     if (type === 0) {
-      for (let i = 0; i < n; i++) { const a = base + addr + i; if (a >= size) throw new Error("The program does not fit in the flash memory"); out[a] = bytes[4 + i]; }
+      for (let i = 0; i < n; i++) { const a = base + addr + i - origin; if (a < 0 || a >= size) throw new Error("The program does not fit in the flash memory"); out[a] = bytes[4 + i]; }
     } else if (type === 1) ended = true;
     else if (type === 2) base = ((bytes[4] << 8) | bytes[5]) * 16;
     else if (type === 4) base = ((bytes[4] << 8) | bytes[5]) * 65536;
@@ -64,45 +66,27 @@ function completeChannelC(cpu: CPU, timer: AVRTimer, { TIFR, TIMSK }: AVRTimerCo
 
 const reverseBits = (v: number) => { let r = 0; for (let i = 0; i < 8; i++) r |= ((v >> i) & 1) << (7 - i); return r; };
 
-/** Each I²C phase returns true for ACK. */
-export interface I2cTarget { start(): void; stop(): void; connect(address: number, write: boolean): boolean; write(byte: number): boolean }
-
-export type AvrPinState = "high" | "low" | "input" | "pullup";
-
-/** The host serial buffer fits a few seconds of RGB565 video. */
-export const SERIAL_QUEUE_LIMIT = 16 << 20;
-export class Avr {
+export class Avr extends Mcu {
   readonly board: AvrBoard;
   cpu!: CPU;
   private ports!: Record<string, AVRIOPort>;
-  serial = "";
-  serialOffset = 0;
-  serialStartsLine = true;
   private adc!: AVRADC;
-  onSerial: ((s: string) => void) | null = null;
-
   readonly eeprom: EEPROMMemoryBackend;
-  onGPIOChange: (() => void) | null = null;
-  /** An empty bus NACKs all addresses. */
-  i2c: I2cTarget[] = [];
-  /** An undriven MISO reads 0xFF. */
-  spi: ((latched: number) => number) | null = null;
+  readonly i2cBuses: [I2cBus];
+  readonly spiBuses: [SpiBus];
   private usart!: AVRUSART;
-  private rxQueue: Uint8Array[] = []; private rxHead = 0; private rxPending = 0;
   private readonly flash: Uint8Array;
   private targetCycles = 0;
-  resetHeld = false;
-  /** Program-counter samples (word address → count), taken between instruction batches of varying length. Null disables sampling. */
-  profile: Map<number, number> | null = null;
-  private sampleSeed = 0x9e3779b9;
+  get seconds() { return this.cpu.cycles / this.board.hz; }
   get pendingCycles() { return Math.max(0, this.targetCycles - this.cpu.cycles); }
   get speedRatio() { return this.targetCycles ? Math.min(1, this.cpu.cycles / this.targetCycles) : 1; }
 
   constructor(hex: string, board: AvrBoard) {
+    super();
+    const { sda, scl, sck, mosi } = board.bus;
+    this.i2cBuses = [{ sda, scl, targets: [] }]; this.spiBuses = [{ sck, mosi, receive: null }];
     this.board = board; this.eeprom = new EEPROMMemoryBackend(board.eeprom); this.flash = parseHex(hex, board.flash); this.reset();
   }
-
-  diagnostic: string | null = null;
 
   reset(external = false) {
     const { board } = this, [ram, ramEnd] = board.sram;
@@ -116,14 +100,13 @@ export class Avr {
     new AVREEPROM(this.cpu, this.eeprom, board.eepromRegisters);
     for (const registers of board.timers) { const timer = new AVRTimer(this.cpu, registers); if (registers.OCRC) completeChannelC(this.cpu, timer, registers); }
     this.adc = new AVRADC(this.cpu, board.adc);
-    // ATmega328P §19 and SSD1306 §8.1.3: rising-edge sampling shifts modes 1 and 2 one bit late.
     const spi = new AVRSPI(this.cpu, board.spi, board.hz);
     let previous = 0;
     spi.onByte = (value) => {
       const ordered = spi.dataOrder === "lsbFirst" ? reverseBits(value) : value;
-      const latched = spi.spiMode === 0 || spi.spiMode === 3 ? ordered : ((previous & 1) << 7) | (ordered >> 1);
+      const latched = risingEdge(ordered, previous, 8, spi.spiMode);
       previous = ordered;
-      const back = this.spi?.(latched) ?? 0xff;
+      const back = this.spiBuses[0].receive?.(latched) ?? 0xff;
       this.cpu.addClockEvent(() => spi.completeTransfer(back), spi.transferCycles);
     };
     const twi = new AVRTWI(this.cpu, board.twi, board.hz);
@@ -131,9 +114,9 @@ export class Avr {
     // ATmega328P §21.5.2: SCL = F_CPU / (16 + 2 × TWBR × prescaler). START takes one clock and each byte takes nine.
     const after = (periods: number, done: () => void) => this.cpu.addClockEvent(done, Math.max(1, Math.round(periods * board.hz / twi.sclFrequency)));
     twi.eventHandler = {
-      start: () => { current = []; this.i2c.forEach(d => d.start()); after(1, () => twi.completeStart()); },
-      stop: () => { this.i2c.forEach(d => d.stop()); current = []; twi.completeStop(); }, // the hardware accepts a new START while STOP is on the bus
-      connectToSlave: (address, write) => { current = this.i2c.filter(d => d.connect(address, write)); const ack = current.length > 0; after(9, () => twi.completeConnect(ack)); },
+      start: () => { current = []; this.i2cBuses[0].targets.forEach(d => d.start()); after(1, () => twi.completeStart()); },
+      stop: () => { this.i2cBuses[0].targets.forEach(d => d.stop()); current = []; twi.completeStop(); }, // the hardware accepts a new START while STOP is on the bus
+      connectToSlave: (address, write) => { current = this.i2cBuses[0].targets.filter(d => d.connect(address, write)); const ack = current.length > 0; after(9, () => twi.completeConnect(ack)); },
       writeByte: (value) => { const ack = current.map(d => d.write(value)).some(Boolean); after(9, () => twi.completeWrite(ack)); },
       readByte: () => after(9, () => twi.completeRead(0xff))
     };
@@ -153,35 +136,19 @@ export class Avr {
     for (const port of Object.values(this.ports)) port.addListener(() => this.onGPIOChange?.());
     const [usart] = board.usarts.map(registers => { const usart = new AVRUSART(this.cpu, registers, board.hz); keepSerialFlags(this.cpu, usart, registers); return usart; });
     this.usart = usart;
-    this.rxQueue = []; this.rxHead = 0; this.rxPending = 0;
+    this.clearRx();
     usart.onRxComplete = () => this.pumpRx();
-    usart.onByteTransmit = (b) => {
-      const c = String.fromCharCode(b), buffer = this.serial + c, dropped = Math.max(0, buffer.length - 8000);
-      if (dropped) { this.serialStartsLine = /[\r\n]/.test(buffer[dropped - 1]); this.serialOffset += dropped; }
-      this.serial = buffer.slice(dropped); this.onSerial?.(c);
-    };
+    usart.onByteTransmit = b => this.print(b);
   }
 
-  /** USART bytes arrive one configured frame time apart. A disabled receiver drops them. */
-  serialWrite(bytes: ArrayLike<number>) {
-    const room = Math.max(0, SERIAL_QUEUE_LIMIT - this.rxPending), chunk = Uint8Array.from({ length: Math.min(room, bytes.length) }, (_, i) => bytes[i] & 0xff);
-    if (chunk.length) { this.rxQueue.push(chunk); this.rxPending += chunk.length; }
-    this.pumpRx();
-  }
-  get serialPending() { return this.rxPending; }
-  /** Equal snapshots imply equal drive, including RESET, on the pins outside the mask (bits by port). */
   driveSignature(mask: Readonly<Record<string, number>>): string {
     const { data } = this.cpu, { ports } = this.board;
     let signature = this.resetHeld ? "1" : "0";
     for (const name in ports) { const keep = ~(mask[name] ?? 0); signature += `.${data[ports[name].DDR] & keep | (data[ports[name].PORT] & keep) << 8}`; }
     return signature;
   }
-  private pumpRx() {
-    if (!this.rxPending || this.usart.rxBusy) return;
-    const chunk = this.rxQueue[0], byte = chunk[this.rxHead++]; this.rxPending--;
-    if (this.rxHead >= chunk.length) { this.rxQueue.shift(); this.rxHead = 0; }
-    if (!this.usart.writeByte(byte)) { this.rxQueue = []; this.rxHead = 0; this.rxPending = 0; }
-  }
+  /** USART bytes arrive one configured frame time apart. A disabled receiver drops them. */
+  protected pumpRx() { if (this.serialPending && !this.usart.rxBusy && !this.usart.writeByte(this.takeRx())) this.clearRx(); }
 
   setReset(held: boolean) {
     if (held && !this.resetHeld) { this.resetHeld = true; this.reset(true); }
@@ -197,8 +164,7 @@ export class Avr {
     const stop = performance.now() + budgetMs;
     // Read the clock in batches to avoid per-instruction overhead.
     while (!this.resetHeld && !this.diagnostic && this.cpu.cycles < target && performance.now() < stop) {
-      let batch = 2000;
-      if (this.profile) { this.sampleSeed = (Math.imul(this.sampleSeed, 1664525) + 1013904223) >>> 0; batch = 500 + (this.sampleSeed >>> 16) % 1001; }
+      const batch = this.nextBatch();
       for (let i = 0; i < batch && !this.resetHeld && !this.diagnostic && this.cpu.cycles < target; i++) {
         const { cpu } = this, opcode = cpu.progMem[cpu.pc];
         if (opcode === 0x9588 && (cpu.data[0x53] & 1)) { this.unsupported("AVR SLEEP"); break; }
@@ -208,12 +174,12 @@ export class Avr {
         // ATmega328P, "Reset and Interrupt Handling": one instruction runs after RETI before the next interrupt.
         if (opcode === 0x9518) { cpu.data[0x5f] &= 0x7f; cpu.tick(); cpu.data[0x5f] |= 0x80; } else cpu.tick();
       }
-      if (this.profile) this.profile.set(this.cpu.pc, (this.profile.get(this.cpu.pc) ?? 0) + 1);
+      this.sample(this.cpu.pc);
     }
     return this.cpu.cycles;
   }
 
-  pin(name: string): AvrPinState | null {
+  pin(name: string): McuPinState | null {
     const p = this.board.pins[name];
     if (!p) return null;
     if (this.resetHeld) return "input";
@@ -225,6 +191,10 @@ export class Avr {
   setAnalog(channel: number, volts: number) { if (channel >= 0 && channel < this.board.adc.numChannels) this.adc.channelValues[channel] = volts; }
 
   private unsupported(feature: string) { this.diagnostic ??= feature; }
+
+  setVoltage(name: string, volts: number | null) {
+    if (name === "AREF") this.setReferences(5, volts); else this.setAnalog(Number(name.slice(1)), volts ?? 0);
+  }
 
   setReferences(avcc: number, aref: number | null) { this.adc.avcc = avcc; this.adc.aref = aref ?? NaN; }
 

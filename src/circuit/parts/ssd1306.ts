@@ -1,5 +1,5 @@
 /** SSD1306 rev 1.1 §§8.1.3, 8.1.5, 8.9, 9, 10.1.3. I²C and 4-wire SPI only. Scrolling motion, brightness, fade/blink and reads are unmodelled. */
-import type { I2cTarget } from "../../mcu/avr.ts";
+import type { I2cTarget } from "../../mcu/mcu.ts";
 
 export const SSD1306_WIDTH = 128;
 export const SSD1306_HEIGHT = 64;

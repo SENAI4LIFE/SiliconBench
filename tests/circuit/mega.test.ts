@@ -175,7 +175,7 @@ test("a sketch on the Mega reads a button and a potentiometer and lights an LED 
 test("changing the board of a part replaces its emulator although the firmware is the same", () => {
   const doc = circuit(fixture("ssd1306", "twi.hex"), [], []);
   doc.parts[0].type = "arduino-uno-r3";
-  const runtime = run(doc), board = () => runtime.mcus.get("m")!.avr!.board;
+  const runtime = run(doc), board = () => runtime.mcus.get("m")!.mcu!.board;
   assert.equal(board(), UNO);
   doc.parts[0].type = "arduino-mega-2560"; runtime.configure(doc);
   assert.equal(board(), MEGA);

@@ -1,9 +1,10 @@
 import { avrInstruction } from "avr8js";
 import { AvrUno, UNO_HZ } from "../mcu/avr.ts";
+import type { McuPinState } from "../mcu/mcu.ts";
 import { estimateFlash, FLASH_BYTES, generateAvr, type AvrImage } from "./avr-codegen.ts";
 import { adcByte, quantForward, quantize, validateModel, type QuantModel } from "./model.ts";
 
-export interface Measurement { inputBytes: number[]; scores: number[]; label: number; adcCycles: number; inferenceCycles: number; loopCycles: number; pins: Record<string, "high" | "low" | "input" | "pullup" | null>; printed: string }
+export interface Measurement { inputBytes: number[]; scores: number[]; label: number; adcCycles: number; inferenceCycles: number; loopCycles: number; pins: Record<string, McuPinState | null>; printed: string }
 export interface ModelReport { name: string; parameters: number; flashBytes: number; sramBytes: number; inferenceCycles: [number, number]; inferenceMicros: [number, number]; adcCycles: number; adcFirstCycles: number; loopMicros: number; agreement: number; samples: number; matches: number }
 
 const STEP_LIMIT = 50_000_000;

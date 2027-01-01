@@ -3,8 +3,8 @@ import type { Nets } from "./nets.ts";
 import { I2cBitDecoder, SpiBitDecoder, Ssd1306 } from "./parts/ssd1306.ts";
 import { ColorOled, type ColorOledKind } from "./parts/color-oled.ts";
 import { Hd44780 } from "./parts/hd44780.ts";
-import type { Avr } from "../mcu/avr.ts";
-import { AVR_BOARDS, type AvrBoard } from "../mcu/avr-boards.ts";
+import { MCU_BOARDS } from "../mcu/boards.ts";
+import type { Mcu, McuBoard } from "../mcu/mcu.ts";
 
 type Level = 0 | 1 | null;
 /** SPI module pins: D0=SCLK, D1=SDIN, CS=CS#, DC=D/C#, RES=RES#. */
@@ -38,9 +38,9 @@ interface Display {
   /** LCD only: contrast in percent, backlight, and the microcontroller that drives E and so times the bus. */
   contrast: number; backlight: boolean; clock?: string;
 }
-interface FastNet { avr: { mcu: string; name: string; port: [name: string, bit: number] }[]; pulled: boolean }
+interface FastNet { gpio: { mcu: string; name: string; port: readonly [name: string, bit: number] }[]; pulled: boolean }
 
-/** Nets limited to AVR GPIO, display signals and passive carrier contacts resolve at GPIO speed. */
+/** Nets limited to microcontroller GPIO, display signals and passive carrier contacts resolve at GPIO speed. */
 export class DisplayBus {
   private displays = new Map<string, Display>();
   private fastNets = new Map<string, FastNet>();
@@ -70,16 +70,16 @@ export class DisplayBus {
         nets: Object.fromEntries(Object.keys(spec.pins).map(role => [role, nets.net(pins[role])])), powered: false, resHeld: false, fast: false, fresh: old && old.dev === dev ? old.fresh : dev.revision });
     }
     if (!this.displays.size) return;
-    const members = new Map<string, { part: string; role: string; board?: AvrBoard; name: string; pulled: boolean; power: boolean }[]>();
+    const members = new Map<string, { part: string; role: string; board?: McuBoard; name: string; pulled: boolean; power: boolean }[]>();
     for (const p of doc.parts) {
       const def = nets.defs.get(p.id); if (!def) continue;
-      const role = def.type in SIGNALS ? "display" : def.role, board = AVR_BOARDS.get(def.type);
+      const role = def.type in SIGNALS ? "display" : def.role, board = MCU_BOARDS.get(def.type);
       for (const q of def.pins) {
         const net = nets.net(pinKey(p.id, q.id));
         (members.get(net) ?? members.set(net, []).get(net)!).push({ part: p.id, role, board, name: q.label ?? q.id, pulled: !!q.pull, power: q.power !== undefined });
       }
     }
-    const gpio = (m: { board?: AvrBoard; name: string }) => !!m.board && Object.hasOwn(m.board.pins, m.name);
+    const gpio = (m: { board?: McuBoard; name: string }) => !!m.board && Object.hasOwn(m.board.pins, m.name);
     for (const d of this.displays.values()) {
       d.clock = d.controller === "hd44780" ? members.get(d.nets.E)?.find(gpio)?.part : undefined;
       d.fast = Object.values(d.nets).every(net => {
@@ -88,14 +88,14 @@ export class DisplayBus {
         // A signal tied to a supply (R/W or CS# to ground) keeps the level of the last full evaluation unless something can drive it.
         if (list.some(m => m.power) && list.every(m => m.power || !gpio(m) && !DRIVERS.includes(m.role))) return true;
         const ok = list.every(m => !m.power && (m.role === "display" || m.role === "breadboard" || m.role === "perfboard" || gpio(m) || (m.role === "avr" && (m.name === "SDA" || m.name === "SCL"))));
-        if (ok) this.fastNets.set(net, { avr: list.filter(gpio).map(m => ({ mcu: m.part, name: m.name, port: m.board!.pins[m.name] })), pulled: list.some(m => m.pulled) });
+        if (ok) this.fastNets.set(net, { gpio: list.filter(gpio).map(m => ({ mcu: m.part, name: m.name, port: m.board!.pins[m.name] })), pulled: list.some(m => m.pulled) });
         return ok;
       });
     }
     this.fastDisplays = [...this.displays.values()].filter(d => d.fast);
     for (const [net, f] of this.fastNets) {
       if (![...this.displays.values()].some(d => d.fast && Object.values(d.nets).includes(net))) { this.fastNets.delete(net); continue; }
-      for (const a of f.avr) {
+      for (const a of f.gpio) {
         const mask = this.fastMasks.get(a.mcu) ?? this.fastMasks.set(a.mcu, {}).get(a.mcu)!, [port, bit] = a.port;
         mask[port] = (mask[port] ?? 0) | 1 << bit;
       }
@@ -106,7 +106,7 @@ export class DisplayBus {
   get outputs(): ReadonlyMap<string, 0 | 1> { return this.driven; }
 
   /** True means that the outputs changed and the circuit needs another evaluation. */
-  service(level: (key: string) => Level, voltage: (key: string) => number | null, damaged: (id: string) => boolean, mcus: Map<string, Avr>, avrPins: Map<string, { name: string; key: string }[]>): boolean {
+  service(level: (key: string) => Level, voltage: (key: string) => number | null, damaged: (id: string) => boolean, mcus: Map<string, Mcu>, mcuPins: Map<string, { name: string; key: string }[]>): boolean {
     if (!this.displays.size) return false;
     for (const d of this.displays.values()) {
       const vcc = voltage(d.pins.VCC), gnd = voltage(d.pins.GND);
@@ -122,27 +122,28 @@ export class DisplayBus {
     }
     this.sample(this.displays.values(), mcus);
     const changed = this.collectDriven();
-    for (const [id, avr] of mcus) {
-      const pins = avrPins.get(id) ?? [], bus = (names: string[]) => new Set(pins.filter(q => names.includes(q.name)).map(q => this.nets.net(q.key)));
-      const sda = bus(avr.board.bus.sda), scl = bus(avr.board.bus.scl), sck = bus(avr.board.bus.sck), mosi = bus(avr.board.bus.mosi);
-      const attached = [...this.displays.values()].filter(d => d.powered);
-      avr.i2c = attached.filter(d => !d.spi && sda.has(d.nets.SDA) && scl.has(d.nets.SCL)).map(d => d.dev as Ssd1306);
-      const spi = attached.filter(d => d.spi && sck.has(d.nets.D0) && mosi.has(d.nets.D1));
-      avr.spi = spi.length ? (byte) => {
-        for (const d of spi) if (d.powered && this.levels.get(d.nets.CS) === 0 && this.levels.get(d.nets.RES) !== 0) { const dc = this.levels.get(d.nets.DC); if (dc === 0 || dc === 1) (d.dev as Ssd1306 | ColorOled).spiByte(byte, dc); }
-        return 0xff;
-      } : null;
-      this.signatures.set(id, this.signature(id, avr));
+    const attached = [...this.displays.values()].filter(d => d.powered);
+    for (const [id, mcu] of mcus) {
+      const pins = mcuPins.get(id) ?? [], on = (names: readonly string[]) => new Set(pins.filter(q => names.includes(q.name)).map(q => this.nets.net(q.key)));
+      for (const bus of mcu.i2cBuses) { const sda = on(bus.sda), scl = on(bus.scl); bus.targets = attached.filter(d => !d.spi && sda.has(d.nets.SDA) && scl.has(d.nets.SCL)).map(d => d.dev as Ssd1306); }
+      for (const bus of mcu.spiBuses) {
+        const sck = on(bus.sck), mosi = on(bus.mosi), spi = attached.filter(d => d.spi && sck.has(d.nets.D0) && mosi.has(d.nets.D1));
+        bus.receive = spi.length ? (byte) => {
+          for (const d of spi) if (d.powered && this.levels.get(d.nets.CS) === 0 && this.levels.get(d.nets.RES) !== 0) { const dc = this.levels.get(d.nets.DC); if (dc === 0 || dc === 1) (d.dev as Ssd1306 | ColorOled).spiByte(byte, dc); }
+          return 0xff;
+        } : null;
+      }
+      this.signatures.set(id, this.signature(id, mcu));
     }
     return changed;
   }
 
   /** True means the GPIO change was fully resolved on fast nets. */
-  fast(mcu: string, avr: Avr, mcus: Map<string, Avr>): boolean {
-    if (!this.fastNets.size || this.signature(mcu, avr) !== this.signatures.get(mcu)) return false;
+  fast(id: string, mcu: Mcu, mcus: Map<string, Mcu>): boolean {
+    if (!this.fastNets.size || this.signature(id, mcu) !== this.signatures.get(id)) return false;
     for (const f of this.fastNets.values()) {
       let high = false, low = false;
-      for (const a of f.avr) { const state = mcus.get(a.mcu)?.pin(a.name); if (state === "high") high = true; else if (state === "low") low = true; }
+      for (const a of f.gpio) { const state = mcus.get(a.mcu)?.pin(a.name); if (state === "high") high = true; else if (state === "low") low = true; }
       if (high && low) return false; // contention: let the full evaluation report it
     }
     this.settle(mcus);
@@ -151,13 +152,14 @@ export class DisplayBus {
     return true;
   }
 
-  private settle(mcus: Map<string, Avr>) {
+  private settle(mcus: Map<string, Mcu>) {
     for (const [net, f] of this.fastNets) {
-      let high = false, low = false, pulled = f.pulled;
-      for (const a of f.avr) { const state = mcus.get(a.mcu)?.pin(a.name); if (state === "high") high = true; else if (state === "low") low = true; else if (state === "pullup") pulled = true; }
-      const level: Level = low ? 0 : high ? 1 : this.drivenNets.get(net) ?? (pulled ? 1 : null);
+      let high = false, low = false, up = f.pulled, down = false;
+      for (const a of f.gpio) { const state = mcus.get(a.mcu)?.pin(a.name); if (state === "high") high = true; else if (state === "low") low = true; else if (state === "pullup") up = true; else if (state === "pulldown") down = true; }
+      // The pull-ups of the modules are stronger than the pull-down of a pin.
+      const level: Level = low ? 0 : high ? 1 : this.drivenNets.get(net) ?? (up ? 1 : down ? 0 : null);
       this.levels.set(net, level);
-      for (const a of f.avr) { const owner = mcus.get(a.mcu), state = owner?.pin(a.name); if (owner && (state === "input" || state === "pullup")) owner.setInput(a.name, level === 1, level === 1 ? 3.3 : 0); }
+      for (const a of f.gpio) { const owner = mcus.get(a.mcu), state = owner?.pin(a.name); if (owner && state !== "high" && state !== "low") owner.setInput(a.name, level === 1, level === 1 ? 3.3 : 0); }
     }
   }
 
@@ -191,15 +193,14 @@ export class DisplayBus {
     return before.size !== this.driven.size || [...this.driven].some(([key, bit]) => before.get(key) !== bit);
   }
 
-  private sample(list: Iterable<Display>, mcus: Map<string, Avr>) {
+  private sample(list: Iterable<Display>, mcus: Map<string, Mcu>) {
     for (const d of list) {
       if (!d.powered) continue;
       const at = (signal: string) => this.levels.get(d.nets[signal]) ?? null;
       if (d.dev instanceof Hd44780) {
         // Pull-up MOS on RS, R/W and DB0 to DB7: an open input reads high.
         let bus = 0; for (let i = 0; i < 8; i++) if (at(`D${i}`) !== 0) bus |= 1 << i;
-        const avr = d.clock === undefined ? undefined : mcus.get(d.clock);
-        d.dev.sample(at("E"), at("RS") === 0 ? 0 : 1, at("RW") === 0 ? 0 : 1, bus, avr ? avr.cpu.cycles / avr.board.hz : null);
+        d.dev.sample(at("E"), at("RS") === 0 ? 0 : 1, at("RW") === 0 ? 0 : 1, bus, (d.clock === undefined ? undefined : mcus.get(d.clock))?.seconds ?? null);
         continue;
       }
       if (d.bus instanceof I2cBitDecoder) { d.bus.sample(at("SCL"), at("SDA")); continue; }
@@ -212,5 +213,5 @@ export class DisplayBus {
 
   private replace(d: Display) { d.dev = create(d.controller); d.fresh = d.dev.revision; d.bus = decoder(d.dev, d.spi); d.frame = undefined; }
 
-  private signature(mcu: string, avr: Avr) { return avr.driveSignature(this.fastMasks.get(mcu) ?? {}); }
+  private signature(id: string, mcu: Mcu) { return mcu.driveSignature(this.fastMasks.get(id) ?? {}); }
 }
