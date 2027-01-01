@@ -157,3 +157,19 @@ test("TWI at 400 kHz takes the I2C bus time: about 9 SCL periods (22.5 us) per b
   for (let i = 0; i < 5; i++) runtime.advance(1, 1000);
   assert.equal(bottomLeft(), 1, "reached by 25 ms");
 });
+
+test("a bit-banged I2C byte gets its acknowledge bit from the addressed display only", () => {
+  for (const [address, expected] of [[0x3c, true], [0x3d, false]] as const) {
+    const bus = new I2cBitDecoder(new Ssd1306());
+    const send = (byte: number) => {
+      for (let i = 7; i >= 0; i--) { const bit = (byte >> i & 1) as 0 | 1; bus.sample(0, bit); assert.equal(bus.ack, false); bus.sample(1, bit); }
+      assert.equal(bus.ack, false, "SDA belongs to the controller until the clock falls");
+      bus.sample(0, 1); const low = bus.ack; bus.sample(1, 1); assert.equal(bus.ack, low); bus.sample(0, 1); assert.equal(bus.ack, false);
+      return low;
+    };
+    bus.sample(1, 1); bus.sample(1, 0); // START
+    assert.equal(send(address << 1), expected);
+    if (expected) assert.equal(send(0x00), true);
+    assert.equal(send(0xae), expected);
+  }
+});

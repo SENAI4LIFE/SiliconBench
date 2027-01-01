@@ -120,6 +120,7 @@ export class CircuitRuntime {
         if (mcu) this.drivePins(p, mcu, { drive, weak, voltages });
       }
       for (const [key, bit] of this.displays.outputs) weak.set(key, bit);
+      for (const key of this.displays.openDrains) if (![...drive].some(([k, bit]) => bit && this.nets.net(k) === this.nets.net(key))) drive.set(key, 0);
       this.electricalInput = { drive, weak, voltages, unpowered };
       let st = this.evaluator.update(this.electricalInput).state;
       // Sample every GPIO edge because a safe interval breaks continuous overload.

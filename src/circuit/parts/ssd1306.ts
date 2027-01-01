@@ -145,7 +145,9 @@ export class Ssd1306 {
 export class I2cBitDecoder {
   private scl: 0 | 1 | null = null;
   private sda: 0 | 1 | null = null;
-  private bits = 0; private value = 0; private first = true; private active = false;
+  private bits = 0; private value = 0; private first = true; private active = false; private accepted = false;
+  /** The device holds SDA low, from the falling edge of SCL after the eighth bit to the next one. */
+  ack = false;
 
   private readonly target: I2cTarget;
   constructor(target: I2cTarget) { this.target = target; }
@@ -154,6 +156,7 @@ export class I2cBitDecoder {
     const pscl = this.scl, psda = this.sda;
     this.scl = scl; this.sda = sda;
     if (scl === null || sda === null || pscl === null || psda === null) return;
+    if (scl === 0 && pscl === 1) this.ack = this.active && this.bits === 8 && this.accepted;
     if (scl === 1 && pscl === 1 && psda !== sda) {
       if (sda === 0) { this.active = true; this.first = true; this.bits = 0; this.value = 0; this.target.start(); }
       else { this.active = false; this.target.stop(); }
@@ -163,8 +166,8 @@ export class I2cBitDecoder {
     if (this.bits === 8) { this.bits = 0; this.value = 0; return; } // acknowledge clock
     this.value = (this.value << 1) | sda;
     if (++this.bits === 8) {
-      if (this.first) { this.first = false; this.target.connect(this.value >> 1, (this.value & 1) === 0); }
-      else this.target.write(this.value);
+      this.accepted = this.first ? this.target.connect(this.value >> 1, (this.value & 1) === 0) : this.target.write(this.value);
+      this.first = false;
     }
   }
 }

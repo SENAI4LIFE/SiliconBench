@@ -51,6 +51,8 @@ export class DisplayBus {
   /** Data bus bits that LCDs drive during reads, by pin and by net. */
   private driven = new Map<string, 0 | 1>();
   private drivenNets = new Map<string, 0 | 1>();
+  /** SDA pins that an I²C display holds low to acknowledge a byte. */
+  private acks = new Set<string>();
   private nets!: Nets;
 
   get size() { return this.displays.size; }
@@ -104,6 +106,8 @@ export class DisplayBus {
 
   /** Bits that LCDs drive onto the circuit, by pin. */
   get outputs(): ReadonlyMap<string, 0 | 1> { return this.driven; }
+  /** Open-drain outputs that are low. They win over pull-ups, and a push-pull output wins over them. */
+  get openDrains(): ReadonlySet<string> { return this.acks; }
 
   /** True means that the outputs changed and the circuit needs another evaluation. */
   service(level: (key: string) => Level, voltage: (key: string) => number | null, damaged: (id: string) => boolean, mcus: Map<string, Mcu>, mcuPins: Map<string, { name: string; key: string }[]>): boolean {
@@ -180,17 +184,18 @@ export class DisplayBus {
     return d.frame[1];
   }
 
-  /** Rebuilds the bits that LCDs drive during reads. HD44780 outputs are weak (0.205 mA source), so a push-pull driver wins. */
+  /** Rebuilds the acknowledge bits of the I²C displays and the bits that LCDs drive during reads. HD44780 outputs are weak (0.205 mA source), so a push-pull driver wins. */
   private collectDriven(): boolean {
-    const before = this.driven; this.driven = new Map(); this.drivenNets.clear();
+    const before = this.driven, acked = this.acks; this.driven = new Map(); this.acks = new Set(); this.drivenNets.clear();
     for (const d of this.displays.values()) {
+      if (d.powered && d.bus instanceof I2cBitDecoder && d.bus.ack) { this.acks.add(d.pins.SDA); this.drivenNets.set(d.nets.SDA, 0); }
       const out = d.powered && d.dev instanceof Hd44780 ? d.dev.output : null;
       if (out) for (let i = 0; i < 8; i++) if ((out.mask >> i) & 1) {
         const bit = ((out.bits >> i) & 1) as 0 | 1;
         this.driven.set(d.pins[`D${i}`], bit); this.drivenNets.set(d.nets[`D${i}`], bit);
       }
     }
-    return before.size !== this.driven.size || [...this.driven].some(([key, bit]) => before.get(key) !== bit);
+    return acked.size !== this.acks.size || [...this.acks].some(key => !acked.has(key)) || before.size !== this.driven.size || [...this.driven].some(([key, bit]) => before.get(key) !== bit);
   }
 
   private sample(list: Iterable<Display>, mcus: Map<string, Mcu>) {
